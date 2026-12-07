@@ -43,7 +43,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Enable corepack
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g --force corepack@latest && corepack enable
       - name: Install dependencies
         run: yarn install --immutable
       - name: Check generated manifests
@@ -64,6 +64,8 @@ jobs:
   test:
     name: Test binary (${{ matrix.target }})
     needs: build
+    # test every target whose build succeeded, even if another build failed
+    if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -89,7 +91,7 @@ jobs:
         with:
           node-version: 26.x
       - name: Enable corepack
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g --force corepack@latest && corepack enable
       - name: Install test dependencies
         run: yarn install --immutable
       - name: Start Redis (Linux)

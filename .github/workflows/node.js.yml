@@ -42,7 +42,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Enable corepack
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g --force corepack@latest && corepack enable
       - uses: actions/cache@v6
         with:
           path: ~/.yarn/berry/cache
@@ -64,7 +64,7 @@ jobs:
         with:
           node-version: 26.x
       - name: Enable corepack
-        run: npm install -g corepack@latest && corepack enable
+        run: npm install -g --force corepack@latest && corepack enable
       - uses: actions/cache@v6
         with:
           path: ~/.yarn/berry/cache
