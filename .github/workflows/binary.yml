@@ -112,11 +112,11 @@ jobs:
         run: brew install redis && redis-server --daemonize yes
       - name: Start Redis (Windows)
         if: runner.os == 'Windows'
+        # Windows port of Redis 5 (tporadowski/redis); no Linux containers here
         run: |
-          choco install redis-64 --no-progress -y
-          exe=$(find /c/ProgramData/chocolatey/lib/redis-64 -name redis-server.exe | head -1)
-          echo "redis-server: $exe"
-          powershell -Command "Start-Process -FilePath '$(cygpath -w "$exe")' -WindowStyle Hidden"
+          curl -sSL -o "$RUNNER_TEMP/redis.zip" https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip
+          unzip -q "$RUNNER_TEMP/redis.zip" -d "$RUNNER_TEMP/redis"
+          powershell -Command "Start-Process -FilePath '$(cygpath -w "$RUNNER_TEMP/redis/redis-server.exe")' -WindowStyle Hidden"
       - name: Wait for Redis
         run: >-
           node -e "const n=require('net');let t=0;(function f(){const s=n.connect(6379,'127.0.0.1',()=>{s.end();console.log('redis is up')});s.on('error',()=>{if(++t>60)process.exit(1);setTimeout(f,1000)})})()"
