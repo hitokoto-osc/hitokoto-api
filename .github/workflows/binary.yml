@@ -44,6 +44,11 @@ jobs:
           bun-version-file: .bun-version
       - name: Enable corepack
         run: npm install -g --force corepack@latest && corepack enable
+      - name: Keep the Yarn store on the workspace drive
+        # yarn's pnpm linker hard-links from its global store and fails with
+        # EXDEV when that store (C:) and the workspace (D:) differ on Windows
+        shell: bash
+        run: echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn-berry" >> "$GITHUB_ENV"
       - name: Install dependencies
         run: yarn install --immutable
       - name: Check generated manifests
@@ -92,6 +97,11 @@ jobs:
           node-version: 26.x
       - name: Enable corepack
         run: npm install -g --force corepack@latest && corepack enable
+      - name: Keep the Yarn store on the workspace drive
+        # yarn's pnpm linker hard-links from its global store and fails with
+        # EXDEV when that store (C:) and the workspace (D:) differ on Windows
+        shell: bash
+        run: echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn-berry" >> "$GITHUB_ENV"
       - name: Install test dependencies
         run: yarn install --immutable
       - name: Start Redis (Linux)
