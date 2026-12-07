@@ -114,7 +114,9 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           choco install redis-64 --no-progress -y
-          powershell -Command "Start-Process redis-server -WindowStyle Hidden"
+          exe=$(find /c/ProgramData/chocolatey/lib/redis-64 -name redis-server.exe | head -1)
+          echo "redis-server: $exe"
+          powershell -Command "Start-Process -FilePath '$(cygpath -w "$exe")' -WindowStyle Hidden"
       - name: Wait for Redis
         run: >-
           node -e "const n=require('net');let t=0;(function f(){const s=n.connect(6379,'127.0.0.1',()=>{s.end();console.log('redis is up')});s.on('error',()=>{if(++t>60)process.exit(1);setTimeout(f,1000)})})()"
