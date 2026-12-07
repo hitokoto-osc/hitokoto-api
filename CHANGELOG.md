@@ -1,3 +1,23 @@
+## 1.8.0 (2026-12-07)
+
+### Features
+
+* single-executable binaries built with `bun build --compile` for Linux x64/arm64, macOS x64/arm64 and Windows x64, published with each release together with `SHA256SUMS`
+* run on Node.js 24 / 26 (LTS) and Bun
+* `HITOKOTO_DATA_DIR` sets the data directory (config, logs); a binary keeps `data/` next to the executable by default
+
+### Bug Fixes
+
+* dependency install failing in CI and Docker (yarn 4.0.2 esbuild `EACCES`, `postinstall` without husky, broken @babel/core 7.22.8 lock entry)
+* child processes no longer modify the primary process's environment
+
+### Chores
+
+* yarn 4.19.0; Node.js engines `>= 20`
+* controllers and crons are loaded from generated static manifests (`yarn build:manifest`)
+* NetEase Cloud Music API loaded through a static wrapper of the endpoints in use
+* CI: tests on Node 24 / 26 and Bun, builds and tests every binary on its own platform; release workflow creates the GitHub release
+
 ## 1.6.0-alpha.1 (2020-10-06)
 
 * chore: change url ([821ca6c](https://github.com/hitokoto-osc/hitokoto-api/commit/821ca6c))
