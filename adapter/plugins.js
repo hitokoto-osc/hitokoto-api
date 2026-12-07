@@ -1,5 +1,4 @@
 'use strict'
-const path = require('path')
 const nconf = require('nconf')
 
 module.exports = [
@@ -42,7 +41,7 @@ module.exports = [
   ],
   [
     'koa-favicon',
-    require('koa-favicon')(path.join(__dirname, '../public/favicon.ico')),
+    require('koa-favicon')(require('../src/paths').asset('public/favicon.ico')),
   ],
   !nconf.get('server:compress_body') || [
     'koa-compress',

@@ -1,7 +1,5 @@
 'use strict'
 // Import Packages
-const path = require('path')
-const fs = require('fs')
 // const chalk = require('chalk')
 const CronJob = require('cron').CronJob
 
@@ -11,9 +9,7 @@ class Cron {
     try {
       // 加载 cron
       let crons = await this.autoLoad()
-      const cronMap = require(path.join(__dirname, '../adapter/crons.js'))(
-        crons,
-      )
+      const cronMap = require('../adapter/crons.js')(crons)
       if (cronMap === true) {
         // 自动加载所有计划任务
         crons = await this.autoLoad(true)
@@ -86,20 +82,10 @@ class Cron {
     try {
       // Load Crons
       const crons = {}
-      const dir = fs.readdirSync(path.join(__dirname, '../', './src/crons'))
-      if (isArray) {
-        await dir.forEach((item, index, input) => {
-          crons[index] = require(
-            path.join(__dirname, '../', './src/crons/' + item),
-          )
-        })
-      } else {
-        await dir.forEach((item, index, input) => {
-          crons[item.substring(0, item.length - 3)] = require(
-            path.join(__dirname, '../', './src/crons/' + item),
-          )
-        })
-      }
+      const manifest = require('./crons/_manifest')
+      Object.keys(manifest).forEach((name, index) => {
+        crons[isArray ? index : name] = manifest[name]
+      })
       return crons
     } catch (e) {
       process.send({

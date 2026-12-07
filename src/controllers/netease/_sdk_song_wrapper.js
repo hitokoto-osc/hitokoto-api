@@ -1,5 +1,5 @@
 // This module is intended to impl warppers of songs in NeteaseCloudMusicApi
-const sdk = require('NeteaseCloudMusicApi')
+const sdk = require('../../extensions/netease_sdk')
 const { APIRememberCaller, SDKRequestGenerator } = require('./_sdk_utils')
 const Cache = require('../../cache')
 const { md5 } = require('../../utils/crypto')

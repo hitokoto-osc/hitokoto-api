@@ -74,3 +74,5 @@ jobs:
         run: yarn install --immutable
       - name: Lint
         run: yarn lint
+      - name: Check generated manifests
+        run: node scripts/gen-manifest.js --check

@@ -10,6 +10,8 @@
     "start": "node core",
     "dev": "yarn nodemon core.js -D",
     "pnpify": "yarn dlx @yarnpkg/pnpify",
+    "build:manifest": "node scripts/gen-manifest.js",
+    "build:bin": "bun build --compile --minify --loader .yml:file --loader .ico:file entry.js --outfile dist/hitokoto",
     "lint": "eslint ./src/**/*.js ./adapter/**/*.js ./test/**/*.js core.js",
     "watch": "yarn dlx supervisor --watch \".\" --extensions \"js,json\" --exec \"yarn\" -- \"start\"",
     "test": "jest --verbose",

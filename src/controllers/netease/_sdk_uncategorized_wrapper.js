@@ -1,4 +1,4 @@
-const sdk = require('NeteaseCloudMusicApi')
+const sdk = require('../../extensions/netease_sdk')
 const Cache = require('../../cache')
 const { SDKRequestGenerator, APIRememberCaller } = require('./_sdk_utils')
 const { md5 } = require('../../utils/crypto')

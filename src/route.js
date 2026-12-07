@@ -1,5 +1,3 @@
-const fs = require('fs')
-const path = require('path')
 const nconf = require('nconf')
 const { logger } = require('./logger')
 
@@ -21,11 +19,7 @@ class Route {
       const controller = await this.controller
       // RouteMap
       const Router = require('koa-router')
-      if (!fs.existsSync(path.join(__dirname, '../', './adapter/routes.js'))) {
-        logger.error("[route] can't find the route file, program exiting.")
-        process.exit(1)
-      }
-      return require(path.join(__dirname, '../', './adapter/routes'))(
+      return require('../adapter/routes')(
         new Router(),
         this.middleware,
         controller,

@@ -1,5 +1,4 @@
 // This module is designed to load all middlewares
-const path = require('path')
 const { logger } = require('./logger')
 const chalk = require('chalk')
 
@@ -14,12 +13,10 @@ function checkMiddlewaresFileValid(middlewares) {
 
 module.exports = {
   fetch(isDev) {
-    let middlewares = require(path.join(__dirname, '../adapter/plugins'))
+    let middlewares = require('../adapter/plugins')
     checkMiddlewaresFileValid(middlewares)
     if (isDev) {
-      const devMiddlewares = require(
-        path.join(__dirname, '../adapter/plugins.dev'),
-      )
+      const devMiddlewares = require('../adapter/plugins.dev')
       checkMiddlewaresFileValid(devMiddlewares)
       middlewares = middlewares.concat(devMiddlewares)
     }
