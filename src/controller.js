@@ -36,7 +36,7 @@ class controllers {
   async load() {
     try {
       // Load Controller
-      const controllers = await genControllersMap()
+      const controllers = genControllersMap()
       return controllers
     } catch (e) {
       logger.error(chalk.red(e))
