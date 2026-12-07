@@ -5,6 +5,11 @@ const nodemailer = require('nodemailer')
 const pkg = require('../package')
 const { htmlEscape } = require('./utils')
 const util = require('util')
+const allowInvalidCert = () => {
+  const v = nconf.get('mail:allow_invalid_cert')
+  return v === true || String(v).toLowerCase() === 'true'
+}
+
 class mail {
   static async connect() {
     if (this.smtp) {
@@ -19,7 +24,9 @@ class mail {
           user: nconf.get('mail:username'),
           pass: nconf.get('mail:password'),
         },
-        tls: { rejectUnauthorized: false },
+        // Verify the SMTP server certificate unless `mail.allow_invalid_cert`
+        // is explicitly enabled (e.g. a relay with a self-signed certificate).
+        tls: { rejectUnauthorized: !allowInvalidCert() },
       }
       const transporter = nodemailer.createTransport(config)
       await transporter.verify((err, success) => {
