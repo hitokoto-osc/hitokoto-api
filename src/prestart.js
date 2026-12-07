@@ -65,7 +65,7 @@ async function setupWinston() {
 
 function loadConfig(configFile, next, isChild = false, isDev = false) {
   // convert old config
-  const oldConfigFile = path.join(__dirname, '../data/config.json')
+  const oldConfigFile = path.join(require('./paths').DATA_DIR, 'config.json')
   if (fs.existsSync(oldConfigFile)) {
     const c = require(oldConfigFile)
     const yaml = require('js-yaml')
@@ -74,8 +74,13 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
   }
 
   // check config file while running at docker
-  if (!fs.existsSync(configFile))
-    fs.copyFileSync(path.join(__dirname, '../config.example.yml'), configFile)
+  if (!fs.existsSync(configFile)) {
+    fs.mkdirSync(path.dirname(configFile), { recursive: true })
+    fs.writeFileSync(
+      configFile,
+      fs.readFileSync(require('./paths').asset('config.example.yml')),
+    )
+  }
 
   nconf
     .use('memory')
@@ -208,13 +213,13 @@ function check() {
 module.exports = {
   load: (configFile, isChild = false, isDev = false) => {
     if (!configFile)
-      configFile = path.join(__dirname, '../data', './config.yml')
+      configFile = path.join(require('./paths').DATA_DIR, 'config.yml')
     if (!isChild) printCopyright()
     loadConfig(configFile, setupWinston, isChild, isDev)
   },
   loadAsync: async (configFile, isChild = false, isDev = false) => {
     if (!configFile)
-      configFile = path.join(__dirname, '../data', './config.yml')
+      configFile = path.join(require('./paths').DATA_DIR, 'config.yml')
     if (!isChild) printCopyright()
     loadConfig(configFile, undefined, isChild, isDev)
     await doNext({

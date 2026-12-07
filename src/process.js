@@ -73,7 +73,8 @@ class Process {
 
   spawnProcess(execFileAbsolutePath, moduleName, messageListener = null) {
     const child = childProcess.fork(path.join(execFileAbsolutePath), {
-      env: Object.assign(process.env, {
+      env: Object.assign({}, process.env, {
+        HITOKOTO_ROLE: moduleName,
         dev: !!nconf.get('dev'),
         config_file: nconf.get('config_file'),
       }),

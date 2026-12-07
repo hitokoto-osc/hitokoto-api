@@ -1,0 +1,132 @@
+name: Release binaries
+
+# Builds and tests the single-executable binaries for a version tag, signs
+# the Windows binary when signing is configured, and creates a DRAFT GitHub
+# release with the binaries and SHA256SUMS. A maintainer publishes the draft.
+#
+# On pull requests that touch the release pipeline it runs as a dry run:
+# everything except creating the release.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and release, e.g. v1.8.0
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/workflows/binary.yml
+      - scripts/sign-windows.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    name: Check version
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+      tag: ${{ steps.ref.outputs.tag }}
+    steps:
+      - id: ref
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "ref=refs/tags/${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+      - name: Tag must match package.json version
+        if: steps.ref.outputs.tag != ''
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "v$version" != "${{ steps.ref.outputs.tag }}" ]; then
+            echo "::error::tag ${{ steps.ref.outputs.tag }} does not match package.json version $version"
+            exit 1
+          fi
+
+  binaries:
+    needs: check-version
+    uses: ./.github/workflows/binary.yml
+    with:
+      ref: ${{ needs.check-version.outputs.ref }}
+
+  # Code signing entry point (Certum open source code signing, Authenticode).
+  # Not wired to a certificate yet: set the repository variable
+  # WINDOWS_SIGNING_ENABLED=true and implement the certificate access in
+  # scripts/sign-windows.ps1 to turn it on.
+  sign-windows:
+    name: Sign Windows binary
+    needs: [check-version, binaries]
+    if: vars.WINDOWS_SIGNING_ENABLED == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.check-version.outputs.ref }}
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: hitokoto-windows-x64
+          path: unsigned
+      - name: Sign
+        shell: pwsh
+        run: ./scripts/sign-windows.ps1 -Path unsigned/hitokoto-windows-x64.exe
+        env:
+          WINDOWS_SIGNING_CERT_SHA1: ${{ secrets.WINDOWS_SIGNING_CERT_SHA1 }}
+          WINDOWS_SIGNING_TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hitokoto-windows-x64-signed
+          path: unsigned/hitokoto-windows-x64.exe
+          if-no-files-found: error
+
+  publish:
+    name: Draft release
+    needs: [check-version, binaries, sign-windows]
+    if: >-
+      always() && needs.binaries.result == 'success' &&
+      (needs.sign-windows.result == 'success' || needs.sign-windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: hitokoto-*
+          path: artifacts
+      - name: Collect files
+        run: |
+          mkdir release
+          for d in artifacts/hitokoto-*; do
+            case "$d" in *-signed) continue ;; esac
+            cp "$d"/* release/
+          done
+          # prefer the signed Windows binary when there is one
+          if [ -d artifacts/hitokoto-windows-x64-signed ]; then
+            cp artifacts/hitokoto-windows-x64-signed/* release/
+          fi
+          cd release
+          sha256sum hitokoto-* > SHA256SUMS
+          ls -l
+          cat SHA256SUMS
+      - name: Create draft release
+        if: needs.check-version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check-version.outputs.tag }}
+        run: >-
+          gh release create "$TAG" release/*
+          --repo "${{ github.repository }}" --draft --verify-tag
+          --title "$TAG" --generate-notes

@@ -7,11 +7,11 @@ const winston = require('winston')
 function getLogFilePath() {
   const logFile =
     nconf.get('log_path') ||
-    path.join(__dirname, '../', './data/logs/', pkg.name + '_error.log')
+    path.join(require('./paths').DATA_DIR, 'logs', pkg.name + '_error.log')
 
   // createDir while running at docker
   const dirPath = path.join(logFile, '../')
-  if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath)
+  if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true })
   fs.existsSync(logFile) || fs.writeFileSync(logFile, '')
   return logFile
 }

@@ -1,8 +1,7 @@
 'use strict'
 // Import Packages
 const { logger } = require('../logger')
-const path = require('path')
-const cache = require(path.join(__dirname, '../cache'))
+const cache = require('../cache')
 
 module.exports = [
   '* * * * * *', // Cron Config

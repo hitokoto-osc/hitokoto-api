@@ -1,0 +1,138 @@
+name: Binary
+
+# Builds the single-executable binaries with `bun build --compile` and runs the
+# black-box test suite against each of them on its own platform.
+# Also called by release.yml.
+
+on:
+  pull_request:
+    branches: [master, dev]
+  push:
+    branches: [master, dev]
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build (defaults to the triggering ref)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: darwin-x64, os: macos-15-intel }
+          - { target: darwin-arm64, os: macos-latest }
+          - { target: windows-x64, os: windows-latest, ext: .exe }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+      - name: Enable corepack
+        run: npm install -g --force corepack@latest && corepack enable
+      - name: Keep the Yarn store on the workspace drive
+        # yarn's pnpm linker hard-links from its global store and fails with
+        # EXDEV when that store (C:) and the workspace (D:) differ on Windows
+        shell: bash
+        run: echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn-berry" >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: yarn install --immutable
+      - name: Check generated manifests
+        run: node scripts/gen-manifest.js --check
+      - name: Compile
+        shell: bash
+        run: >-
+          bun build --compile --minify
+          --target=bun-${{ matrix.target }}
+          --loader .yml:file --loader .ico:file
+          entry.js --outfile dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hitokoto-${{ matrix.target }}
+          path: dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
+          if-no-files-found: error
+
+  test:
+    name: Test binary (${{ matrix.target }})
+    needs: build
+    # test every target whose build succeeded, even if another build failed
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: darwin-x64, os: macos-15-intel }
+          - { target: darwin-arm64, os: macos-latest }
+          - { target: windows-x64, os: windows-latest, ext: .exe }
+    defaults:
+      run:
+        shell: bash
+        # A different directory from the build job: the binary must not
+        # depend on source paths baked in at build time.
+        working-directory: binary-test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          path: binary-test
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - name: Enable corepack
+        run: npm install -g --force corepack@latest && corepack enable
+      - name: Keep the Yarn store on the workspace drive
+        # yarn's pnpm linker hard-links from its global store and fails with
+        # EXDEV when that store (C:) and the workspace (D:) differ on Windows
+        shell: bash
+        run: echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn-berry" >> "$GITHUB_ENV"
+      - name: Install test dependencies
+        run: yarn install --immutable
+      - name: Start Redis (Linux)
+        if: runner.os == 'Linux'
+        run: docker run -d -p 6379:6379 redis:7-alpine
+      - name: Start Redis (macOS)
+        if: runner.os == 'macOS'
+        run: brew install redis && redis-server --daemonize yes
+      - name: Start Redis (Windows)
+        if: runner.os == 'Windows'
+        # Windows port of Redis 5 (tporadowski/redis); no Linux containers here
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/redis.zip" https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip
+          unzip -q "$RUNNER_TEMP/redis.zip" -d "$RUNNER_TEMP/redis"
+          powershell -Command "Start-Process -FilePath '$(cygpath -w "$RUNNER_TEMP/redis/redis-server.exe")' -WindowStyle Hidden"
+      - name: Wait for Redis
+        run: >-
+          node -e "const n=require('net');let t=0;(function f(){const s=n.connect(6379,'127.0.0.1',()=>{s.end();console.log('redis is up')});s.on('error',()=>{if(++t>60)process.exit(1);setTimeout(f,1000)})})()"
+      - uses: actions/download-artifact@v8
+        with:
+          name: hitokoto-${{ matrix.target }}
+          path: ${{ runner.temp }}/bin
+      - name: Show binary
+        run: |
+          BIN="$RUNNER_TEMP/bin/hitokoto-${{ matrix.target }}${{ matrix.ext }}"
+          chmod +x "$BIN"
+          ls -l "$BIN"
+          file "$BIN" || true
+          echo "BIN=$BIN" >> "$GITHUB_ENV"
+      - name: Test
+        run: yarn test --coverage=false
+        env:
+          HITOKOTO_TEST_BINARY: ${{ env.BIN }}
+          HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data
