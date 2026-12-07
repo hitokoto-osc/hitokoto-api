@@ -121,3 +121,6 @@ $ screenfetch
    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=hitokoto-osc/hitokoto-api&type=date&legend=top-left" />
  </picture>
 </a>
+
+## About
+This project is miantained by WANG SONE HE.
