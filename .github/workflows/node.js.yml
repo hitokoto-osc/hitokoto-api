@@ -79,6 +79,6 @@ jobs:
       - uses: pnpm/action-setup@v6
       - name: Audit production dependencies
         # Report only (the job stays green) until the open Renovate security
-        # PRs are merged. npmmirror has no audit endpoint; ask the npm registry.
+        # PRs are merged.
         continue-on-error: true
-        run: pnpm audit --prod --audit-level high --registry=https://registry.npmjs.org/
+        run: pnpm audit --prod --audit-level high

@@ -1,5 +1,5 @@
 # Single-package repo: pnpm >= 11 reads its settings from this file.
-# Registry, auth and proxy settings live in .npmrc.
+# Registry, auth and proxy settings would go in .npmrc (the default npm registry is used).
 
 # Only install versions that have been public for at least a day (minutes).
 minimumReleaseAge: 1440
