@@ -14,6 +14,16 @@ sentences_ab_switcher: # 本节是服务 AB 异步更新的配置，如果您不
   a: 1 # a 状态对应的 redis 数据库
   b: 2 # b 状态对应的 redis 数据库
 remote_sentences_url: https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@latest/ # 语句库地址，通常默认即可。如果您想使用您自己打包部署的语句库，您可以修改此项
+sentences: # 句子库的同步（数据保存在数据目录的 sentences/ 下）
+  index_url: https://sentences-bundle.hitokoto.cn/version.json # 句子包索引（version.json）的地址
+  files_url: https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/ # 句子包文件的地址，{bundle_version} 会替换为索引中的版本；留空则与索引同目录
+  local_dir: '' # 非空时从这个本地句子包目录导入，不访问网络（离线部署）
+  integrity: auto # auto：句子包带 sha256/size 时校验；required：不带就拒绝
+  retain: 2 # 本地保留的快照数
+  timeout_ms: 30000 # 每个请求的超时（毫秒）
+  max_file_bytes: 67108864 # 单个文件的大小上限（字节）
+  startup_retries: 3 # 没有本地快照时，启动同步的尝试次数
+  reload_jitter_ms: 1000 # 句子更新后，各 Worker 重新加载前随机等待的上限（毫秒）
 workers: 0 # 启动 Worker 数目。0 表示启动和 CPU 核心数相同数量的 Worker
 extensions: # 控制扩展
   netease: true # 网易云音乐接口
