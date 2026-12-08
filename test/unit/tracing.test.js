@@ -1,0 +1,27 @@
+const nconf = require('nconf')
+
+describe('tracing', () => {
+  beforeAll(() => {
+    // Telemetry off: Sentry.init gets dsn false and never sends anything.
+    nconf.overrides({
+      telemetry: { error: false, performance: false, debug: false },
+      version: 'test',
+    })
+  })
+
+  it('CaptureUncaughtException reports at fatal level without throwing', () => {
+    const { Sentry, CaptureUncaughtException } = require('../../src/tracing')
+    const levels = []
+    const original = Sentry.Scope.prototype.setLevel
+    Sentry.Scope.prototype.setLevel = function (level) {
+      levels.push(level)
+      return original.call(this, level)
+    }
+    try {
+      expect(() => CaptureUncaughtException(new Error('boom'))).not.toThrow()
+    } finally {
+      Sentry.Scope.prototype.setLevel = original
+    }
+    expect(levels).toEqual(['fatal'])
+  })
+})
