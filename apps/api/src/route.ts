@@ -1,6 +1,6 @@
 // The router of a worker: adapter/routes.ts with the controllers and the
 // named middlewares. Imported once the config is loaded.
-import Router from 'koa-router'
+import Router from '@koa/router'
 import type { DefaultContext, DefaultState, Middleware } from 'koa'
 import nconf from 'nconf'
 import routes from '../adapter/routes.ts'

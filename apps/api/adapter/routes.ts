@@ -1,6 +1,6 @@
 import os from 'node:os'
 import type { Context, DefaultContext, DefaultState, Middleware } from 'koa'
-import type Router from 'koa-router'
+import type Router from '@koa/router'
 import nconf from 'nconf'
 import type { Controllers } from '#src/controller.ts'
 
@@ -69,7 +69,8 @@ export default (
   if (nconf.get('extensions:netease')) {
     router.get('/nm/search/:keyword', controller.netease.search)
     router.get('/nm/playlist/:id', controller.netease.playlist)
-    router.get('/nm/picture/:id/:height?', controller.netease.picture)
+    // path-to-regexp 8: an optional segment is written {/:height}
+    router.get('/nm/picture/:id{/:height}', controller.netease.picture)
     router.get('/nm/artist/:id', controller.netease.artist)
     router.get('/nm/album/:id', controller.netease.album)
     router.get('/nm/lyric/:id', controller.netease.lyric)

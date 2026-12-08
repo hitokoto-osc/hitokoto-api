@@ -3,7 +3,7 @@
 // middlewares, the routes) are imported only after it is loaded.
 import Koa from 'koa'
 import type { DefaultContext, DefaultState } from 'koa'
-import type Router from 'koa-router'
+import type Router from '@koa/router'
 import chalk from 'chalk'
 import nconf from 'nconf'
 import {
