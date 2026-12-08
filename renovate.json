@@ -1,68 +1,69 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
-    "config:base",
+    "config:recommended",
     "default:automergeMinor",
     "default:disableRateLimiting",
     "default:rebaseStalePrs",
     "default:pinVersions",
     "group:allNonMajor"
   ],
+  "minimumReleaseAge": "1 day",
   "packageRules": [
     {
       "groupName": "Web Basement & Middleware",
-      "matchPackagePatterns": [
-        "fast-json-stringify",
-        "flatstr",
-        "ioredis",
-        "nconf",
-        "NeteaseCloudMusicApi",
-        "kcors"
-      ]
+      "matchPackageNames": ["/flatstr/", "/ioredis/", "/nconf/", "/NeteaseCloudMusicApi/"]
     },
     {
       "groupName": "Tools & Commanders",
-      "matchPackagePatterns": [
-        "async",
-        "lodash",
-        "bytes",
-        "commander",
-        "chalk",
-        "cron",
-        "yaml",
-        "joi",
-        "@babel",
-        "@types",
-        "pify",
-        "semver",
-        "winston",
-        "uuid"
+      "matchPackageNames": [
+        "/async/",
+        "/lodash/",
+        "/bytes/",
+        "/commander/",
+        "/chalk/",
+        "/cron/",
+        "/yaml/",
+        "/joi/",
+        "/@babel/",
+        "/@types/",
+        "/semver/",
+        "/winston/",
+        "/uuid/"
       ]
     },
     {
       "groupName": "Lint packages",
-      "matchPackagePatterns": [
-        "eslint",
-        "prettier",
-        "commitlint",
-        "commitizen",
-        "changelog",
-        "husky",
-        "lint-staged"
+      "matchPackageNames": [
+        "/eslint/",
+        "/prettier/",
+        "/commitlint/",
+        "/commitizen/",
+        "/changelog/",
+        "/husky/",
+        "/lint-staged/"
       ]
     },
     {
       "groupName": "Testing packages",
-      "matchPackagePatterns": [
-        "jest",
-        "nodemon"
-      ]
+      "matchPackageNames": ["/jest/", "/nodemon/"]
+    },
+    {
+      "description": "koa-helmet >= 8 needs helmet as a peer dependency: upgrade them together",
+      "groupName": "koa-helmet",
+      "matchPackageNames": ["koa-helmet", "helmet"]
+    },
+    {
+      "description": "Our own packages: no release-age wait (pnpm exempts them too), never automerge",
+      "matchPackageNames": ["@hitokoto/*"],
+      "minimumReleaseAge": null,
+      "automerge": false
     },
     {
       "description": "Ignore nodejs",
       "matchPackageNames": ["node"],
       "matchManagers": ["npm"],
-      "matchDepTypes": [ "engines" ],
+      "matchDepTypes": ["engines"],
       "enabled": false
     }
   ]
