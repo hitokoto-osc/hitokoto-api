@@ -3,7 +3,7 @@ const os = require('os')
 const path = require('path')
 const http = require('http')
 const { spawn, spawnSync } = require('child_process')
-const { bundleURL } = require('./fixture-server.cjs')
+const { bundleURL } = require('@hitokoto/test-fixtures')
 
 const ROOT = path.join(__dirname, '../../')
 const BASE_URL = 'http://127.0.0.1:8000/'

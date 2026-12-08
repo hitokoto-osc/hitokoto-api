@@ -3,14 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
+import { FIXTURES_DIR as FIXTURES } from '@hitokoto/test-fixtures'
 
 const require = createRequire(import.meta.url)
 const snapshot = require('../../src/sentences/snapshot.js')
 const { SentenceStore } = require('../../src/sentences/store.js')
 
-const FIXTURES = fileURLToPath(new URL('../fixtures/bundle/', import.meta.url))
 const quiet = { warn() {}, error() {}, info() {}, verbose() {} }
 
 // A root with snapshots of v1.0.0 (current) and v1.0.1 (pointer returned).

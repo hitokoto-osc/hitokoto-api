@@ -1,9 +1,8 @@
-'use strict'
-// A static server for the fixture bundles in test/fixtures/bundle, so tests
+// A static server for the fixture bundles in bundle/, so tests
 // never fetch sentences from the internet.
 //
 // Routes (all GET):
-//   /bundle/<dir>/<file>            test/fixtures/bundle/<dir>/<file>
+//   /bundle/<dir>/<file>            bundle/<dir>/<file>
 //                                   e.g. /bundle/v1.0.0/version.json
 //   /gh/sentences-bundle@v<ver>/<file>
 //                                   the fixture whose bundle_version is <ver>
@@ -12,37 +11,39 @@
 //                                   to <channel> (default v1.0.0); a test
 //                                   switches it with setLatest(channel, dir)
 //   PUT /control/latest/<channel>   body: that directory, relative to
-//                                   test/fixtures/bundle or absolute
+//                                   bundle/ or absolute
 // Faults, as a path prefix in front of any route above:
 //   /fault/status-<code>/...        answer <code> with an empty body
 //   /fault/drop/...                 destroy the socket without answering
 //   /fault/delay-<ms>/...           wait <ms> before answering normally
 //   /fault/cut/...                  send the headers and half the body, then
 //                                   destroy the socket
-const fs = require('fs')
-const http = require('http')
-const path = require('path')
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { FIXTURES_DIR as ROOT } from './paths.ts'
 
-const ROOT = path.join(__dirname, '../fixtures/bundle')
-const PORT = Number(process.env.HITOKOTO_TEST_FIXTURE_PORT) || 8100
-const BASE_URL = `http://127.0.0.1:${PORT}`
+export const PORT = Number(process.env.HITOKOTO_TEST_FIXTURE_PORT) || 8100
+export const BASE_URL = `http://127.0.0.1:${PORT}`
 
 function versionDirs() {
   const dirs = new Map()
   for (const dir of fs.readdirSync(ROOT)) {
     const file = path.join(ROOT, dir, 'version.json')
     if (!fs.existsSync(file)) continue
-    const { bundle_version: version } = JSON.parse(fs.readFileSync(file))
+    const { bundle_version: version } = JSON.parse(
+      fs.readFileSync(file, 'utf8'),
+    )
     dirs.set(version, dir)
   }
   return dirs
 }
 
-const latest = new Map() // channel -> absolute bundle directory
+const latest = new Map<string, string>() // channel -> absolute bundle directory
 
 // Returns the file to serve for a fault-free path, or null.
-function resolveFile(urlPath) {
-  let rel
+function resolveFile(urlPath: string): string | null {
+  let rel: string
   const bundle = /^\/bundle\/([^/]+)\/(.+)$/.exec(urlPath)
   const pinned = /^\/gh\/sentences-bundle@v([^/]+)\/(.+)$/.exec(urlPath)
   const channel = /^\/latest\/([^/]+)\/(.+)$/.exec(urlPath)
@@ -66,7 +67,11 @@ function resolveFile(urlPath) {
   return fs.existsSync(file) && fs.statSync(file).isFile() ? file : null
 }
 
-function control(req, res, channel) {
+function control(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  channel: string,
+) {
   let body = ''
   req.on('data', (chunk) => (body += chunk))
   req.on('end', () => {
@@ -76,12 +81,12 @@ function control(req, res, channel) {
   })
 }
 
-function handle(req, res) {
-  let urlPath = decodeURIComponent(new URL(req.url, BASE_URL).pathname)
+function handle(req: http.IncomingMessage, res: http.ServerResponse) {
+  let urlPath = decodeURIComponent(new URL(req.url ?? '/', BASE_URL).pathname)
   const setLatest = /^\/control\/latest\/([^/]+)$/.exec(urlPath)
   if (req.method === 'PUT' && setLatest) return control(req, res, setLatest[1])
   const fault = /^\/fault\/([^/]+)(\/.*)$/.exec(urlPath)
-  let mode = null
+  let mode: string | null = null
   if (fault) {
     mode = fault[1]
     urlPath = fault[2]
@@ -116,7 +121,8 @@ function handle(req, res) {
   else serve()
 }
 
-function start() {
+/** Start the server on 127.0.0.1:PORT. */
+export function start(): Promise<http.Server> {
   const server = http.createServer(handle)
   return new Promise((resolve, reject) => {
     server.once('error', reject)
@@ -124,18 +130,18 @@ function start() {
   })
 }
 
-function stop(server) {
+export function stop(server?: http.Server): Promise<void> {
   if (!server) return Promise.resolve()
   server.closeAllConnections()
   return new Promise((resolve) => server.close(() => resolve()))
 }
 
 /** Base URL of a bundle directory, e.g. bundleURL('v1.0.0') */
-const bundleURL = (dir, fault) =>
+export const bundleURL = (dir: string, fault?: string) =>
   `${BASE_URL}${fault ? `/fault/${fault}` : ''}/bundle/${dir}/`
 
-/** Point /latest/<channel>/ at `dir` (relative to test/fixtures/bundle or absolute). */
-async function setLatest(channel, dir) {
+/** Point /latest/<channel>/ at `dir` (relative to bundle/ or absolute). */
+export async function setLatest(channel: string, dir: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/control/latest/${channel}`, {
     method: 'PUT',
     body: dir,
@@ -144,14 +150,4 @@ async function setLatest(channel, dir) {
 }
 
 /** Base URL of a /latest/ channel, e.g. latestURL('hot') */
-const latestURL = (channel) => `${BASE_URL}/latest/${channel}/`
-
-module.exports = {
-  BASE_URL,
-  PORT,
-  bundleURL,
-  latestURL,
-  setLatest,
-  start,
-  stop,
-}
+export const latestURL = (channel: string) => `${BASE_URL}/latest/${channel}/`
