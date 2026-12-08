@@ -7,7 +7,7 @@
 - Node.js 要求 **>= 24.12**（`engines`）。也可以用 Bun，或者 Releases 中的单文件程序。
 - 包管理器换成 pnpm（`packageManager` 指定版本），依赖从 npm 官方源安装。
 - 源码改为 TypeScript（ES 模块），Node 直接运行，不需要编译。服务位于仓库的 `apps/api`；从源码启动用 `pnpm start` 或 `node apps/api/entry.ts`（以前是 `node core.js`）。pm2 配置改名为 `apps/api/ecosystem.config.cjs`，入口为 `entry.ts`。开发模式 `pnpm dev` 改用 `node --watch`，不再依赖 nodemon。
-- Docker 镜像基于 `node:26-alpine`，工作目录为 `/usr/src/app/apps/api`，启动命令为 `node entry.ts`，数据目录仍是 `/usr/src/app/data`（`HITOKOTO_DATA_DIR`）；不再发布 `alinode-*` 镜像。
+- Docker 镜像基于 `node:26-alpine`，运行 tsdown 构建产物：工作目录 `/usr/src/app`，启动命令 `node dist/entry.mjs`，镜像中没有 TypeScript 源码和开发依赖；数据目录仍是 `/usr/src/app/data`（`HITOKOTO_DATA_DIR`），挂载方式不变。不再发布 `alinode-*` 镜像。
 
 ## 句子数据（破坏性变更）
 
