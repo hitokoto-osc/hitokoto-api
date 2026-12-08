@@ -2,7 +2,9 @@ name: 'hitokoto' # 服务名称，例如：hitokoto
 url: 'https://v1.hitokoto.cn' # 服务地址，例如：https://v1.hitokoto.cn
 api_name: 'demo_prprpr' # 服务标识，取个好区分的标识吧，例如：cd-01-demo
 server: # 配置 HTTP 服务的信息
-  host: 127.0.0.1 # 监听的地址
+  # 监听的地址，默认监听所有网卡。只在本机提供服务时可以写：
+  # hosts: ['127.0.0.1', '::1']
+  # 也可以用环境变量 server.hosts='127.0.0.1,::1'。旧的 server.host 从来没有生效过，设置了会打一条警告
   port: 8000 # 监听的端口
   compress_body: true # 是否使用 GZIP 压缩
   # Worker 接收连接的方式：

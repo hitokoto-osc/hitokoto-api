@@ -1,4 +1,5 @@
-// How the workers accept connections: `server.accept` (doc#79 Q27).
+// Where and how the workers accept connections: `server.hosts` (doc#79
+// Q11) and `server.accept` (Q27).
 //
 //   primary    Node's default cluster scheduling: on Linux and macOS the
 //              primary accepts and hands connections round-robin to the
@@ -19,6 +20,27 @@ export class AcceptConfigError extends Error {
     super(message)
     this.name = 'AcceptConfigError'
   }
+}
+
+/**
+ * `server.hosts`: the addresses every worker listens on, in a list (YAML,
+ * or JSON in an environment variable) or a string separated by commas or
+ * spaces. Unset or empty: all interfaces, as before 2.0. Throws
+ * AcceptConfigError on anything else.
+ */
+export function listenHosts(value: unknown): string[] {
+  if (value === undefined || value === null || value === '') return []
+  const list = typeof value === 'string' ? value.split(/[\s,]+/) : value
+  const valid =
+    Array.isArray(list) &&
+    list.every((host) => typeof host === 'string' && host.trim() !== '')
+  if (!valid && typeof value !== 'string') {
+    throw new AcceptConfigError(
+      `server.hosts must be a list of addresses; got ${JSON.stringify(value)}`,
+    )
+  }
+  const hosts = (list as string[]).map((host) => host.trim()).filter(Boolean)
+  return [...new Set(hosts)]
 }
 
 /** The configured mode; throws AcceptConfigError when it cannot be used. */
@@ -59,9 +81,11 @@ export function applySchedulingPolicy(
   }
 }
 
-/** Arguments for server.listen() in a worker. */
-export function listenOptions(mode: AcceptMode, port: number) {
-  return mode === 'reuseport'
-    ? { port, exclusive: true, reusePort: true }
-    : { port }
+/** Arguments for server.listen() in a worker; no host: all interfaces. */
+export function listenOptions(mode: AcceptMode, port: number, host?: string) {
+  return {
+    port,
+    ...(host === undefined ? {} : { host }),
+    ...(mode === 'reuseport' ? { exclusive: true, reusePort: true } : {}),
+  }
 }

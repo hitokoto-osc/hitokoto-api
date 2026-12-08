@@ -30,12 +30,14 @@ export interface WorkersSettings {
   workersNumber: number
   listeningPort: number
   accept?: string
+  hosts?: string[]
 }
 
 export class Workers {
   workersNumbers = 0 // workers numbers
   listeningPort = 8000 // workers listening port
   accept: string
+  hosts: string[]
   configFile = ''
   isDev = false // debug mode
   _workers: Record<string, Worker> = {} // store workers instance
@@ -45,10 +47,12 @@ export class Workers {
     workersNumber,
     listeningPort,
     accept = 'primary',
+    hosts = [],
   }: WorkersSettings) {
     this.workersNumbers = workersNumber
     this.listeningPort = listeningPort
     this.accept = accept
+    this.hosts = hosts
     this.configFile = nconf.get('config_file')
     this.isDev = !!nconf.get('dev')
     this.env = { dev: this.isDev, config_file: this.configFile }
@@ -90,7 +94,9 @@ export class Workers {
       this.workersNumbers,
     )
     logging.logger.info(
-      '[core.http.primary.Workers] web server will listen on port: ' +
+      '[core.http.primary.Workers] web server will listen on ' +
+        (this.hosts.length ? this.hosts.join(', ') : 'all interfaces') +
+        ', port: ' +
         chalk.yellow(this.listeningPort),
     )
     for (let i = 0; i < this.workersNumbers; i++) {
@@ -134,6 +140,7 @@ export class Workers {
         data: {
           port: this.listeningPort,
           accept: this.accept,
+          hosts: this.hosts,
         },
       })
     }

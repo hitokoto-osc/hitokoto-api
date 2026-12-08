@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
   acceptMode,
   applySchedulingPolicy,
+  listenHosts,
   listenOptions,
   AcceptConfigError,
 } from '../../src/http/accept.ts'
@@ -61,5 +62,46 @@ describe('server.accept', () => {
       exclusive: true,
       reusePort: true,
     })
+  })
+
+  test('listen options with a host', () => {
+    expect(listenOptions('primary', 8000, '::1')).toEqual({
+      port: 8000,
+      host: '::1',
+    })
+    expect(listenOptions('reuseport', 8000, '127.0.0.1')).toEqual({
+      port: 8000,
+      host: '127.0.0.1',
+      exclusive: true,
+      reusePort: true,
+    })
+  })
+})
+
+describe('server.hosts', () => {
+  test('unset or empty: all interfaces', () => {
+    for (const value of [undefined, null, '', [], ' , ']) {
+      expect(listenHosts(value)).toEqual([])
+    }
+  })
+
+  test('a list, or a string separated by commas or spaces', () => {
+    expect(listenHosts(['127.0.0.1', '::1'])).toEqual(['127.0.0.1', '::1'])
+    expect(listenHosts('127.0.0.1,::1')).toEqual(['127.0.0.1', '::1'])
+    expect(listenHosts(' 127.0.0.1  ::1 ')).toEqual(['127.0.0.1', '::1'])
+    expect(listenHosts('localhost')).toEqual(['localhost'])
+  })
+
+  test('duplicates are dropped', () => {
+    expect(listenHosts(['::1', ' ::1', '127.0.0.1'])).toEqual([
+      '::1',
+      '127.0.0.1',
+    ])
+  })
+
+  test('anything else is a config error', () => {
+    for (const value of [8000, true, { host: '::1' }, ['::1', 1], ['']]) {
+      expect(() => listenHosts(value)).toThrow(AcceptConfigError)
+    }
   })
 })

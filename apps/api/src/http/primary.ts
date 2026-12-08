@@ -12,24 +12,26 @@ import * as paths from '../paths.ts'
 import { Workers } from '../utils/master/workers.ts'
 import type { MessageHandler } from '../utils/master/workers.ts'
 import * as counting from '../requests/counter.ts'
-import { acceptMode, applySchedulingPolicy } from './accept.ts'
+import { acceptMode, applySchedulingPolicy, listenHosts } from './accept.ts'
 import type { AcceptMode } from './accept.ts'
 
 const workersNumber: number = nconf.get('workers') || os.cpus().length
 const listeningPort: number = nconf.get('server:port') || 8000
 
 // server.accept must be applied before the cluster is set up; an invalid
-// value is reported when the pool starts
+// value (or server.hosts) is reported when the pool starts
 let accept: AcceptMode | undefined
+let hosts: string[] = []
 let acceptError: unknown
 try {
   accept = acceptMode(nconf.get('server:accept'))
   applySchedulingPolicy(accept, cluster)
+  hosts = listenHosts(nconf.get('server:hosts'))
 } catch (err) {
   acceptError = err
 }
 
-const workers = new Workers({ workersNumber, listeningPort, accept })
+const workers = new Workers({ workersNumber, listeningPort, accept, hosts })
 const bridge = bridges.clusterPrimary(workers)
 
 // how often requests.json is written; a crash loses at most this much
@@ -98,6 +100,11 @@ async function startCounting() {
 export async function startWorkersPool() {
   if (acceptError) throw acceptError
   logging.logger.info(`[core.http.primary] server.accept: ${accept}`)
+  if (nconf.get('server:host') !== undefined) {
+    logging.logger.warn(
+      '[core.http.primary] server.host has no effect (it never had): the server listens on all interfaces. To listen on given addresses, set server.hosts',
+    )
+  }
   await startCounting()
   let startedWorkers = 0
   workers.registerMessageHandler('started', () => {
