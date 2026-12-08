@@ -12,13 +12,11 @@ async function registerRoutes(routes) {
       })
       .catch((err) => {
         logger.error(chalk.red(err.stack))
-        // mail.error(err)
         process.exit(1)
       })
     logger.verbose('[init] koa routes are loaded.')
   } catch (e) {
     logger.error(chalk.red(e.stack))
-    // mail.error(e)
     process.exit(1)
   }
 }
