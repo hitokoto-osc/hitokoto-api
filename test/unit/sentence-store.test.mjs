@@ -17,7 +17,12 @@ const quiet = { warn() {}, error() {}, info() {}, verbose() {} }
 async function twoSnapshots() {
   const root = join(mkdtempSync(join(tmpdir(), 'hitokoto-store-')), 's')
   const sync = (dir) =>
-    snapshot.sync({ root, localDir: join(FIXTURES, dir), logger: quiet })
+    snapshot.sync({
+      root,
+      localDir: join(FIXTURES, dir),
+      integrity: 'auto',
+      logger: quiet,
+    })
   const { pointer: older } = await sync('v1.0.0')
   const { pointer: newer } = await sync('v1.0.1')
   await snapshot.writePointer(root, older)

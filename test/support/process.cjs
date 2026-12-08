@@ -69,6 +69,8 @@ function spawnCore(env = {}) {
       'sentences.index_url': `${bundleURL('v1.0.0')}version.json`,
       'sentences.files_url': bundleURL('v1.0.0'),
       'sentences.reload_jitter_ms': 0,
+      // fixture v1.0.0 has no digests (protocol 1.0.0)
+      'sentences.integrity': 'auto',
       // a Redis database of its own, emptied before every run (TEST_DATABASES)
       'redis.database': 10,
       HITOKOTO_NO_UPDATE_CHECK: '1',

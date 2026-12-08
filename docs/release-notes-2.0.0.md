@@ -10,6 +10,8 @@
 
 ## 句子数据（破坏性变更）
 
+- **升级前提**：2.0 默认 `sentences.integrity: required`，只接受每个文件都带 sha256 和大小的句子包（协议 1.0.1，由 sentence-generator 2.1.0 生成）。官方句子包切换到 1.0.1 之前，或者自建句子包仍是 1.0.0 时，同步会被拒绝（错误码 `MissingIntegrity`），第一次启动会因此失败；这时可以把 `sentences.integrity` 设为 `auto`（有摘要就校验，没有只校验结构）。
+
 - 句子不再保存在 Redis 中，而是以快照形式保存在数据目录的 `sentences/` 下，由各 Worker 读入内存。
   - 升级后第一次启动没有快照，会先下载一次句子包；之后启动直接使用本地快照。
   - 旧版本使用的 Redis 1、2 号库（`sentences_ab_switcher`）不再使用，可以 `FLUSHDB` 清空。
@@ -25,7 +27,7 @@
 | `remote_sentences_url`（已删除） | `sentences.index_url`（索引，默认 `https://sentences-bundle.hitokoto.cn/version.json`）和 `sentences.files_url`（文件，默认按版本固定的 jsDelivr 地址 `…/sentences-bundle@v{bundle_version}/`）。自建句子包：把两者指向自己的地址；`files_url` 留空表示与索引同目录 |
 | `sentences_ab_switcher`（已删除） | 无 |
 | — | `sentences.local_dir`：从本地句子包目录导入（离线部署） |
-| — | `sentences.integrity`：`auto`（默认，有 sha256/size 就校验）或 `required` |
+| — | `sentences.integrity`：`required`（默认，文件必须带 sha256/size）或 `auto`（带了就校验） |
 | — | `sentences.retain`、`timeout_ms`、`max_file_bytes`、`startup_retries`、`reload_jitter_ms`、`sync_cron` |
 
 ## 接口行为

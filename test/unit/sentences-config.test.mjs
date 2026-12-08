@@ -16,7 +16,7 @@ describe('sentences config', () => {
       indexUrl: DEFAULTS.index_url,
       filesUrl: DEFAULTS.files_url,
       localDir: '',
-      integrity: 'auto',
+      integrity: 'required',
       retain: 2,
       timeoutMs: 30000,
       maxFileBytes: 67108864,

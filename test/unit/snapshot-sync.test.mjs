@@ -33,8 +33,10 @@ function recorder() {
 const tempRoot = () =>
   join(mkdtempSync(join(tmpdir(), 'hitokoto-sync-')), 'sentences')
 
+// integrity: auto, since several fixtures are protocol 1.0.0
 const http = (dir, extra = {}) => ({
   indexUrl: `${bundleURL(dir)}version.json`,
+  integrity: 'auto',
   logger: quiet,
   ...extra,
 })
@@ -164,7 +166,12 @@ describe('sync: failures keep the pointer and leave no staging directory', () =>
     const version = JSON.parse(readFileSync(join(older, 'version.json')))
     version.bundle_version = '1.0.1300'
     writeFileSync(join(older, 'version.json'), JSON.stringify(version))
-    await snapshot.sync({ root, localDir: older, logger: quiet })
+    await snapshot.sync({
+      root,
+      localDir: older,
+      integrity: 'auto',
+      logger: quiet,
+    })
     return root
   }
 
@@ -245,8 +252,22 @@ describe('sync: failures keep the pointer and leave no staging directory', () =>
     for (const record of version.sentences) {
       writeFileSync(join(empty, record.path), '[]')
     }
-    const err = await failing(root, { localDir: empty, logger: quiet })
+    const err = await failing(root, {
+      localDir: empty,
+      integrity: 'auto',
+      logger: quiet,
+    })
     expect(err.code).toBe('EmptyBundle')
+  })
+
+  test('the default (integrity: required) rejects protocol 1.0.0 and says why', async () => {
+    const root = tempRoot()
+    const { integrity, ...defaults } = http('v1.0.0')
+    const err = await failing(root, defaults)
+    expect(err.code).toBe('MissingIntegrity')
+    expect(err.message).toMatch(/protocol 1\.0\.0/)
+    expect(err.message).toMatch(/sentences\.integrity is "required"/)
+    expect(err.message).toMatch(/set sentences\.integrity to "auto"/)
   })
 
   test('integrity: required rejects protocol 1.0.0', async () => {
@@ -279,6 +300,7 @@ describe('startup (Q26)', () => {
     const ready = await snapshot.prepareStartup({
       root,
       indexUrl: `${bundleURL('v1.0.1', 'drop')}version.json`,
+      integrity: 'auto',
       logger: quiet,
     })
     expect(ready).toEqual({ pointer, synced: false })
@@ -292,6 +314,7 @@ describe('startup (Q26)', () => {
     const ready = await snapshot.prepareStartup({
       root,
       indexUrl: `${bundleURL('v1.0.1', 'drop')}version.json`,
+      integrity: 'auto',
       logger: quiet,
     })
     expect(ready.synced).toBe(false)

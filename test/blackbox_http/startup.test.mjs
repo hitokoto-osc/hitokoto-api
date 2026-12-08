@@ -30,7 +30,14 @@ async function dataDirWith(...bundles) {
   for (const bundle of bundles) {
     const localDir = join(FIXTURES, bundle)
     pointers.push(
-      (await snapshot.sync({ root, localDir, logger: quiet })).pointer,
+      (
+        await snapshot.sync({
+          root,
+          localDir,
+          integrity: 'auto',
+          logger: quiet,
+        })
+      ).pointer,
     )
   }
   return { dataDir, root, pointers }
