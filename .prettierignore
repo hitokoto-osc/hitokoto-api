@@ -1,2 +1,2 @@
-test/fixtures/
+**/test/fixtures/
 pnpm-lock.yaml

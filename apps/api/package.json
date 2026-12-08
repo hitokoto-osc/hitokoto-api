@@ -1,0 +1,62 @@
+{
+  "name": "@hitokoto/api",
+  "version": "1.8.0",
+  "description": "Fast & Powerful Hitokoto API Framework.",
+  "private": true,
+  "main": "core.js",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "start": "node core",
+    "dev": "nodemon core.js -D",
+    "build:manifest": "node scripts/gen-manifest.js",
+    "build:bin": "bun build --compile --minify --loader .yml:file --loader .ico:file entry.js --outfile dist/hitokoto",
+    "test": "vitest run",
+    "test:upstream": "vitest run --config vitest.upstream.config.mjs"
+  },
+  "repository": "https://github.com/hitokoto-osc/hitokoto-api",
+  "author": "a632079 <a632079@qq.com>",
+  "license": "MIT",
+  "dependencies": {
+    "@hitokoto/bundle-parser": "0.1.0",
+    "@hitokoto/koa-jsonp": "3.0.7",
+    "@hitokoto/koa-respond": "3.0.3",
+    "@koa/bodyparser": "^5.0.0",
+    "@koa/cors": "^4.0.0",
+    "@sentry/integrations": "7.57.0",
+    "@sentry/node": "7.57.0",
+    "@sentry/tracing": "7.57.0",
+    "NeteaseCloudMusicApi": "4.13.6",
+    "async": "3.2.4",
+    "bytes": "3.1.2",
+    "chalk": "4.1.2",
+    "commander": "11.0.0",
+    "cron": "2.3.1",
+    "flatstr": "1.0.12",
+    "humanize-number": "0.0.2",
+    "ioredis": "5.3.2",
+    "joi": "17.9.2",
+    "js-yaml": "4.1.0",
+    "koa": "2.14.2",
+    "koa-compress": "5.1.1",
+    "koa-favicon": "2.1.0",
+    "koa-helmet": "7.0.2",
+    "koa-query-pretty": "0.3.0",
+    "koa-router": "12.0.0",
+    "lodash": "4.17.21",
+    "nconf": "0.12.1",
+    "nconf-yaml": "1.0.2",
+    "passthrough-counter": "1.0.0",
+    "semver": "7.5.4",
+    "uuid": "9.0.0",
+    "winston": "3.9.0"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "jest-extended": "7.0.0",
+    "nodemon": "3.0.1",
+    "supertest": "7.3.2",
+    "vitest": "5.1.2"
+  }
+}
