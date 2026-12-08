@@ -2,7 +2,7 @@
 import chalk from 'chalk'
 import nconf from 'nconf'
 import type { Redis, RedisOptions } from 'ioredis'
-import logging from '../logger.js'
+import logging from '../logger.ts'
 
 // Only reconnect on a READONLY error (a replica promoted elsewhere)
 export const reconnectOnError = (err: Error) => err.message.includes('READONLY')

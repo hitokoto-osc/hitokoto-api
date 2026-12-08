@@ -1,6 +1,6 @@
 // This module contains series utils  of sdk
 import crypto from 'node:crypto'
-import logging from '../../logger.js'
+import logging from '../../logger.ts'
 import {
   RequestFailedException,
   ResponseValidationException,

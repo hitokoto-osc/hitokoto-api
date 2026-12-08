@@ -1,8 +1,8 @@
 import nconf from 'nconf'
 import type { Middleware } from 'koa'
-import utils from '../utils.js'
-import tracing from '../tracing.js'
-import logging from '../logger.js'
+import * as utils from '../utils.ts'
+import * as tracing from '../tracing.ts'
+import logging from '../logger.ts'
 
 const isTelemetryErrorEnabled = nconf.get('telemetry:error')
 const isDev = nconf.get('dev')

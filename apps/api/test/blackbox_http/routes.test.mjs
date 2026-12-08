@@ -174,3 +174,11 @@ describe('other routes', () => {
     expect(body.requests.hosts).toBeObject()
   })
 })
+
+describe('NetEase: routes that do not call the upstream', () => {
+  test('/nm/url/mv/:mvid moves permanently to /nm/mv/:mvid', async () => {
+    const res = await api().get('/nm/url/mv/5436712').redirects(0)
+    expect(res.status).toBe(301)
+    expect(res.headers.location).toBe('/nm/mv/5436712')
+  })
+})

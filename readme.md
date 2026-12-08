@@ -63,7 +63,7 @@
 2. 进入仓库 `cd your_workdir`
 3. 安装依赖 `pnpm install --prod --frozen-lockfile`
 4. 复制配置 `cp apps/api/config.example.yml apps/api/data/config.yml`，根据需要对其进行配置。
-5. 启动程序 `pnpm start`（或 `node apps/api/core.js`）
+5. 启动程序 `pnpm start`（或 `node apps/api/entry.ts`）
 
 仓库是 pnpm workspace：服务本体在 `apps/api`（包名 `@hitokoto/api`），根目录的 `pnpm test`、`pnpm start` 等脚本会转给它。
 

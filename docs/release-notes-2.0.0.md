@@ -6,7 +6,8 @@
 
 - Node.js 要求 **>= 24.12**（`engines`）。也可以用 Bun，或者 Releases 中的单文件程序。
 - 包管理器换成 pnpm（`packageManager` 指定版本），依赖从 npm 官方源安装。
-- Docker 镜像基于 `node:26-alpine`，工作目录为 `/usr/src/app/apps/api`，启动命令为 `node core.js`，数据目录仍是 `/usr/src/app/data`（`HITOKOTO_DATA_DIR`）；不再发布 `alinode-*` 镜像。
+- 源码改为 TypeScript（ES 模块），Node 直接运行，不需要编译。服务位于仓库的 `apps/api`；从源码启动用 `pnpm start` 或 `node apps/api/entry.ts`（以前是 `node core.js`）。pm2 配置改名为 `apps/api/ecosystem.config.cjs`，入口为 `entry.ts`。开发模式 `pnpm dev` 改用 `node --watch`，不再依赖 nodemon。
+- Docker 镜像基于 `node:26-alpine`，工作目录为 `/usr/src/app/apps/api`，启动命令为 `node entry.ts`，数据目录仍是 `/usr/src/app/data`（`HITOKOTO_DATA_DIR`）；不再发布 `alinode-*` 镜像。
 
 ## 句子数据（破坏性变更）
 
@@ -47,6 +48,7 @@
 - 网易云接口修复：
   - `/nm/album/:id` 以前返回的是歌手信息（调用错了上游接口），现在返回专辑信息（`album`、`songs`）。
   - `/nm/mv/:mvid` 在缓存未命中时会一直调用自己，请求得不到响应；现在正常返回。
+  - `/nm/url/mv/:mvid` 以前跳转到错误的地址（`Location: 301`），现在以 301 跳转到 `/nm/mv/:mvid`。
   - `/nm/summary` 在歌曲没有封面 ID 时，会按专辑重新查找封面（以前这一步没有等待查询结果，总是用默认封面并标记 `status: 500`）。
 - 其余路由的响应与 1.8.0 相同（由响应快照测试保证）。
 

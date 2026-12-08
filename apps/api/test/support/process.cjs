@@ -16,9 +16,9 @@ const STARTUP_TIMEOUT =
 /**
  * Resolve which program serves the black-box tests:
  * - HITOKOTO_TEST_BINARY=<path>  a compiled single executable (bun build --compile)
- * - HITOKOTO_TEST_RUNTIME=bun    run core.js with Bun
- * - HITOKOTO_TEST_ENTRY=<file>   run that file instead of core.js
- * - default                     run core.js with the Node.js running vitest
+ * - HITOKOTO_TEST_RUNTIME=bun    run entry.ts with Bun
+ * - HITOKOTO_TEST_ENTRY=<file>   run that file instead of entry.ts
+ * - default                     run entry.ts with the Node.js running vitest
  */
 function resolveCommand() {
   if (process.env.HITOKOTO_TEST_BINARY) {
@@ -37,7 +37,7 @@ function resolveCommand() {
         process.env.INIT_CWD || process.cwd(),
         process.env.HITOKOTO_TEST_ENTRY,
       )
-    : path.join(ROOT, 'core.js')
+    : path.join(ROOT, 'entry.ts')
   return { command, args: [entry] }
 }
 
@@ -143,7 +143,7 @@ async function stopCore(core) {
     // Windows has no POSIX signals: kill the whole tree (cron child + cluster workers)
     spawnSync('taskkill', ['/pid', String(core.pid), '/T', '/F'])
   } else {
-    core.kill('SIGTERM') // core.js notifies its children and exits
+    core.kill('SIGTERM') // the primary notifies its children and exits
   }
   const timer = setTimeout(() => core.kill('SIGKILL'), 15000)
   await core.exited

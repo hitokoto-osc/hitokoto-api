@@ -1,7 +1,7 @@
 // This module is intended to impl warppers of songs in NeteaseCloudMusicApi
 import { sdk } from '../../extensions/netease_sdk.ts'
 import { APIRememberCaller, SDKRequestGenerator } from './_sdk_utils.ts'
-import Cache from '../../cache.js'
+import Cache from '../../cache.ts'
 import { md5 } from '../../utils/crypto.ts'
 
 /**

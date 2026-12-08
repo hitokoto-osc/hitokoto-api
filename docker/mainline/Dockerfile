@@ -13,4 +13,4 @@ RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
 COPY . .
 WORKDIR /usr/src/app/apps/api
 EXPOSE 8000
-CMD ["node", "core.js"]
+CMD ["node", "entry.ts"]

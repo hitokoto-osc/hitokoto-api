@@ -5,8 +5,8 @@
 import nconf from 'nconf'
 import chalk from 'chalk'
 import { messages, sentencesConfig, sync } from '@hitokoto/sentence-store'
-import logging from '../logger.js'
-import paths from '../paths.js'
+import logging from '../logger.ts'
+import * as paths from '../paths.ts'
 
 export async function Task() {
   const { logger } = logging

@@ -1,4 +1,0 @@
-{
-  "//": "ES modules; removed once all of apps/api is (doc#79 Phase 5)",
-  "type": "module"
-}

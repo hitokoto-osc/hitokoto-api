@@ -3,7 +3,7 @@ import chalk from 'chalk'
 import humanize from 'humanize-number'
 import Counter from 'passthrough-counter'
 import type { Context, Middleware } from 'koa'
-import logging from '../logger.js'
+import logging from '../logger.ts'
 
 /**
  * Color map.

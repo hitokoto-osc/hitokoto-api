@@ -1,5 +1,5 @@
 // This module is intended to impl series wrappers of exported func that will be used in summary.
-import Cache from '../../cache.js'
+import Cache from '../../cache.ts'
 import { getLyricWithCache as getSongLyricWithCache } from './_sdk_song_wrapper.ts'
 import { ResponseValidationException } from './_sdk_exception.ts'
 
