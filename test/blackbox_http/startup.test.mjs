@@ -1,4 +1,8 @@
-const { spawnCore, waitReady, stopCore } = require('../__jest__/process')
+import { createRequire } from 'node:module'
+import { afterEach, describe, expect, it } from 'vitest'
+
+const require = createRequire(import.meta.url)
+const { spawnCore, waitReady, stopCore } = require('../support/process.cjs')
 
 // #628: the startup sync must not take the service down when the bundle
 // source is unreachable but Redis already holds sentences.

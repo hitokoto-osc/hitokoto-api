@@ -1,3 +1,8 @@
+import { createRequire } from 'node:module'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+// load through Node's require so src/ runs exactly as in production
+const require = createRequire(import.meta.url)
 const nconf = require('nconf')
 
 describe('tracing', () => {

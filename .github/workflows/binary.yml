@@ -121,7 +121,7 @@ jobs:
           file "$BIN" || true
           echo "BIN=$BIN" >> "$GITHUB_ENV"
       - name: Test
-        run: pnpm test --coverage=false
+        run: pnpm test
         env:
           HITOKOTO_TEST_BINARY: ${{ env.BIN }}
           HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data
