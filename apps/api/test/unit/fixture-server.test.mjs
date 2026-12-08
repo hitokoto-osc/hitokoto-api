@@ -1,8 +1,5 @@
-import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
-
-const require = createRequire(import.meta.url)
-const { BASE_URL, bundleURL } = require('../support/fixture-server.cjs')
+import { BASE_URL, bundleURL } from '@hitokoto/test-fixtures'
 
 // The server itself is started by test/support/global-setup.mjs.
 describe('fixture server', () => {

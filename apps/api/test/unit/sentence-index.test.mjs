@@ -2,12 +2,14 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { fixtureDir } from '@hitokoto/test-fixtures'
 import { chiSquareP, seeded } from '../support/stats.mjs'
 
 const require = createRequire(import.meta.url)
 const { IndexBuilder } = require('../../src/sentences/index.js')
 
-const FIXTURE = new URL('../fixtures/bundle/v1.0.0/', import.meta.url)
+const FIXTURE = pathToFileURL(fixtureDir('v1.0.0') + '/')
 const read = (path) => readFileSync(new URL(path, FIXTURE), 'utf8')
 
 function fixtureIndex() {

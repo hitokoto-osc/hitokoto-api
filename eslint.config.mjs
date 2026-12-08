@@ -6,9 +6,15 @@ import globals from 'globals'
 // style rules, which Prettier owns, as with the old .eslintrc.js
 export default [
   {
-    ignores: ['**/coverage/', '**/dist/', '**/data/', '**/test/fixtures/'],
+    ignores: [
+      '**/coverage/',
+      '**/dist/',
+      '**/data/',
+      'packages/test-fixtures/bundle/',
+    ],
   },
-  ...neostandard({ noStyle: true }),
+  // ts: also .ts / .mts files, through typescript-eslint
+  ...neostandard({ noStyle: true, ts: true }),
   {
     files: ['**/*.js', '**/*.cjs'],
     languageOptions: {
@@ -17,7 +23,7 @@ export default [
     },
   },
   {
-    files: ['**/*.mjs'],
+    files: ['**/*.mjs', '**/*.ts', '**/*.mts'],
     languageOptions: {
       sourceType: 'module',
       globals: { ...globals.node },

@@ -132,7 +132,7 @@ jobs:
         working-directory: ${{ runner.temp }}/bin
         run: |
           SMOKE="./parser-smoke-${{ matrix.target }}${{ matrix.ext }}"
-          FIXTURES="$GITHUB_WORKSPACE/binary-test/apps/api/test/fixtures/bundle"
+          FIXTURES="$GITHUB_WORKSPACE/binary-test/packages/test-fixtures/bundle"
           chmod +x "$SMOKE"
           "$SMOKE" "$FIXTURES/v1.0.0"
           "$SMOKE" "$FIXTURES/v1.0.1"

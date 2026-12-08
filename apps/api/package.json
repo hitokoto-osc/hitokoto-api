@@ -60,6 +60,7 @@
     "winston": "3.9.0"
   },
   "devDependencies": {
+    "@hitokoto/test-fixtures": "workspace:*",
     "@types/node": "24.19.4",
     "ajv": "8.20.0",
     "jest-extended": "7.0.0",
