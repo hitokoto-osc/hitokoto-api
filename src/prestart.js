@@ -7,25 +7,26 @@ const fs = require('fs')
 const chalk = require('chalk')
 const dirname = path.join(__dirname, '../')
 const { SetupLogger } = require('./logger')
-const got = require('got')
 async function checkProgramUpdates() {
   const { logger } = require('./logger')
   logger.verbose('[core.selfCheck] start self update checking...')
   try {
-    const { statusCode, body: data } = await got.get(
+    const response = await fetch(
       'https://api.github.com/repos/hitokoto-osc/hitokoto-api/releases/latest',
       {
-        responseType: 'json',
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(15000),
       },
     )
-    if (statusCode !== 200) {
+    if (response.status !== 200) {
       logger.error(
         `[core.selfCheck] can't fetch latest program version information. API returns ${chalk.yellow(
-          statusCode,
+          response.status,
         )}`,
       )
+      return
     }
-    const { tag_name: latestVersion } = data
+    const { tag_name: latestVersion } = await response.json()
     if (semver.gt(semver.clean(latestVersion), pkg.version)) {
       logger.warn(
         chalk.yellowBright(

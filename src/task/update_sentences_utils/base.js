@@ -3,7 +3,6 @@ const _ = require('lodash')
 const AB = require('../../extensions/sentencesABSwitcher')
 const Cache = require('../../cache')
 const { logger } = require('../../logger')
-const got = require('got')
 const chalk = require('chalk')
 const nconf = require('nconf')
 const semver = require('semver')
@@ -14,24 +13,19 @@ const remoteURL =
   nconf.get('remote_sentences_url') ||
   'https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@latest/'
 
-async function performRequest(url, params, method = 'GET') {
-  const response = await got[method.toLocaleLowerCase()](
-    url,
-    Object.assign(
-      {
-        responseType: 'json',
-        timeout: 15000, // 默认 15 秒
-      },
-      params,
-    ),
-  )
-  if (response.statusCode !== 200) {
-    logger.error(response)
+async function performRequest(url, timeout = 15000) {
+  // global fetch (Node >= 18, Bun). got 11 crashed Node 26 on connection
+  // errors with an unhandled 'error' event, which defeated any retry (#628).
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeout) })
+  if (response.status !== 200) {
+    logger.error(
+      `[sentencesUpdateTask] ${url} responded ${response.status} ${response.statusText}`,
+    )
     throw new Error(
       '[sentencesUpdateTask] Request failed because the response status code is not 200.',
     )
   }
-  return response.body
+  return response.json()
 }
 
 exports.fetchRemoteVersionData = async () => {
