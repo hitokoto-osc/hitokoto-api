@@ -1,7 +1,7 @@
 // Which route answers which request (doc#79 Phase 6 p6/02): the routes of
 // adapter/routes.ts with stub controllers that echo their name and params,
 // behind routes() and allowedMethods() as in src/http/worker.ts. Recorded
-// on koa-router 12; the router upgrade must keep every answer.
+// on koa-router 12; @koa/router gives every answer unchanged.
 import { createRequire } from 'node:module'
 import Koa from 'koa'
 import request from 'supertest'
@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url)
 const nconf = require('nconf')
 nconf.overrides({ dev: false, extensions: { netease: true } })
 const { default: routes } = require('../../adapter/routes.ts')
-const Router = require('koa-router')
+const { default: Router } = require('@koa/router')
 
 // controller.<group>.<name> → a handler answering { route, params }
 const stub = (group) =>
