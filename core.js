@@ -139,6 +139,11 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
         await preStart.checkProgramUpdates()
       }
       await prepareSentences()
+      logger.info(
+        require('./src/cache').redisConfigured()
+          ? '[cache] NetEase responses are cached in Redis'
+          : '[cache] no Redis configured: NetEase responses are cached in each worker',
+      )
       await registerProcesses()
       reportSentenceLoads()
       await startWorkersPool()
