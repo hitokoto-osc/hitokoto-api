@@ -1,74 +1,76 @@
 'use strict'
-// Import Packages
-const nconf = require('nconf')
-const Redis = require('ioredis')
+// Key-value cache (NetEase responses, and the request counters until they
+// move to the primary). The static API (get / set / remember) works on a
+// store with two methods:
+//
+//   get(key)             -> string | null
+//   set(key, value, ttl) -> stores a string; ttl in seconds, optional
+//
+// RedisStore shares the cache between workers and instances.
 
-const { handleError, ConnectionConfig } = require('./utils/cache')
+const PREFIX = 'cache:'
+
+/** Store backed by an ioredis client (or anything with its get/set). */
+class RedisStore {
+  constructor(client) {
+    this.client = client
+  }
+
+  get(key) {
+    return this.client.get(key)
+  }
+
+  set(key, value, ttl) {
+    return ttl
+      ? this.client.set(key, value, 'EX', ttl)
+      : this.client.set(key, value)
+  }
+}
+
 class Cache {
   /**
    * Factory: a new ioredis client from the `redis:*` config, merged with
    * `overrides` (e.g. { db: 13 } in tests).
    */
   static createClient(overrides = {}) {
-    const config = { ...ConnectionConfig, ...overrides }
-    if (nconf.get('redis:password') && nconf.get('redis:password') !== '') {
-      config.password = nconf.get('redis:password')
-    }
-    return new Redis(config)
+    const Redis = require('ioredis')
+    const { connectionConfig } = require('./utils/cache')
+    return new Redis({ ...connectionConfig(), ...overrides })
   }
 
-  /**
-   * Injection point: make the static API use `client` (any object with the
-   * ioredis methods used here) instead of connecting on first use.
-   */
-  static use(client) {
-    this.redis = client
+  /** Injection point: use `store` ({ get, set }) from now on. */
+  static useStore(store) {
+    this.store = store
     return this
   }
 
-  static connect(newConnection = false) {
-    if (!newConnection) {
-      this.redis = this.createClient()
-      this.redis.on('connect', () => {
-        this.connectionFailedAttempt = 0
-      })
-      this.redis.on('error', handleError.bind(this))
-      return true
+  /** Injection point: use a Redis client (ioredis get/set) from now on. */
+  static use(client) {
+    return this.useStore(new RedisStore(client))
+  }
+
+  /** The store, created on first use. */
+  static getStore() {
+    if (!this.store) {
+      const { watchConnection } = require('./utils/cache')
+      const client = this.createClient()
+      watchConnection(client)
+      this.store = new RedisStore(client)
     }
-    return this.createClient()
-  }
-
-  static connectOrSkip() {
-    return this.redis ? true : this.connect()
-  }
-
-  static async command(commands, ...params) {
-    this.connectOrSkip()
-    params[0] = 'cache:' + params[0]
-    return this.redis[commands](params)
+    return this.store
   }
 
   static async set(key, v, time) {
-    await this.connectOrSkip()
     const value = typeof v === 'object' ? JSON.stringify(v) : v
-    if (time) {
-      return this.redis.set('cache:' + key, value, 'EX', time)
-    } else {
-      return this.redis.set('cache:' + key, value)
-    }
+    return this.getStore().set(PREFIX + key, value, time)
   }
 
   static async get(key, toJson = true) {
-    await this.connectOrSkip()
-    const data = await this.redis.get('cache:' + key)
-    if (toJson) {
-      try {
-        const json = JSON.parse(data)
-        return json
-      } catch (e) {
-        return data
-      }
-    } else {
+    const data = (await this.getStore().get(PREFIX + key)) ?? null
+    if (!toJson) return data
+    try {
+      return JSON.parse(data)
+    } catch (e) {
       return data
     }
   }
@@ -90,7 +92,6 @@ class Cache {
     toJSON = true,
     options,
   ) {
-    await this.connectOrSkip()
     if (typeof caller !== 'function') {
       throw new Error('the remember caller must be a function')
     }
@@ -101,10 +102,6 @@ class Cache {
       (await this.get(key, toJSON)) ||
       callAndStore(caller, callerParams, key, time)
     )
-  }
-
-  static getClient(newConnection = false) {
-    return newConnection ? this.connect(true) : this.redis
   }
 }
 
@@ -120,3 +117,4 @@ const callAndStore = async (caller, params, key, time) => {
 }
 
 module.exports = Cache
+module.exports.RedisStore = RedisStore

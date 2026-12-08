@@ -42,7 +42,7 @@ describe('logger', () => {
 
 describe('Cache', () => {
   afterEach(() => {
-    Cache.redis = undefined
+    Cache.store = undefined
   })
 
   test('use() injects a client into the static API', async () => {
@@ -54,6 +54,28 @@ describe('Cache', () => {
     await Cache.set('answer', { value: 42 })
     expect(store.get('cache:answer')).toBe('{"value":42}')
     expect(await Cache.get('answer')).toEqual({ value: 42 })
+  })
+
+  test('useStore() takes any { get, set } store; ttl is passed on', async () => {
+    const calls = []
+    Cache.useStore({
+      get: async () => null,
+      set: async (...args) => calls.push(args),
+    })
+    await Cache.set('k', 'v', 60)
+    expect(calls).toEqual([['cache:k', 'v', 60]])
+    expect(await Cache.get('missing')).toBeNull()
+  })
+
+  test('RedisStore passes the TTL as EX', async () => {
+    const calls = []
+    const store = new Cache.RedisStore({ set: async (...a) => calls.push(a) })
+    await store.set('a', '1', 5)
+    await store.set('b', '2')
+    expect(calls).toEqual([
+      ['a', '1', 'EX', 5],
+      ['b', '2'],
+    ])
   })
 
   test('createClient() connects with config overrides', async () => {
