@@ -90,8 +90,9 @@ describe('GET /?encode=js', () => {
       .expect(200)
     expect(response.text).toBeString()
     expect(response.text).toMatch(
+      // `s`: the fixture text may contain U+2028, which `.` does not match
       // eslint-disable-next-line no-useless-escape
-      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\('\.hitokoto'\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/,
+      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\('\.hitokoto'\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/s,
     )
   })
 })
@@ -105,8 +106,9 @@ describe('GET /?encode=js&select=%23hitokoto', () => {
       .expect(200)
     expect(response.text).toBeString()
     expect(response.text).toMatch(
+      // `s`: the fixture text may contain U+2028, which `.` does not match
       // eslint-disable-next-line no-useless-escape
-      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\('#hitokoto'\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/,
+      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\('#hitokoto'\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/s,
     )
   })
 })
