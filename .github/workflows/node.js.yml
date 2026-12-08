@@ -71,8 +71,6 @@ jobs:
   audit:
     name: Audit (report only)
     runs-on: ubuntu-latest
-    # Report only until the open Renovate security PRs are merged.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -80,5 +78,7 @@ jobs:
           node-version: 26.x
       - uses: pnpm/action-setup@v6
       - name: Audit production dependencies
-        # npmmirror has no audit endpoint; ask the npm registry
+        # Report only (the job stays green) until the open Renovate security
+        # PRs are merged. npmmirror has no audit endpoint; ask the npm registry.
+        continue-on-error: true
         run: pnpm audit --prod --audit-level high --registry=https://registry.npmjs.org/
