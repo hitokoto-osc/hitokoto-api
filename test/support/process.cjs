@@ -129,8 +129,8 @@ async function stopCore(core) {
 }
 
 // Redis databases the tests may use; global-setup flushes all of them.
-// 10-12: the global core; 13-15: cores that must start with nothing.
-const TEST_DATABASES = [10, 11, 12, 13, 14, 15]
+// 10: the cores' counters and caches (sentences are no longer in Redis).
+const TEST_DATABASES = [10]
 
 async function flushTestDatabases() {
   const Redis = require('ioredis')
