@@ -8,13 +8,17 @@ import { afterEach, describe, expect, test } from 'vitest'
 const require = createRequire(import.meta.url)
 const nconf = require('nconf')
 nconf.overrides({ redis: { host: '127.0.0.1', port: 6379 } })
-const Cache = require('../../src/cache')
-const logging = require('../../src/logger')
+const { default: Cache } = require('../../src/cache.ts')
+const {
+  default: logging,
+  createLogger,
+  setLogger,
+} = require('../../src/logger.ts')
 
 describe('logger', () => {
   test('createLogger writes errors to the given file', async () => {
     const logFile = join(mkdtempSync(join(tmpdir(), 'hitokoto-')), 'e.log')
-    const logger = logging.createLogger({ logFile, console: false })
+    const logger = createLogger({ logFile, console: false })
     logger.info('not written')
     logger.error('written')
     // the file transport writes asynchronously
@@ -32,10 +36,10 @@ describe('logger', () => {
     const original = logging.logger
     const fake = { error() {} }
     try {
-      expect(logging.setLogger(fake)).toBe(fake)
+      expect(setLogger(fake)).toBe(fake)
       expect(logging.logger).toBe(fake)
     } finally {
-      logging.setLogger(original)
+      setLogger(original)
     }
   })
 })

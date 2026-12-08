@@ -1,14 +1,20 @@
-'use strict'
-const nconf = require('nconf')
-const semver = require('semver')
-const pkg = require('../package.json')
-const path = require('path')
-const fs = require('fs')
-const chalk = require('chalk')
-const dirname = path.join(__dirname, '../')
-const { SetupLogger } = require('./logger')
-async function checkProgramUpdates() {
-  const { logger } = require('./logger')
+// Before anything else: the environment check, the config and the logger.
+import fs from 'node:fs'
+import path from 'node:path'
+import chalk from 'chalk'
+import yaml from 'js-yaml'
+import nconf from 'nconf'
+import nconfYaml from 'nconf-yaml'
+import semver from 'semver'
+import { DEFAULTS as SENTENCES_DEFAULTS } from '@hitokoto/sentence-store'
+import pkg from '../package.json' with { type: 'json' }
+import logging, { SetupLogger } from './logger.ts'
+import { DATA_DIR, asset } from './paths.ts'
+
+const dirname = path.join(import.meta.dirname, '../')
+
+export async function checkProgramUpdates() {
+  const { logger } = logging
   logger.verbose('[core.selfCheck] start self update checking...')
   try {
     const response = await fetch(
@@ -26,8 +32,11 @@ async function checkProgramUpdates() {
       )
       return
     }
-    const { tag_name: latestVersion } = await response.json()
-    if (semver.gt(semver.clean(latestVersion), pkg.version)) {
+    const { tag_name: latestVersion } = (await response.json()) as {
+      tag_name: string
+    }
+    const latest = semver.clean(latestVersion) ?? latestVersion
+    if (semver.gt(latest, pkg.version)) {
       logger.warn(
         chalk.yellowBright(
           `[core.selfCheck] your program instance(${chalk.blue(
@@ -37,7 +46,7 @@ async function checkProgramUpdates() {
           )}, please consider to update. `,
         ),
       )
-    } else if (semver.lt(semver.clean(latestVersion), pkg.version)) {
+    } else if (semver.lt(latest, pkg.version)) {
       logger.warn(
         chalk.yellowBright(
           `[core.selfCheck] your running program instance(${chalk.blue(
@@ -51,7 +60,7 @@ async function checkProgramUpdates() {
       logger.verbose('[core.selfCheck] your running instance is up-to-dated.')
     }
   } catch (err) {
-    logger.error(chalk.red(err.stack))
+    logger.error(chalk.red((err as Error).stack))
     logger.warn(
       chalk.yellow(
         "[core.selfCheck] we can't check the latest version now, skipping this step.",
@@ -64,12 +73,18 @@ async function setupWinston() {
   await SetupLogger()
 }
 
-function loadConfig(configFile, next, isChild = false, isDev = false) {
+type Next = () => unknown
+
+function loadConfig(
+  configFile: string,
+  next: Next | undefined,
+  isChild = false,
+  isDev = false,
+) {
   // convert old config
-  const oldConfigFile = path.join(require('./paths').DATA_DIR, 'config.json')
+  const oldConfigFile = path.join(DATA_DIR, 'config.json')
   if (fs.existsSync(oldConfigFile)) {
-    const c = require(oldConfigFile)
-    const yaml = require('js-yaml')
+    const c = JSON.parse(fs.readFileSync(oldConfigFile, 'utf8'))
     fs.writeFileSync(configFile, yaml.dump(c), 'utf-8')
     fs.unlinkSync(oldConfigFile)
   }
@@ -77,10 +92,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
   // check config file while running at docker
   if (!fs.existsSync(configFile)) {
     fs.mkdirSync(path.dirname(configFile), { recursive: true })
-    fs.writeFileSync(
-      configFile,
-      fs.readFileSync(require('./paths').asset('config.example.yml')),
-    )
+    fs.writeFileSync(configFile, fs.readFileSync(asset('config.example.yml')))
   }
 
   nconf
@@ -93,7 +105,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
     .argv()
     .file({
       file: configFile,
-      format: require('nconf-yaml'),
+      format: nconfYaml,
     })
     .defaults({
       name: 'hitokoto',
@@ -107,7 +119,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
         compress_body: true,
         accept: 'primary',
       },
-      sentences: require('@hitokoto/sentence-store').DEFAULTS,
+      sentences: SENTENCES_DEFAULTS,
       cache: {
         memory_max_entries: 1000,
         memory_max_bytes: 32 * 1024 * 1024,
@@ -142,20 +154,18 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
       isChild,
       configFile,
     }).catch((err) => {
-      const { logger } = require('./logger')
-      logger.error(err)
+      logging.logger.error(err)
       process.exit(1)
     })
   }
 }
 
-function doNext(opts) {
+function doNext(opts: { configFile: string; next: Next; isChild: boolean }) {
   const { configFile, next, isChild } = opts
   return Promise.resolve(next()).then(() => {
     // Print logger
     if (!isChild) {
-      const { logger } = require('./logger')
-      logger.verbose(
+      logging.logger.verbose(
         '[prestart] * using configuration stored in: %s',
         configFile,
       )
@@ -164,7 +174,6 @@ function doNext(opts) {
 }
 
 function printCopyright() {
-  const chalk = require('chalk')
   const date = new Date()
   console.log(
     chalk.bgBlue(
@@ -200,28 +209,32 @@ function checkNodeVersion() {
   }
 }
 
-function check() {
+export function check() {
   checkNodeVersion()
 }
 
-module.exports = {
-  load: (configFile, isChild = false, isDev = false) => {
-    if (!configFile)
-      configFile = path.join(require('./paths').DATA_DIR, 'config.yml')
-    if (!isChild) printCopyright()
-    loadConfig(configFile, setupWinston, isChild, isDev)
-  },
-  loadAsync: async (configFile, isChild = false, isDev = false) => {
-    if (!configFile)
-      configFile = path.join(require('./paths').DATA_DIR, 'config.yml')
-    if (!isChild) printCopyright()
-    loadConfig(configFile, undefined, isChild, isDev)
-    await doNext({
-      configFile,
-      isChild,
-      next: setupWinston,
-    })
-  },
-  check,
-  checkProgramUpdates,
+export function load(
+  configFile?: string | null,
+  isChild = false,
+  isDev = false,
+) {
+  const file = configFile || path.join(DATA_DIR, 'config.yml')
+  if (!isChild) printCopyright()
+  loadConfig(file, setupWinston, isChild, isDev)
+}
+
+/** Load the config, then set up the logger it asks for. */
+export async function loadAsync(
+  configFile?: string | null,
+  isChild = false,
+  isDev = false,
+) {
+  const file = configFile || path.join(DATA_DIR, 'config.yml')
+  if (!isChild) printCopyright()
+  loadConfig(file, undefined, isChild, isDev)
+  await doNext({
+    configFile: file,
+    isChild,
+    next: setupWinston,
+  })
 }

@@ -1,10 +1,10 @@
-// In-process LRU cache store (src/utils/memoryStore.js), doc#79 Q18.
+// In-process LRU cache store (src/utils/memoryStore.ts), doc#79 Q18.
 import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const { MemoryStore } = require('../../src/utils/memoryStore.ts')
-const Cache = require('../../src/cache.js')
+const { default: Cache } = require('../../src/cache.ts')
 
 function clock(start = 1_000_000) {
   const c = { t: start, now: () => c.t }

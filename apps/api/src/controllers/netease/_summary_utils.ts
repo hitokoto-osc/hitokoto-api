@@ -1,5 +1,5 @@
 // This module contains collections of util that will be used in summary API.
-import Cache from '../../cache.js'
+import Cache from '../../cache.ts'
 import async from 'async'
 import nconf from 'nconf'
 import _ from 'lodash'

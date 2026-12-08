@@ -45,20 +45,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Check generated manifests
-        run: node apps/api/scripts/gen-manifest.js --check
+        run: node apps/api/scripts/gen-manifest.ts --check
       - name: Compile
         shell: bash
         run: >-
           bun build --compile --minify
           --target=bun-${{ matrix.target }}
           --loader .yml:file --loader .ico:file
-          apps/api/entry.js --outfile dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
+          apps/api/entry.ts --outfile dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
       - name: Compile the bundle parser smoke check
         shell: bash
         run: >-
           bun build --compile --minify
           --target=bun-${{ matrix.target }}
-          apps/api/scripts/parser-smoke.js --outfile dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
+          apps/api/scripts/parser-smoke.ts --outfile dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
       - uses: actions/upload-artifact@v7
         with:
           name: hitokoto-${{ matrix.target }}

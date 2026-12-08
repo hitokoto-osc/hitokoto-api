@@ -1,7 +1,13 @@
-'use strict'
-const pkg = require('../package.json')
-function process() {
-  const { program } = require('commander')
+import { program } from 'commander'
+import pkg from '../package.json' with { type: 'json' }
+
+export interface Options {
+  config_file?: string
+  dev?: boolean
+}
+
+/** Parse the command line of the primary. */
+export function parse() {
   program
     .name('node')
     .usage('core [options]')
@@ -13,13 +19,9 @@ function process() {
   program.on('--help', () => {
     console.log('')
     console.log('你可以像这样启动示例：')
-    console.log('  $ yarn start')
+    console.log('  $ pnpm start')
   })
   program.parse(process.argv)
-  const opts = program.opts()
+  const opts = program.opts<Options>()
   return { program, opts }
-}
-
-module.exports = {
-  process,
 }

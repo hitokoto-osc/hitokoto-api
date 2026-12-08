@@ -1,23 +1,28 @@
-const Sentry = require('@sentry/node')
-const Tracing = require('@sentry/tracing')
-const {
-  Dedupe: DedupeIntegration,
-  ExtraErrorData: ExtraErrorDataIntegration,
-  Transaction: TransactionIntegration,
-} = require('@sentry/integrations')
-const nconf = require('nconf')
-const os = require('os')
+// Sentry, set up from the config when this module is imported: import it
+// only once the config is loaded.
+import os from 'node:os'
+import * as Sentry from '@sentry/node'
+import * as Tracing from '@sentry/tracing'
+import {
+  Dedupe as DedupeIntegration,
+  ExtraErrorData as ExtraErrorDataIntegration,
+  Transaction as TransactionIntegration,
+} from '@sentry/integrations'
+import nconf from 'nconf'
+
+export { Sentry, Tracing }
 const isTelemetryErrorEnabled = nconf.get('telemetry:error')
 const isTelemetryPerformanceEnabled = nconf.get('telemetry:performance')
 // Init Sentry Server
 Sentry.init({
   debug: !!nconf.get('telemetry:debug') || false,
+  // no DSN: Sentry stays disabled
   dsn:
     isTelemetryErrorEnabled && isTelemetryPerformanceEnabled
       ? 'https://9e3019aa154c45ba8affa9a34c7fe162@o673612.ingest.sentry.io/5768310'
-      : false,
+      : undefined,
   release: 'hitokoto-api@v' + nconf.get('version'),
-  tracesSampler(samplingContext) {
+  tracesSampler() {
     return 0.0001 // default rate
   },
   attachStacktrace: true,
@@ -38,7 +43,7 @@ Sentry.init({
   environment: nconf.get('dev') ? 'development' : 'production',
 })
 
-function CaptureUncaughtException(error) {
+export function CaptureUncaughtException(error: Error) {
   const hub = Sentry.getCurrentHub()
   hub.withScope((scope) => {
     scope.setLevel('fatal')
@@ -47,10 +52,4 @@ function CaptureUncaughtException(error) {
       data: { mechanism: { handled: false, type: 'onUncaughtException' } },
     })
   })
-}
-
-module.exports = {
-  Sentry,
-  Tracing,
-  CaptureUncaughtException,
 }

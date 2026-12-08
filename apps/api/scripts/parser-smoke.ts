@@ -1,13 +1,13 @@
-// Smoke check for compiled binaries (binary.yml): require() the bundle
-// parser and read a sentence bundle directory to EOF.
+// Smoke check for compiled binaries (binary.yml): import the bundle parser
+// as the service does and read a sentence bundle directory to EOF.
 //
 //   parser-smoke <bundle dir>            prints {protocol, version, total}
 //   parser-smoke <bundle dir> <code>     expects a ParseError with that code
 //
 // Exit code 0 on the expected outcome, 1 otherwise.
-const { openBundle } = require('@hitokoto/bundle-parser')
+import { openBundle } from '@hitokoto/bundle-parser'
 
-async function read(dir) {
+async function read(dir: string) {
   const bundle = await openBundle({ dir })
   await bundle.categories()
   let total = 0

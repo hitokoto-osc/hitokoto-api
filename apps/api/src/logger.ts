@@ -1,17 +1,18 @@
-const fs = require('fs')
-const path = require('path')
-const nconf = require('nconf')
-const winston = require('winston')
+import fs from 'node:fs'
+import path from 'node:path'
+import nconf from 'nconf'
+import winston from 'winston'
+import type { Logger } from 'winston'
+import { DATA_DIR } from './paths.ts'
 
 function getLogFilePath() {
   const logFile =
-    nconf.get('log_path') ||
-    path.join(require('./paths').DATA_DIR, 'logs', 'hitokoto_error.log')
+    nconf.get('log_path') || path.join(DATA_DIR, 'logs', 'hitokoto_error.log')
 
   // createDir while running at docker
   const dirPath = path.join(logFile, '../')
   if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true })
-  fs.existsSync(logFile) || fs.writeFileSync(logFile, '')
+  if (!fs.existsSync(logFile)) fs.writeFileSync(logFile, '')
   return logFile
 }
 
@@ -25,7 +26,7 @@ function getConsoleFormatter() {
         const date = new Date()
         return nconf.get('json_logging')
           ? date.toJSON()
-          : date.toISOString() + ' [' + global.process.pid + ']'
+          : date.toISOString() + ' [' + process.pid + ']'
       },
     }),
     winston.format.splat(),
@@ -35,7 +36,7 @@ function getConsoleFormatter() {
       winston.format.prettyPrint(),
       winston.format.json(),
       winston.format.printf((info) => {
-        if (info.message.constructor === Object) {
+        if ((info.message as object)?.constructor === Object) {
           info.message = JSON.stringify(info.message, null, 4)
         }
         return `${info.level}: ${info.message}`
@@ -51,25 +52,30 @@ function getConsoleFormatter() {
   return winston.format.combine(...formatList)
 }
 
-exports.logger = winston.createLogger({
-  level: 'verbose',
-}) // just is used to support auto-complete
+/**
+ * The shared logger. Read `logging.logger` when logging, not once at
+ * import: SetupLogger and setLogger replace it.
+ */
+const logging = {
+  logger: winston.createLogger({
+    level: 'verbose',
+  }),
+}
+export default logging
 
 function getCurrentLevel() {
-  return !nconf.get('dev') ?? !(process.env && process.env.dev === 'true')
-    ? 'info'
-    : 'verbose'
+  return nconf.get('dev') ? 'verbose' : 'info'
 }
 
 /**
  * Factory: a logger writing to the console and, when `logFile` is given,
  * errors to that file. Options default to the current config.
  */
-exports.createLogger = ({
+export function createLogger({
   level = getCurrentLevel(),
   logFile,
   console = true,
-} = {}) => {
+}: { level?: string; logFile?: string; console?: boolean } = {}): Logger {
   const logger = winston.createLogger({ level })
   if (console) {
     logger.add(
@@ -94,16 +100,13 @@ exports.createLogger = ({
   return logger
 }
 
-/**
- * Injection point: replace the shared logger. Modules read `logger` when
- * they are required, so call this before requiring the code under test.
- */
-exports.setLogger = (logger) => {
-  exports.logger = logger
+/** Injection point: replace the shared logger. */
+export function setLogger(logger: Logger): Logger {
+  logging.logger = logger
   return logger
 }
 
-// SetupLogger is intended to init logger
-exports.SetupLogger = async () => {
-  exports.setLogger(exports.createLogger({ logFile: getLogFilePath() }))
+/** The logger the config asks for (console, and errors to the log file). */
+export async function SetupLogger() {
+  setLogger(createLogger({ logFile: getLogFilePath() }))
 }

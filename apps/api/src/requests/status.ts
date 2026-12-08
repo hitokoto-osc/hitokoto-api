@@ -1,6 +1,6 @@
 // Worker side: the latest `requests` block of /status pushed by the primary
 // once a second (src/http/primary.js).
-import bridge from '../bridge.js'
+import * as bridge from '../bridge.ts'
 import type { Summary } from './counter.ts'
 
 let current: Summary = {

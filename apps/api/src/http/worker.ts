@@ -2,7 +2,8 @@
 // HTTP. Modules that read the config when they are evaluated (tracing, the
 // middlewares, the routes) are imported only after it is loaded.
 import Koa from 'koa'
-import type { Middleware } from 'koa'
+import type { DefaultContext, DefaultState } from 'koa'
+import type Router from 'koa-router'
 import chalk from 'chalk'
 import nconf from 'nconf'
 import {
@@ -11,10 +12,10 @@ import {
   sentencesConfig,
 } from '@hitokoto/sentence-store'
 import type { Pointer } from '@hitokoto/sentence-store'
-import bridges from '../bridge.js'
-import logging from '../logger.js'
-import paths from '../paths.js'
-import prestart from '../prestart.js'
+import * as bridges from '../bridge.ts'
+import logging from '../logger.ts'
+import * as paths from '../paths.ts'
+import * as prestart from '../prestart.ts'
 import * as status from '../requests/status.ts'
 import * as serving from '../sentences/serving.ts'
 import { send } from '../utils/worker/ipc.ts'
@@ -23,14 +24,10 @@ import type { AcceptMode } from './accept.ts'
 
 const app = new Koa()
 
-// what is used of a koa-router Router
-interface Router {
-  routes(): Middleware
-  allowedMethods(): Middleware
-}
-
 // Load Route
-async function registerRoutes(routes: Promise<Router>) {
+async function registerRoutes(
+  routes: Promise<Router<DefaultState, DefaultContext>>,
+) {
   try {
     await routes
       .then((router) => {
@@ -52,12 +49,12 @@ async function StartWebServer(
   port: number,
   accept: AcceptMode,
 ) {
-  const { default: middleware } = await import('../middleware.js')
+  const middleware = await import('../middleware.ts')
   await middleware.register(app, isDev) // Register middlewares
-  const { default: Routes } = await import('../route.js')
+  const { default: Routes } = await import('../route.ts')
   await registerRoutes(new Routes().routes())
   // TODO: optimize tracing entrypoint
-  const { Sentry } = (await import('../tracing.js')).default
+  const { Sentry } = await import('../tracing.ts')
   const isTelemetryErrorEnabled = nconf.get('telemetry:error')
   if (isTelemetryErrorEnabled && !isDev) {
     app.on('error', (err, ctx) => {
@@ -110,7 +107,7 @@ process.on('uncaughtException', function (err, origin) {
   // a client resetting its connection is reported, but the worker stays
   const fatal = err.message !== 'read ECONNRESET'
   if (nconf.get('telemetry:error') && !isDev) {
-    import('../tracing.js').then(({ default: tracing }) => {
+    import('../tracing.ts').then((tracing) => {
       tracing.CaptureUncaughtException(err)
       if (fatal) {
         tracing.Sentry.close().then(() => {
@@ -153,3 +150,6 @@ process.on('message', ({ key, data }: { key?: string; data?: any }) => {
       })
   }
 })
+
+// listening for start_server: ask the primary for it
+send({ key: 'worker_ready' }, 'http.Worker')
