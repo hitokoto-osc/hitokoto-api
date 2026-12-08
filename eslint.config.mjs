@@ -23,10 +23,21 @@ export default [
     },
   },
   {
+    // ES modules: Node's globals without require, module, exports and
+    // __dirname, so CommonJS left in a converted file is an error
     files: ['**/*.mjs', '**/*.ts', '**/*.mts'],
     languageOptions: {
       sourceType: 'module',
-      globals: { ...globals.node },
+      globals: { ...globals.nodeBuiltin },
+    },
+    rules: {
+      // no-undef is off for TypeScript, and @types/node declares these
+      'no-restricted-globals': [
+        'error',
+        ...['require', 'module', 'exports', '__dirname', '__filename'].map(
+          (name) => ({ name, message: 'CommonJS in an ES module' }),
+        ),
+      ],
     },
   },
   prettierRecommended,

@@ -1,16 +1,17 @@
 // This module is intended to get song details
-const Joi = require('joi')
+import type { Context } from 'koa'
+import Joi from 'joi'
 // validation schema
-const { ValidateParams } = require('../../utils/response.ts')
-const { getSongsDetailWithCache } = require('./_sdk_song_wrapper')
-const { recoverRequest } = require('./_sdk_utils')
+import { ValidateParams } from '../../utils/response.ts'
+import { getSongsDetailWithCache } from './_sdk_song_wrapper.ts'
+import { recoverRequest } from './_sdk_utils.ts'
 const schema = Joi.object({
   id: Joi.string(),
   ids: Joi.array().items(Joi.number().min(1).max(1000000000000000)).required(),
   nocache: Joi.boolean().default(false),
 })
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   // handle the ids
   ctx.params.ids = ctx.params.id.split(',')
   const params = Object.assign({}, ctx.params, ctx.query, ctx.request.body)

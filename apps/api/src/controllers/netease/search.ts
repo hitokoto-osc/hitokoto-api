@@ -1,9 +1,10 @@
 // This module is intended to search songs
-const Joi = require('joi')
-const { searchWithCache } = require('./_sdk_uncategorized_wrapper')
+import type { Context } from 'koa'
+import Joi from 'joi'
+import { searchWithCache } from './_sdk_uncategorized_wrapper.ts'
 // validation schema
-const { ValidateParams } = require('../../utils/response.ts')
-const { recoverRequest } = require('./_sdk_utils')
+import { ValidateParams } from '../../utils/response.ts'
+import { recoverRequest } from './_sdk_utils.ts'
 const schema = Joi.object({
   keyword: Joi.string().min(1).max(10000).required(),
   limit: Joi.number().min(1).max(10000).default(30),
@@ -26,7 +27,7 @@ const schema = Joi.object({
   nocache: Joi.boolean().default(false),
 })
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   const params = Object.assign({}, ctx.params, ctx.query, ctx.request.body)
   if (!(await ValidateParams(params, schema, ctx))) {
     // validateParams
@@ -39,7 +40,7 @@ module.exports = async (ctx) => {
       keyword,
       limit,
       offset,
-      typeMap[type],
+      typeMap[type as keyof typeof typeMap],
       ctx.get('X-Real-IP'),
       nocache,
     )

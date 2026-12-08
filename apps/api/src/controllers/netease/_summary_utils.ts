@@ -1,24 +1,64 @@
 // This module contains collections of util that will be used in summary API.
-const Cache = require('../../cache')
-const async = require('async')
-const nconf = require('nconf')
-const _ = require('lodash')
-const { getSongsURLs, getSongsDetailWithCache } = require('./_sdk_song_wrapper')
-const { getAlbumWitchCache } = require('./_sdk_uncategorized_wrapper')
-const { getPictureURL } = require('./_sdk_wrapper')
-const { getLyricWithCache } = require('./_summary_wrapper')
-const { ResponseValidationException } = require('./_sdk_exception')
-const { md5 } = require('../../utils/crypto.ts')
+import Cache from '../../cache.js'
+import async from 'async'
+import nconf from 'nconf'
+import _ from 'lodash'
+import { getSongsURLs, getSongsDetailWithCache } from './_sdk_song_wrapper.ts'
+import { getAlbumWitchCache } from './_sdk_uncategorized_wrapper.ts'
+import { getPictureURL } from './_sdk_wrapper.ts'
+import { getLyricWithCache } from './_summary_wrapper.ts'
+import { ResponseValidationException } from './_sdk_exception.ts'
+import { md5 } from '../../utils/crypto.ts'
+
+export interface SummaryParams {
+  ids: number[]
+  br: number
+  lyric: boolean
+  common: boolean
+  nocache: boolean
+  quick: boolean
+  extraInfo: boolean
+  realIP?: string
+  isSerious?: boolean
+}
+
+// NetEase song detail, as far as it is read here
+interface SongDetail {
+  code?: number
+  songs?: Array<{
+    name: string
+    ar: Array<{ name: string }>
+    al: { id: number; name: string; pic_str?: string }
+    djId?: number
+  }>
+}
+
+interface Summary {
+  id: number
+  url: string
+  name?: string
+  artists?: string[]
+  album?: { id: number; name: string; picture?: string }
+  status?: number
+  type?: 'dj' | 'song'
+  extraInformation?: { artists?: unknown; djId?: number }
+}
+
+type Part = { id: number } & Record<string, unknown>
 
 const url = nconf.get('url')
 
-const getSummery = async (params, isSeriousSearch, realIP) => {
+const getSummery = async (
+  params: SummaryParams,
+  isSeriousSearch: boolean,
+  realIP?: string,
+) => {
   let { ids, br, lyric, common } = params
   if (isSeriousSearch) {
     ids = await getValidSongIds(ids, br, realIP)
   }
-  const data = await async.mapLimit(ids, 5, async (id) => {
-    return Promise.all(
+  const data = await async.mapLimit(ids, 5, async (id: number) => {
+    return Promise.all<Part>(
       lyric
         ? [getSummaryByID(id, params), getLyricWithCache(id, params)]
         : [getSummaryByID(id, params)],
@@ -27,9 +67,17 @@ const getSummery = async (params, isSeriousSearch, realIP) => {
   return handleResult(data, common)
 }
 
-const handleResult = (result, common = false) => {
-  const data = {}
-  const ids = []
+interface SummaryResult {
+  songs?: Array<Record<string, unknown>>
+  ids?: number[]
+  code?: number
+  message?: string
+  [id: number]: Record<string, unknown>
+}
+
+const handleResult = (result: Part[][], common = false) => {
+  const data: SummaryResult = {}
+  const ids: number[] = []
   if (common) {
     data.songs = []
   }
@@ -37,11 +85,11 @@ const handleResult = (result, common = false) => {
     const id = _[0].id
     ids.push(id)
     if (common) {
-      const song = {}
+      const song: Record<string, unknown> = {}
       for (const $ of _) {
         Object.assign(song, $)
       }
-      data.songs.push(song)
+      data.songs!.push(song)
     } else {
       data[id] = {}
       for (const $ of _) {
@@ -53,7 +101,7 @@ const handleResult = (result, common = false) => {
   return data
 }
 
-const getSummaryByID = (id, params) => {
+const getSummaryByID = (id: number, params: SummaryParams): Promise<Part> => {
   const { nocache, quick, extraInfo, br } = params
   return Cache.remember(
     'nm:song:' + id + ':' + md5(String(extraInfo)) + String(br),
@@ -67,11 +115,9 @@ const getSummaryByID = (id, params) => {
   )
 }
 
-const genSummary = async (id, params) => {
+const genSummary = async (id: number, params: SummaryParams) => {
   const { nocache, realIP } = params
-  const data = {}
-  data.id = id
-  data.url = url + '/nm/redirect/music/' + id
+  const data: Summary = { id, url: url + '/nm/redirect/music/' + id }
   await parseSongDetailInfo(
     await getSongsDetailWithCache(String(id), realIP, nocache),
     data,
@@ -80,7 +126,11 @@ const genSummary = async (id, params) => {
   return data
 }
 
-const parseSongDetailInfo = async (detail, data, params) => {
+const parseSongDetailInfo = async (
+  detail: SongDetail | null | undefined,
+  data: Summary,
+  params: SummaryParams,
+) => {
   const { extraInfo } = params
   if (!detail || !detail.songs || !detail.songs[0]) {
     // 添加错误处理
@@ -98,9 +148,10 @@ const parseSongDetailInfo = async (detail, data, params) => {
     return
   }
 
-  data.name = detail.songs[0].name
+  const song = detail.songs[0]
+  data.name = song.name
   data.artists = []
-  for (const artist of detail.songs[0].ar) {
+  for (const artist of song.ar) {
     data.artists.push(artist.name)
   }
 
@@ -109,13 +160,10 @@ const parseSongDetailInfo = async (detail, data, params) => {
     appendExtraInfo(detail, data)
   }
 
-  data.album = {}
-  data.album.id = detail.songs[0].al.id
-  data.album.name = detail.songs[0].al.name
+  data.album = { id: song.al.id, name: song.al.name }
   judgeDj(detail, data) // 分析是否是 dj
   const pictureId =
-    detail.songs[0].al.pic_str ||
-    (await tryCorrectPictureID(detail.songs[0].al.id, params))
+    song.al.pic_str || (await tryCorrectPictureID(song.al.id, params))
   if (!pictureId) {
     data.album.picture =
       'https://p3.music.126.net/OXmGmFI7keckpS0IhZ0VeA==/3254554419407433.jpg?param=300y300'
@@ -126,24 +174,25 @@ const parseSongDetailInfo = async (detail, data, params) => {
   data.status = data.status ?? 200
 }
 
-const appendExtraInfo = (detail, data) => {
+const appendExtraInfo = (detail: SongDetail, data: Summary) => {
   if (data.extraInformation) {
-    data.extraInformation.artists = detail.songs[0].ar
+    data.extraInformation.artists = detail.songs![0].ar
   } else {
     data.extraInformation = {
-      artists: detail.songs[0].ar,
+      artists: detail.songs![0].ar,
     }
   }
 }
 
-const judgeDj = (detail, data) => {
-  if (detail.songs[0].djId) {
+const judgeDj = (detail: SongDetail, data: Summary) => {
+  const { djId } = detail.songs![0]
+  if (djId) {
     data.type = 'dj'
     if (data.extraInformation) {
-      data.extraInformation.djId = detail.songs[0].djId
+      data.extraInformation.djId = djId
     } else {
       data.extraInformation = {
-        djId: detail.songs[0].djId,
+        djId,
       }
     }
     // 这里预留一个关联性获取 dj 歌曲的锅子
@@ -152,9 +201,12 @@ const judgeDj = (detail, data) => {
   }
 }
 
-const tryCorrectPictureID = async (albumID, params) => {
+const tryCorrectPictureID = async (
+  albumID: number,
+  params: SummaryParams,
+): Promise<string | undefined> => {
   const { realIP, nocache } = params
-  const album = getAlbumWitchCache(albumID, realIP, nocache)
+  const album = await getAlbumWitchCache(albumID, realIP, nocache)
   return album?.songs?.[0]?.al?.pic_str
     ? album.songs[0].al.pic_str
     : album.picId_str
@@ -164,13 +216,13 @@ const tryCorrectPictureID = async (albumID, params) => {
  * Get valid ids of songs
  * @param {number[]} ids the song ids
  * @param {number} br select in 999000, 320000, 128000. default is 320000
- * @param {string} realIP Client RealIP
+ * @param {string|undefined} realIP Client RealIP
  */
-const getValidSongIds = async (ids, br, realIP) => {
+const getValidSongIds = async (ids: number[], br: number, realIP?: string) => {
   const idsChunks = _.chunk(ids, 100)
   const chunksCount = Math.ceil(ids.length / 100)
-  const validIDs = []
-  let dataBuffer = []
+  const validIDs: number[] = []
+  let dataBuffer: unknown[] = []
   for (let pointer = 0; pointer < chunksCount; pointer++) {
     const body = await getSongsURLs(idsChunks[pointer], realIP, br)
     // gen valid id list
@@ -191,6 +243,4 @@ const getValidSongIds = async (ids, br, realIP) => {
   return ids
 }
 
-module.exports = {
-  getSummery,
-}
+export { getSummery }
