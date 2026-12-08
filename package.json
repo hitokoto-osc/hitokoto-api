@@ -4,7 +4,7 @@
   "description": "Fast & Powerful Hitokoto API Framework.",
   "main": "core.js",
   "engines": {
-    "node": ">= 20"
+    "node": ">=24.12.0"
   },
   "scripts": {
     "start": "node core",
@@ -38,7 +38,6 @@
   "devDependencies": {
     "@commitlint/cli": "17.8.1",
     "@commitlint/config-conventional": "17.8.1",
-    "@hitokoto/bundle-parser": "0.1.0",
     "ajv": "8.20.0",
     "commitizen": "4.3.0",
     "conventional-changelog-conventionalcommits": "7.0.2",
@@ -58,6 +57,7 @@
     "vitest": "5.1.2"
   },
   "dependencies": {
+    "@hitokoto/bundle-parser": "0.1.0",
     "@hitokoto/koa-jsonp": "3.0.7",
     "@hitokoto/koa-respond": "3.0.3",
     "@koa/bodyparser": "^5.0.0",

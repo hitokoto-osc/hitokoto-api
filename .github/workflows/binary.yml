@@ -53,10 +53,22 @@ jobs:
           --target=bun-${{ matrix.target }}
           --loader .yml:file --loader .ico:file
           entry.js --outfile dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
+      - name: Compile the bundle parser smoke check
+        shell: bash
+        run: >-
+          bun build --compile --minify
+          --target=bun-${{ matrix.target }}
+          scripts/parser-smoke.js --outfile dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
       - uses: actions/upload-artifact@v7
         with:
           name: hitokoto-${{ matrix.target }}
           path: dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          # not hitokoto-*: release.yml publishes every hitokoto-* artifact
+          name: parser-smoke-${{ matrix.target }}
+          path: dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
           if-no-files-found: error
 
   test:
@@ -113,6 +125,10 @@ jobs:
         with:
           name: hitokoto-${{ matrix.target }}
           path: ${{ runner.temp }}/bin
+      - uses: actions/download-artifact@v8
+        with:
+          name: parser-smoke-${{ matrix.target }}
+          path: ${{ runner.temp }}/bin
       - name: Show binary
         run: |
           BIN="$RUNNER_TEMP/bin/hitokoto-${{ matrix.target }}${{ matrix.ext }}"
@@ -120,6 +136,16 @@ jobs:
           ls -l "$BIN"
           file "$BIN" || true
           echo "BIN=$BIN" >> "$GITHUB_ENV"
+      - name: Bundle parser inside a compiled binary
+        # run from the binary's own directory, away from node_modules
+        working-directory: ${{ runner.temp }}/bin
+        run: |
+          SMOKE="./parser-smoke-${{ matrix.target }}${{ matrix.ext }}"
+          FIXTURES="$GITHUB_WORKSPACE/binary-test/test/fixtures/bundle"
+          chmod +x "$SMOKE"
+          "$SMOKE" "$FIXTURES/v1.0.0"
+          "$SMOKE" "$FIXTURES/v1.0.1"
+          "$SMOKE" "$FIXTURES/bad/integrity-mismatch" IntegrityMismatch
       - name: Test
         run: pnpm test
         env:
