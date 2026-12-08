@@ -5,6 +5,12 @@ server: # 配置 HTTP 服务的信息
   host: 127.0.0.1 # 监听的地址
   port: 8000 # 监听的端口
   compress_body: true # 是否使用 GZIP 压缩
+  # Worker 接收连接的方式：
+  #   primary   Node 的默认调度（Linux/macOS 由主进程接收后轮流分给 Worker；Windows 由系统分配）
+  #   shared    各 Worker 直接在共享端口上接收（SCHED_NONE），Linux 上短连接吞吐更高
+  #   reuseport 各 Worker 用 SO_REUSEPORT 各自绑定端口，由内核分配；只支持 Linux 上的 Node
+  # Bun 下各 Worker 本来就各自绑定端口，此项无效（reuseport 会报错）
+  accept: primary
 # Redis 是可选的：配置了 redis.host 才会使用，只用作网易云接口的共享缓存（多个 Worker、多个实例共用）。
 # 不配置时，缓存保存在每个 Worker 的内存中（见下面的 cache）。
 # redis:

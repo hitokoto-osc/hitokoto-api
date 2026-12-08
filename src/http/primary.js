@@ -7,11 +7,24 @@ const { logger } = require('../logger')
 const { Workers } = require('../utils/master/workers')
 const { clusterPrimary } = require('../bridge')
 const counting = require('../requests/counter')
+const { acceptMode, applySchedulingPolicy } = require('./accept')
 module.exports = exports = {}
 
 const workersNumber = nconf.get('workers') || os.cpus().length
 const listeningPort = nconf.get('server:port') || 8000
-const workers = new Workers({ workersNumber, listeningPort })
+
+// server.accept must be applied before the cluster is set up; an invalid
+// value is reported when the pool starts
+let accept
+let acceptError
+try {
+  accept = acceptMode(nconf.get('server:accept'))
+  applySchedulingPolicy(accept, require('cluster'))
+} catch (err) {
+  acceptError = err
+}
+
+const workers = new Workers({ workersNumber, listeningPort, accept })
 const bridge = clusterPrimary(workers)
 
 // how often requests.json is written; a crash loses at most this much
@@ -69,6 +82,8 @@ async function startCounting() {
 exports.saveRequestsSync = () => {}
 
 exports.startWorkersPool = async () => {
+  if (acceptError) throw acceptError
+  logger.info(`[core.http.primary] server.accept: ${accept}`)
   await startCounting()
   let startedWorkers = 0
   workers.registerMessageHandler('started', (message) => {
