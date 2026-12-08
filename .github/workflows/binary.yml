@@ -72,7 +72,8 @@ jobs:
           if-no-files-found: error
 
   test:
-    name: Test binary (${{ matrix.target }})
+    # without Redis (the default setup); linux-x64 runs once more with Redis
+    name: Test binary (${{ matrix.target }}${{ matrix.redis && ', Redis' || '' }})
     needs: build
     # test every target whose build succeeded, even if another build failed
     if: ${{ !cancelled() }}
@@ -82,6 +83,7 @@ jobs:
       matrix:
         include:
           - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-x64, os: ubuntu-latest, redis: true }
           - { target: linux-arm64, os: ubuntu-24.04-arm }
           - { target: darwin-x64, os: macos-15-intel }
           - { target: darwin-arm64, os: macos-latest }
@@ -105,21 +107,10 @@ jobs:
           package_json_file: binary-test/package.json
       - name: Install test dependencies
         run: pnpm install --frozen-lockfile
-      - name: Start Redis (Linux)
-        if: runner.os == 'Linux'
-        run: docker run -d -p 6379:6379 redis:7-alpine
-      - name: Start Redis (macOS)
-        if: runner.os == 'macOS'
-        run: brew install redis && redis-server --daemonize yes
-      - name: Start Redis (Windows)
-        if: runner.os == 'Windows'
-        # Windows port of Redis 5 (tporadowski/redis); no Linux containers here
+      - name: Start Redis
+        if: matrix.redis
         run: |
-          curl -sSL -o "$RUNNER_TEMP/redis.zip" https://github.com/tporadowski/redis/releases/download/v5.0.14.1/Redis-x64-5.0.14.1.zip
-          unzip -q "$RUNNER_TEMP/redis.zip" -d "$RUNNER_TEMP/redis"
-          powershell -Command "Start-Process -FilePath '$(cygpath -w "$RUNNER_TEMP/redis/redis-server.exe")' -WindowStyle Hidden"
-      - name: Wait for Redis
-        run: >-
+          docker run -d -p 6379:6379 redis:7-alpine
           node -e "const n=require('net');let t=0;(function f(){const s=n.connect(6379,'127.0.0.1',()=>{s.end();console.log('redis is up')});s.on('error',()=>{if(++t>60)process.exit(1);setTimeout(f,1000)})})()"
       - uses: actions/download-artifact@v8
         with:
@@ -150,11 +141,11 @@ jobs:
         run: pnpm test
         env:
           HITOKOTO_TEST_BINARY: ${{ env.BIN }}
-          HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data
+          HITOKOTO_TEST_REDIS: ${{ matrix.redis && '1' || '' }}
       - name: Upstream smoke (NetEase SDK inside the binary)
         # catches a wrongly bundled SDK; the real API may flake, so report only
+        if: ${{ !matrix.redis }}
         continue-on-error: true
         run: pnpm test:upstream
         env:
           HITOKOTO_TEST_BINARY: ${{ env.BIN }}
-          HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data
