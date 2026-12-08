@@ -20,7 +20,7 @@ export type MessageHandler = (message: WorkerMessage) => unknown
 function setupCluster(params: ClusterSettings) {
   cluster.setupMaster({
     exec: paths.entryFile(
-      path.join(import.meta.dirname, '../../http', './worker.js'),
+      path.join(import.meta.dirname, '../../http', './worker.ts'),
     ),
     ...params,
   })
