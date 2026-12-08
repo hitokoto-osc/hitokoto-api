@@ -1,14 +1,11 @@
-// server.accept (src/http/accept.js), doc#79 Q27.
-import { createRequire } from 'node:module'
+// server.accept (src/http/accept.ts), doc#79 Q27.
 import { describe, expect, test } from 'vitest'
-
-const require = createRequire(import.meta.url)
-const {
+import {
   acceptMode,
   applySchedulingPolicy,
   listenOptions,
   AcceptConfigError,
-} = require('../../src/http/accept.js')
+} from '../../src/http/accept.ts'
 
 const linuxNode = { platform: 'linux', bun: false }
 

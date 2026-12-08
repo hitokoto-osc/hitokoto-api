@@ -62,7 +62,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   }
 
   // Web Server Master
-  const { startWorkersPool, WorkersBridge } = require('./src/http/primary')
+  const { startWorkersPool, WorkersBridge } = require('./src/http/primary.ts')
 
   function reportSentenceLoads() {
     const { messages } = require('@hitokoto/sentence-store')
@@ -81,7 +81,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
 
   function notifyChildProcessesExit() {
     try {
-      require('./src/http/primary').saveRequestsSync()
+      require('./src/http/primary.ts').saveRequestsSync()
     } catch (err) {
       logger.error(`[requests] could not save the totals: ${err}`)
     }

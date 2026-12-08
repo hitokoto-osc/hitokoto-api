@@ -9,5 +9,5 @@ const { isCompiled } = require('./src/paths')
 // binary re-executes itself whatever path it is given.
 if (!isCompiled) process.env.HITOKOTO_ENTRY ??= __filename
 if (process.env.HITOKOTO_ROLE === 'cronJob') require('./src/cron')
-else if (cluster.isWorker) require('./src/http/worker')
+else if (cluster.isWorker) require('./src/http/worker.ts')
 else require('./core')
