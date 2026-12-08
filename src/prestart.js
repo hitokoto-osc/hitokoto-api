@@ -118,6 +118,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
       },
       remote_sentences_url:
         'https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@latest/',
+      sentences: require('./sentences/config').DEFAULTS,
       workers: 0,
       extensions: {
         netease: true,
