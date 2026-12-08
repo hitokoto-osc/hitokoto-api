@@ -1,8 +1,10 @@
-const { Sentry, Tracing } = require('../tracing')
-const { extractTraceparentData, stripUrlQueryAndFragment } = Tracing
+import type { Middleware } from 'koa'
+import tracing from '../tracing.js'
 
 // this tracing middleware creates a transaction per request
-const tracingMiddleWare = async (ctx, next) => {
+const tracingMiddleWare: Middleware = async (ctx, next) => {
+  const { Sentry, Tracing } = tracing
+  const { extractTraceparentData, stripUrlQueryAndFragment } = Tracing
   const reqMethod = (ctx.method || '').toUpperCase()
   const reqUrl = ctx.url && stripUrlQueryAndFragment(ctx.url)
 
@@ -30,4 +32,4 @@ const tracingMiddleWare = async (ctx, next) => {
   transaction.finish()
 }
 
-module.exports = tracingMiddleWare
+export default tracingMiddleWare

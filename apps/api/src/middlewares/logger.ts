@@ -1,25 +1,18 @@
-/**
- * Module dependencies.
- */
-'use strict'
-
-const Counter = require('passthrough-counter')
-const humanize = require('humanize-number')
-const bytes = require('bytes')
-const chalk = require('chalk')
-const { logger } = require('../logger')
-
-/**
- * Expose logger.
- */
-
-module.exports = dev
+import bytes from 'bytes'
+import chalk from 'chalk'
+import humanize from 'humanize-number'
+import Counter from 'passthrough-counter'
+import type { Context, Middleware } from 'koa'
+import logging from '../logger.js'
 
 /**
  * Color map.
  */
 
-const colorCodes = {
+const colorCodes: Record<
+  number,
+  'magenta' | 'red' | 'yellow' | 'cyan' | 'green'
+> = {
   7: 'magenta',
   5: 'red',
   4: 'yellow',
@@ -33,11 +26,11 @@ const colorCodes = {
  * Development logger.
  */
 
-function dev(opts) {
+export default function dev(): Middleware {
   return async function (ctx, next) {
     // request
     const start = Date.now()
-    logger.verbose(
+    logging.logger.verbose(
       '[web] ' +
         chalk.gray('<--') +
         ' ' +
@@ -55,7 +48,7 @@ function dev(opts) {
       await next()
     } catch (err) {
       // log uncaught downstream errors
-      log(ctx, start, null, err)
+      log(ctx, start, null, err as LoggedError)
       throw err
     }
 
@@ -63,10 +56,11 @@ function dev(opts) {
     // by intercepting the stream with a counter.
     // only necessary if a content-length header is currently not set.
     const length = ctx.response.length
-    const body = ctx.body
-    let counter
+    const body = ctx.body as NodeJS.ReadableStream | null
+    let counter: (NodeJS.ReadWriteStream & { length: number }) | undefined
     if (length == null && body && body.readable) {
-      ctx.body = body.pipe((counter = Counter())).on('error', ctx.onerror)
+      counter = Counter()
+      ctx.body = body.pipe(counter).on('error', ctx.onerror)
     }
 
     // log when the response is finished or closed,
@@ -79,7 +73,7 @@ function dev(opts) {
     res.once('finish', onfinish)
     res.once('close', onclose)
 
-    function done(event) {
+    function done(event: string) {
       res.removeListener('finish', onfinish)
       res.removeListener('close', onclose)
       log(ctx, start, counter ? counter.length : length, null, event)
@@ -91,26 +85,39 @@ function dev(opts) {
  * Log helper.
  */
 
-function log(ctx, start, len, err, event) {
+interface LoggedError {
+  isBoom?: boolean
+  output?: { statusCode: number }
+  status?: number
+}
+
+function log(
+  ctx: Context,
+  start: number,
+  len: number | null | undefined,
+  err: LoggedError | null,
+  event?: string,
+) {
   // get the status code of the response
   const status = err
     ? err.isBoom
-      ? err.output.statusCode
+      ? err.output!.statusCode
       : err.status || 500
     : ctx.status || 404
 
-  // set the color of the status code;
+  // set the color of the status code; as it has always been, `colorCodes.s`
+  // is not `colorCodes[s]`, so every status is yellow
   const s = (status / 100) | 0
-  const color = colorCodes.s ? colorCodes[s] : 0
+  const color = (colorCodes as Record<string, unknown>).s ? s : 0
 
   // get the human readable response length
-  let length
+  let length: string
   if (~[204, 205, 304].indexOf(status)) {
     length = ''
   } else if (len == null) {
     length = '-'
   } else {
-    length = bytes(len).toLowerCase()
+    length = (bytes(len) ?? '').toLowerCase()
   }
 
   const upstream = err
@@ -118,7 +125,7 @@ function log(ctx, start, len, err, event) {
     : event === 'close'
       ? chalk.yellow('-x-')
       : chalk.gray('-->')
-  logger.verbose(
+  logging.logger.verbose(
     '[web] ' +
       upstream +
       ' ' +
@@ -145,7 +152,7 @@ function log(ctx, start, len, err, event) {
  * in seconds otherwise.
  */
 
-function time(start) {
+function time(start: number) {
   const delta = Date.now() - start
   return humanize(delta < 10000 ? delta + 'ms' : Math.round(delta / 1000) + 's')
 }
