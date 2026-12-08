@@ -1,4 +1,4 @@
-const { send } = require('../utils/worker/ipc')
+const { send } = require('../bridge').clusterWorker
 const nconf = require('nconf')
 const { logger } = require('../logger')
 // TODO: waiting for Node.js LTS upon v16.x
@@ -49,13 +49,10 @@ async function emitRequests() {
   while (true) {
     // 用于解决堆栈溢出问题；提供一个终止信号用于终止
     if (nconf.get('emitRequestsLoopTerminalSignal')) break
-    send(
-      {
-        key: 'update_requests_statistics',
-        data: temporaryRequests.dump(),
-      },
-      'web.middlewares.requestCounter',
-    )
+    send({
+      key: 'update_requests_statistics',
+      data: temporaryRequests.dump(),
+    })
     temporaryRequests.clear()
     await sleep(dumpInterval)
   }

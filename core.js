@@ -64,12 +64,13 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
 
   function reportSentenceLoads() {
     const messages = require('./src/sentences/messages')
-    WorkersBridge.registerListener(messages.LOADED, ({ from, data }) => {
+    const bridge = WorkersBridge.messages
+    bridge.onMessage(messages.LOADED, (data, from) => {
       logger.verbose(
         `[sentences] worker ${from} serves ${data.dir} (${data.total} sentences, built in ${data.ms}ms)`,
       )
     })
-    WorkersBridge.registerListener(messages.LOAD_FAILED, ({ from, data }) => {
+    bridge.onMessage(messages.LOAD_FAILED, (data, from) => {
       logger.error(
         `[sentences] worker ${from} could not load ${data.dir} (${data.code}): ${data.message}; it keeps its current sentences`,
       )
@@ -77,6 +78,11 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   }
 
   function notifyChildProcessesExit() {
+    try {
+      require('./src/http/primary').saveRequestsSync()
+    } catch (err) {
+      logger.error(`[requests] could not save the totals: ${err}`)
+    }
     childProcessList.forEach((child) => {
       child.instance.kill('SIGTERM') // teng-koa exit signal code
     })

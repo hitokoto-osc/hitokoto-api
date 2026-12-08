@@ -123,6 +123,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
       },
       requests: {
         enabled: true,
+        save_interval_ms: 10000,
         hosts: [
           'v1.hitokoto.cn',
           'international.v1.hitokoto.cn',
