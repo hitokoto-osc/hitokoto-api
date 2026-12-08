@@ -113,6 +113,10 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
         database: 0,
       },
       sentences: require('./sentences/config').DEFAULTS,
+      cache: {
+        memory_max_entries: 1000,
+        memory_max_bytes: 32 * 1024 * 1024,
+      },
       workers: 0,
       extensions: {
         netease: true,
