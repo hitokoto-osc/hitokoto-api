@@ -3,13 +3,13 @@
 // only the endpoints the API uses, wrapped the same way main.js does.
 //
 // util/request.js reads the anonymous token file when it is loaded, so the
-// file must exist first: token.ts creates it and is imported before any
-// NeteaseCloudMusicApi module (imports are evaluated in order).
-import { tokenFile } from './netease_token.ts'
+// file must exist first. Bundlers hoist static imports of external modules
+// above the bundle's own code, so request.js is imported on first use,
+// after the file is created.
+import { ensureTokenFile, tokenFile } from './netease_token.ts'
 import fs from 'node:fs'
 // CommonJS without statically detectable names: take the exports object
 import neteaseUtil from 'NeteaseCloudMusicApi/util/index.js'
-import request from 'NeteaseCloudMusicApi/util/request.js'
 import registerAnonymous from 'NeteaseCloudMusicApi/module/register_anonimous.js'
 import album from 'NeteaseCloudMusicApi/module/album.js'
 import artists from 'NeteaseCloudMusicApi/module/artists.js'
@@ -27,13 +27,21 @@ import songUrl from 'NeteaseCloudMusicApi/module/song_url.js'
 import type {
   NeteaseModule,
   NeteaseQuery,
+  NeteaseRequest,
   NeteaseResponse,
 } from './netease_types.ts'
+
+let loading: Promise<NeteaseRequest> | undefined
+const loadRequest = () =>
+  (loading ??= (async () => {
+    ensureTokenFile()
+    return (await import('NeteaseCloudMusicApi/util/request.js')).default
+  })())
 
 // Same as NeteaseCloudMusicApi/generateConfig.js, which requires main.js
 async function generateConfig() {
   try {
-    const res = await registerAnonymous({ cookie: {} }, request)
+    const res = await registerAnonymous({ cookie: {} }, await loadRequest())
     const cookie = res.body.cookie
     if (cookie) {
       fs.writeFileSync(
@@ -61,7 +69,7 @@ const wrap =
           firstRun = false
           await generateConfig()
         }
-        return request(...args)
+        return (await loadRequest())(...args)
       },
     )
   }

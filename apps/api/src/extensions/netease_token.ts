@@ -4,4 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 export const tokenFile = path.resolve(os.tmpdir(), 'anonymous_token')
-if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, '', 'utf-8')
+
+/** Create the (empty) token file if there is none. */
+export function ensureTokenFile() {
+  if (!fs.existsSync(tokenFile)) fs.writeFileSync(tokenFile, '', 'utf-8')
+}
