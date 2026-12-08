@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   test:
-    name: Test (${{ matrix.runtime }} ${{ matrix.version }})
+    # Redis is optional (doc#79 Phase 4): the service runs without it; one
+    # job runs the same suite with Redis configured.
+    name: Test (${{ matrix.runtime }} ${{ matrix.version }}${{ matrix.redis && ', Redis' || '' }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -22,13 +24,9 @@ jobs:
             version: 26.x # Active LTS
           - runtime: bun
             version: file # pinned in .bun-version
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+          - runtime: node
+            version: 26.x
+            redis: true
     steps:
       - uses: actions/checkout@v7
       - name: Use Node.js
@@ -45,23 +43,22 @@ jobs:
           cache: true
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Start Redis
+        if: matrix.redis
+        run: |
+          docker run -d -p 6379:6379 redis:7-alpine
+          node -e "const n=require('net');let t=0;(function f(){const s=n.connect(6379,'127.0.0.1',()=>{s.end();console.log('redis is up')});s.on('error',()=>{if(++t>60)process.exit(1);setTimeout(f,1000)})})()"
       - name: Test
         run: pnpm test
         env:
           HITOKOTO_TEST_RUNTIME: ${{ matrix.runtime }}
+          HITOKOTO_TEST_REDIS: ${{ matrix.redis && '1' || '' }}
 
   upstream:
     # Real NetEase Cloud Music API: needs the internet and may flake, so it
     # is not a required check.
     name: Upstream smoke (NetEase)
     runs-on: ubuntu-latest
-    services:
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
