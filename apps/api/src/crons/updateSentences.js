@@ -2,7 +2,7 @@
 const nconf = require('nconf')
 const { logger } = require('../logger')
 const { RunTask } = require('../task/updateSentencesTask')
-const { DEFAULTS } = require('../sentences/config')
+const { DEFAULTS } = require('@hitokoto/sentence-store')
 
 module.exports = [
   nconf.get('sentences:sync_cron') || DEFAULTS.sync_cron, // Cron 配置

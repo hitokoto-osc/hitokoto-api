@@ -49,8 +49,10 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   async function prepareSentences() {
     const nconf = require('nconf')
     const { DATA_DIR } = require('./src/paths')
-    const { sentencesConfig } = require('./src/sentences/config')
-    const { prepareStartup } = require('./src/sentences/snapshot')
+    const {
+      sentencesConfig,
+      prepareStartup,
+    } = require('@hitokoto/sentence-store')
     const config = sentencesConfig((key) => nconf.get(key), DATA_DIR)
     const { pointer, synced } = await prepareStartup({ ...config, logger })
     logger.info(
@@ -63,7 +65,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   const { startWorkersPool, WorkersBridge } = require('./src/http/primary')
 
   function reportSentenceLoads() {
-    const messages = require('./src/sentences/messages')
+    const { messages } = require('@hitokoto/sentence-store')
     const bridge = WorkersBridge.messages
     bridge.onMessage(messages.LOADED, (data, from) => {
       logger.verbose(

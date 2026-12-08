@@ -1,10 +1,8 @@
-// `sentences.*` configuration (src/sentences/config.js).
-import { createRequire } from 'node:module'
+// `sentences.*` configuration (src/config.ts).
 import { join, resolve } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
-const require = createRequire(import.meta.url)
-const { DEFAULTS, sentencesConfig } = require('../../src/sentences/config.js')
+import { DEFAULTS, sentencesConfig } from '../src/config.ts'
 
 const config = (values = {}) =>
   sentencesConfig((key) => values[key.replace(/^sentences:/, '')], '/data')

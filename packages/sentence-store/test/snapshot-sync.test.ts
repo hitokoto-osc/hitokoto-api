@@ -1,4 +1,4 @@
-// Snapshot sync (src/sentences/snapshot.js), doc#79 §5 and Phase 3 p3/03.
+// Snapshot sync (src/snapshot.ts), doc#79 §5 and Phase 3 p3/03.
 // Every failure must leave the pointer unchanged and no staging directory.
 import {
   cpSync,
@@ -11,7 +11,6 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -21,8 +20,7 @@ import {
   bundleURL,
 } from '@hitokoto/test-fixtures'
 
-const require = createRequire(import.meta.url)
-const snapshot = require('../../src/sentences/snapshot.js')
+import * as snapshot from '../src/snapshot.ts'
 
 const quiet = { warn() {}, error() {}, info() {}, verbose() {} }
 
@@ -36,7 +34,10 @@ const tempRoot = () =>
   join(mkdtempSync(join(tmpdir(), 'hitokoto-sync-')), 'sentences')
 
 // integrity: auto, since several fixtures are protocol 1.0.0
-const http = (dir, extra = {}) => ({
+const http = (
+  dir: string,
+  extra: Partial<snapshot.SnapshotOptions> = {},
+): Omit<snapshot.SnapshotOptions, 'root'> => ({
   indexUrl: `${bundleURL(dir)}version.json`,
   integrity: 'auto',
   logger: quiet,
@@ -75,7 +76,7 @@ describe('sync: success', () => {
     const root = tempRoot()
     const result = await snapshot.sync({ root, ...http('v1.0.0') })
     expect(result.status).toBe('updated')
-    expect(result.total).toBe(46)
+    expect(result.status === 'updated' && result.total).toBe(46)
     expect(result.pointer).toMatchObject({
       dir: 'snapshots/1.0.1400-1796654643553',
       bundle_version: '1.0.1400',
@@ -165,7 +166,9 @@ describe('sync: failures keep the pointer and leave no staging directory', () =>
     const root = tempRoot()
     const older = mkdtempSync(join(tmpdir(), 'hitokoto-older-'))
     cpSync(join(FIXTURES, 'v1.0.0'), older, { recursive: true })
-    const version = JSON.parse(readFileSync(join(older, 'version.json')))
+    const version = JSON.parse(
+      readFileSync(join(older, 'version.json'), 'utf8'),
+    )
     version.bundle_version = '1.0.1300'
     writeFileSync(join(older, 'version.json'), JSON.stringify(version))
     await snapshot.sync({
@@ -248,7 +251,9 @@ describe('sync: failures keep the pointer and leave no staging directory', () =>
     const root = await withV100()
     const empty = mkdtempSync(join(tmpdir(), 'hitokoto-empty-'))
     cpSync(join(FIXTURES, 'v1.0.0'), empty, { recursive: true })
-    const version = JSON.parse(readFileSync(join(empty, 'version.json')))
+    const version = JSON.parse(
+      readFileSync(join(empty, 'version.json'), 'utf8'),
+    )
     version.bundle_version = '1.0.1500'
     writeFileSync(join(empty, 'version.json'), JSON.stringify(version))
     for (const record of version.sentences) {
