@@ -46,6 +46,10 @@
 - `GET /` 不再出现“伪 400”：以前按分类抽取时，可能抽到一个长度范围有重叠、但区间内实际没有句子的分类，返回 400；现在只在区间内确实有句子的分类中抽取。抽取分布（先在分类间均匀，再在分类内均匀）不变。
 - 其余路由的响应与 1.8.0 相同（由响应快照测试保证）。
 
+## 新增配置
+
+- `server.accept`：Worker 接收连接的方式，`primary`（默认，与以前相同）、`shared`（`SCHED_NONE`）或 `reuseport`（`SO_REUSEPORT`，只支持 Linux 上的 Node，其他环境启动时报配置错误）。Linux 上短连接为主时，`shared` / `reuseport` 的吞吐明显更高；keep-alive 下没有差别。Bun 和单文件程序下此项无效。
+
 ## 其他
 
 - 测试框架换成 vitest；ESLint 换成 flat config。

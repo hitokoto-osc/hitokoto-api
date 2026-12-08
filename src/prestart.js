@@ -105,6 +105,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
         host: '127.0.0.1',
         port: 8000,
         compress_body: true,
+        accept: 'primary',
       },
       sentences: require('./sentences/config').DEFAULTS,
       cache: {

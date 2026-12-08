@@ -36,9 +36,10 @@ class Workers {
    * @param {WorkersSettings} params
    * @returns {boolean|any}
    */
-  constructor({ workersNumber, listeningPort }) {
+  constructor({ workersNumber, listeningPort, accept = 'primary' }) {
     this.workersNumbers = workersNumber
     this.listeningPort = listeningPort
+    this.accept = accept
     this.configFile = nconf.get('config_file')
     this.isDev = !!nconf.get('dev')
     this.env = { dev: this.isDev, config_file: this.configFile }
@@ -116,6 +117,7 @@ class Workers {
       key: 'start_server',
       data: {
         port: this.listeningPort,
+        accept: this.accept,
       },
     })
   }
