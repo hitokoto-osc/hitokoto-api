@@ -5,21 +5,37 @@ const Redis = require('ioredis')
 
 const { handleError, ConnectionConfig } = require('./utils/cache')
 class Cache {
-  static connect(newConnection = false) {
-    // Get Config
+  /**
+   * Factory: a new ioredis client from the `redis:*` config, merged with
+   * `overrides` (e.g. { db: 13 } in tests).
+   */
+  static createClient(overrides = {}) {
+    const config = { ...ConnectionConfig, ...overrides }
     if (nconf.get('redis:password') && nconf.get('redis:password') !== '') {
-      ConnectionConfig.password = nconf.get('redis:password')
+      config.password = nconf.get('redis:password')
     }
-    // Connect Redis
+    return new Redis(config)
+  }
+
+  /**
+   * Injection point: make the static API use `client` (any object with the
+   * ioredis methods used here) instead of connecting on first use.
+   */
+  static use(client) {
+    this.redis = client
+    return this
+  }
+
+  static connect(newConnection = false) {
     if (!newConnection) {
-      this.redis = new Redis(ConnectionConfig)
+      this.redis = this.createClient()
       this.redis.on('connect', () => {
         this.connectionFailedAttempt = 0
       })
       this.redis.on('error', handleError.bind(this))
       return true
     }
-    return new Redis(ConnectionConfig)
+    return this.createClient()
   }
 
   static connectOrSkip() {
