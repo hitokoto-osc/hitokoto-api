@@ -6,7 +6,7 @@ import globals from 'globals'
 // style rules, which Prettier owns, as with the old .eslintrc.js
 export default [
   {
-    ignores: ['coverage/', 'dist/', 'data/', 'test/fixtures/'],
+    ignores: ['**/coverage/', '**/dist/', '**/data/', '**/test/fixtures/'],
   },
   ...neostandard({ noStyle: true }),
   {

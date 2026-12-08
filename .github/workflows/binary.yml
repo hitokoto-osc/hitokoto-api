@@ -45,20 +45,20 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Check generated manifests
-        run: node scripts/gen-manifest.js --check
+        run: node apps/api/scripts/gen-manifest.js --check
       - name: Compile
         shell: bash
         run: >-
           bun build --compile --minify
           --target=bun-${{ matrix.target }}
           --loader .yml:file --loader .ico:file
-          entry.js --outfile dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
+          apps/api/entry.js --outfile dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
       - name: Compile the bundle parser smoke check
         shell: bash
         run: >-
           bun build --compile --minify
           --target=bun-${{ matrix.target }}
-          scripts/parser-smoke.js --outfile dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
+          apps/api/scripts/parser-smoke.js --outfile dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
       - uses: actions/upload-artifact@v7
         with:
           name: hitokoto-${{ matrix.target }}
@@ -132,7 +132,7 @@ jobs:
         working-directory: ${{ runner.temp }}/bin
         run: |
           SMOKE="./parser-smoke-${{ matrix.target }}${{ matrix.ext }}"
-          FIXTURES="$GITHUB_WORKSPACE/binary-test/test/fixtures/bundle"
+          FIXTURES="$GITHUB_WORKSPACE/binary-test/apps/api/test/fixtures/bundle"
           chmod +x "$SMOKE"
           "$SMOKE" "$FIXTURES/v1.0.0"
           "$SMOKE" "$FIXTURES/v1.0.1"

@@ -1,13 +1,12 @@
 const fs = require('fs')
 const path = require('path')
-const pkg = require('../package.json')
 const nconf = require('nconf')
 const winston = require('winston')
 
 function getLogFilePath() {
   const logFile =
     nconf.get('log_path') ||
-    path.join(require('./paths').DATA_DIR, 'logs', pkg.name + '_error.log')
+    path.join(require('./paths').DATA_DIR, 'logs', 'hitokoto_error.log')
 
   // createDir while running at docker
   const dirPath = path.join(logFile, '../')
