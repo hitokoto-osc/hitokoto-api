@@ -1,0 +1,58 @@
+[
+  {
+    "id": 341,
+    "uuid": "c65321d3-ed6a-49f8-b386-18ebdc17faa1",
+    "hitokoto": "只有破碎的心才有伤人的棱角。",
+    "type": "e",
+    "from": "岁碎叶",
+    "from_who": null,
+    "creator": "岁碎叶",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1468949350",
+    "length": 14
+  },
+  {
+    "id": 990001,
+    "uuid": "00000000-0000-4000-8000-000000990001",
+    "hitokoto": "烟花 🎆 与 emoji 😀 的测试句子",
+    "type": "e",
+    "from": "hitokoto-api test fixture",
+    "from_who": null,
+    "creator": "fixture",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "fixture",
+    "created_at": "1796654643",
+    "length": 20
+  },
+  {
+    "id": 344,
+    "uuid": "f9c47630-6c8e-47af-81bf-bb6c92f8d083",
+    "hitokoto": "今天的早餐是：早苗的面包、秋子的果酱和观铃的果汁~",
+    "type": "e",
+    "from": "Mion",
+    "from_who": null,
+    "creator": "Mion",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1468949351",
+    "length": 25
+  },
+  {
+    "id": 347,
+    "uuid": "37ff6b82-7a4c-4eab-8371-d5178f052c0d",
+    "hitokoto": "既然我无法停留，那么就飞到我再也不能飞的那一天吧。",
+    "type": "e",
+    "from": "シ舀シ舀",
+    "from_who": null,
+    "creator": "シ舀シ舀",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1468949352",
+    "length": 25
+  }
+]
