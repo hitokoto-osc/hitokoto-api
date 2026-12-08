@@ -37,6 +37,8 @@
   "devDependencies": {
     "@commitlint/cli": "17.8.1",
     "@commitlint/config-conventional": "17.8.1",
+    "@hitokoto/bundle-parser": "0.1.0",
+    "ajv": "8.20.0",
     "commitizen": "4.3.0",
     "conventional-changelog-conventionalcommits": "7.0.2",
     "cz-conventional-changelog": "3.3.0",
