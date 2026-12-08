@@ -14,3 +14,7 @@ minimumReleaseAgeExclude:
 # No dependency needs an install script today. A new one fails the install
 # (strictDepBuilds) until it is reviewed and allowed here.
 allowBuilds: {}
+# tsdown ships agent skills; not wanted here
+permissions:
+  tsdown:
+    skills: false

@@ -11,7 +11,9 @@ function setupCluster(params) {
   cluster.setupMaster(
     Object.assign(
       {
-        exec: path.join(__dirname, '../../http', './worker.js'),
+        exec: require('../../paths').entryFile(
+          path.join(__dirname, '../../http', './worker.js'),
+        ),
       },
       params,
     ),

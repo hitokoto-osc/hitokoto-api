@@ -54,6 +54,39 @@ jobs:
           HITOKOTO_TEST_RUNTIME: ${{ matrix.runtime }}
           HITOKOTO_TEST_REDIS: ${{ matrix.redis && '1' || '' }}
 
+  dist:
+    # The deployable build (doc#79 Q2): tsdown output installed by
+    # `pnpm deploy --prod`, run through the same black-box tests.
+    name: Test build (node ${{ matrix.version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [24.x, 26.x]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.version }}
+      - uses: pnpm/action-setup@v6 # version from packageManager
+        with:
+          cache: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build
+        run: pnpm build
+      - name: Deploy
+        run: pnpm --filter @hitokoto/api deploy --prod "$RUNNER_TEMP/api"
+      - name: No TypeScript import left in the build
+        run: |
+          if grep -rnE "from ['\"][^'\"]+\.ts['\"]|require\(['\"][^'\"]+\.ts['\"]\)" "$RUNNER_TEMP/api/dist"; then
+            echo "the build imports .ts files"; exit 1
+          fi
+      - name: Test the deployed build
+        run: pnpm test
+        env:
+          HITOKOTO_TEST_ENTRY: ${{ runner.temp }}/api/dist/entry.mjs
+
   upstream:
     # Real NetEase Cloud Music API: needs the internet and may flake, so it
     # is not a required check.
