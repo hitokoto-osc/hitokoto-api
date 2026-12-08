@@ -104,3 +104,41 @@ describe('Cache.createMemoryStore', () => {
     }
   })
 })
+
+describe('Cache store selection (Redis is optional)', () => {
+  test('without redis.host the cache stays in the process', async () => {
+    const nconf = require('nconf')
+    const { MemoryStore } = require('../../src/utils/memoryStore.js')
+    nconf.overrides({ redis: { host: '' } })
+    Cache.store = undefined
+    try {
+      expect(Cache.redisConfigured()).toBe(false)
+      expect(Cache.getStore()).toBeInstanceOf(MemoryStore)
+      await Cache.set('k', { a: 1 }, 60)
+      expect(await Cache.get('k')).toEqual({ a: 1 })
+    } finally {
+      Cache.store = undefined
+      nconf.overrides({})
+    }
+  })
+
+  test.skipIf(process.env.HITOKOTO_TEST_REDIS !== '1')(
+    'with redis.host the cache is in Redis (needs Redis)',
+    async () => {
+      const nconf = require('nconf')
+      nconf.overrides({
+        redis: { host: '127.0.0.1', port: 6379, database: 10 },
+      })
+      Cache.store = undefined
+      try {
+        expect(Cache.getStore()).toBeInstanceOf(Cache.RedisStore)
+        await Cache.set('k', 'v', 60)
+        expect(await Cache.get('k')).toBe('v')
+      } finally {
+        Cache.store?.client.disconnect()
+        Cache.store = undefined
+        nconf.overrides({})
+      }
+    },
+  )
+})

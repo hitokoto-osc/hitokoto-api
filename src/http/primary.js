@@ -27,8 +27,9 @@ const requestsFile = () =>
 async function restoreRequests(counter) {
   const saved = counting.load(requestsFile())
   if (saved) return counter.restore(saved)
+  const Cache = require('../cache')
+  if (!Cache.redisConfigured()) return
   try {
-    const Cache = require('../cache')
     const [all, hosts] = await Promise.all([
       Cache.get('requests'),
       Cache.get('requests:hosts'),
