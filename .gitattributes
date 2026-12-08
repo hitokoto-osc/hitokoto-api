@@ -1,2 +1,2 @@
 # Fixture bundles are checked byte for byte (sha256/size): never convert EOLs
-test/fixtures/** -text
+apps/api/test/fixtures/** -text
