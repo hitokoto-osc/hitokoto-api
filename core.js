@@ -105,7 +105,10 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   // Start Server
   async function start() {
     try {
-      await preStart.checkProgramUpdates()
+      // HITOKOTO_NO_UPDATE_CHECK=1 skips the GitHub release check (tests run offline)
+      if (!process.env.HITOKOTO_NO_UPDATE_CHECK) {
+        await preStart.checkProgramUpdates()
+      }
       await updateSentencesTask()
       await registerProcesses()
       await startWorkersPool()

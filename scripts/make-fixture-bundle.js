@@ -56,7 +56,7 @@ function synthetic(id, type, hitokoto) {
 }
 
 // What each category keeps, on top of its first 3 sentences (by id) with
-// length <= 25. `k` keeps exactly one sentence; `l` is empty.
+// length <= 25. `k` keeps exactly one sentence; `l` is emptied in v1.0.1.
 const pickFirst = (pred) => (rows) => rows.find(pred)
 const byId = (id) => pickFirst((s) => s.id === id)
 const byLength = (min, max) =>
@@ -83,10 +83,11 @@ const EXTRAS = {
   g: [byId(4507)], // "ypy&zyd&ym&ygy"
 }
 const ONLY_ONE = new Set(['k'])
-const EMPTY = new Set(['l'])
+// Emptied in v1.0.1 only: the 1.x sync rejects an empty category, so the
+// bundle the current service syncs from (v1.0.0) keeps it filled.
+const EMPTY_IN_V101 = 'l'
 
 function selectSentences(key, rows) {
-  if (EMPTY.has(key)) return []
   rows = [...rows].sort((x, y) => x.id - y.id)
   const short = rows.filter((s) => s.length <= 25)
   const picked = short.slice(0, ONLY_ONE.has(key) ? 1 : 3)
@@ -138,7 +139,12 @@ function main() {
   const v100 = goJSON(version)
   writeBundle(path.join(OUT, 'v1.0.0'), { 'version.json': v100, ...files })
 
-  // protocol 1.0.1: one patch version later, digests on every record
+  // protocol 1.0.1: one patch version later, category l emptied (with a
+  // newer timestamp), digests on every record
+  const files101 = {
+    ...files,
+    [`sentences/${EMPTY_IN_V101}.json`]: goJSON([]),
+  }
   const [major, minor, patch] = version.bundle_version.split('.').map(Number)
   const v101 = {
     ...version,
@@ -147,14 +153,15 @@ function main() {
     updated_at: version.updated_at + 1000,
     categories: {
       ...version.categories,
-      ...digest(files['categories.json']),
+      ...digest(files101['categories.json']),
     },
     sentences: version.sentences.map((r) => ({
       ...r,
-      ...digest(files[r.path.replace(/^\.\//, '')]),
+      ...(r.key === EMPTY_IN_V101 ? { timestamp: r.timestamp + 1000 } : {}),
+      ...digest(files101[r.path.replace(/^\.\//, '')]),
     })),
   }
-  const v101Files = { 'version.json': goJSON(v101), ...files }
+  const v101Files = { 'version.json': goJSON(v101), ...files101 }
   writeBundle(path.join(OUT, 'v1.0.1'), v101Files)
 
   // broken bundles
@@ -199,16 +206,17 @@ function main() {
     writeBundle(path.join(OUT, 'bad', name), bundle)
   }
 
-  const total = version.sentences.reduce(
-    (n, r) => n + JSON.parse(files[r.path.replace(/^\.\//, '')]).length,
-    0,
-  )
+  const count = (bundle) =>
+    version.sentences.reduce(
+      (n, r) => n + JSON.parse(bundle[r.path.replace(/^\.\//, '')]).length,
+      0,
+    )
   console.log(
-    `wrote ${OUT}: ${total} sentences, v${
-      version.bundle_version
-    } (1.0.0) and v${v101.bundle_version} (1.0.1), ${
-      Object.keys(bad).length
-    } broken bundles`,
+    `wrote ${OUT}: v${version.bundle_version} (1.0.0, ${count(
+      files,
+    )} sentences), v${v101.bundle_version} (1.0.1, ${count(
+      files101,
+    )} sentences), ${Object.keys(bad).length} broken bundles`,
   )
 }
 

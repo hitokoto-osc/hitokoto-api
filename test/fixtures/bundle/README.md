@@ -10,8 +10,8 @@ The files are byte-exact (`.gitattributes` turns off EOL conversion): the `v1.0.
 
 | Directory | Protocol | `bundle_version` | Content |
 |---|---|---|---|
-| `v1.0.0/` | 1.0.0 | 1.0.1400 | 43 sentences, all 12 categories |
-| `v1.0.1/` | 1.0.1 | 1.0.1401 | same sentences; `sha256` + `size` on every record |
+| `v1.0.0/` | 1.0.0 | 1.0.1400 | 46 sentences, all 12 categories |
+| `v1.0.1/` | 1.0.1 | 1.0.1401 | same, but category `l` is empty (43 sentences); `sha256` + `size` on every record |
 | `bad/<name>/` | — | — | broken bundles, see below |
 
 ## Categories (`v1.0.0` and `v1.0.1`)
@@ -29,7 +29,7 @@ Every category starts with its first 3 sentences (by id) of length ≤ 25. Sente
 | g | 7, 8, 12, 16 | `ypy&zyd&ym&ygy` in `from` |
 | h, i, j | 3 sentences | — |
 | k | 20 | exactly one sentence: `?c=k` always returns the same body |
-| l | — | empty category |
+| l | v1.0.0: 14, 16, 24; v1.0.1: none | empty category in v1.0.1 only (newer timestamp): the 1.x sync rejects an empty category, and the tests' core syncs from v1.0.0 |
 
 v1.0.1400 has no sentence with U+2028 or emoji, so those two are synthetic (`creator: "fixture"`).
 
