@@ -2,7 +2,7 @@
 const Joi = require('joi')
 const { searchWithCache } = require('./_sdk_uncategorized_wrapper')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const { recoverRequest } = require('./_sdk_utils')
 const schema = Joi.object({
   keyword: Joi.string().min(1).max(10000).required(),

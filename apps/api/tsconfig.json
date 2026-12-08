@@ -7,5 +7,5 @@
     "checkJs": false,
     "resolveJsonModule": true
   },
-  "include": ["src", "adapter", "scripts", "*.js", "*.ts"]
+  "include": ["src", "adapter", "scripts", "types", "*.js", "*.ts"]
 }

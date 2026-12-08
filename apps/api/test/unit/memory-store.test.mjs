@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const { MemoryStore } = require('../../src/utils/memoryStore.js')
+const { MemoryStore } = require('../../src/utils/memoryStore.ts')
 const Cache = require('../../src/cache.js')
 
 function clock(start = 1_000_000) {
@@ -108,7 +108,7 @@ describe('Cache.createMemoryStore', () => {
 describe('Cache store selection (Redis is optional)', () => {
   test('without redis.host the cache stays in the process', async () => {
     const nconf = require('nconf')
-    const { MemoryStore } = require('../../src/utils/memoryStore.js')
+    const { MemoryStore } = require('../../src/utils/memoryStore.ts')
     nconf.overrides({ redis: { host: '' } })
     Cache.store = undefined
     try {

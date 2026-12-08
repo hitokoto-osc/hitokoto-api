@@ -1,7 +1,7 @@
 // This module is intended to get DJ Program details
 const Joi = require('joi')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const { getDJProgramDetailWithCache } = require('./_sdk_dj_wrapper')
 const { recoverRequest } = require('./_sdk_utils')
 const schema = Joi.object({

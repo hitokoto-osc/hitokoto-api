@@ -1,72 +1,81 @@
-// const childProcess = require('child_process')
-const cluster = require('cluster')
-const path = require('path')
-const { EventEmitter } = require('events')
-const nconf = require('nconf')
-const chalk = require('chalk')
-// const _ = require('lodash')
-const { logger } = require('../../logger')
+import cluster from 'node:cluster'
+import type { ClusterSettings, Worker } from 'node:cluster'
+import { EventEmitter } from 'node:events'
+import path from 'node:path'
+import chalk from 'chalk'
+import nconf from 'nconf'
+import logging from '../../logger.js'
+import paths from '../../paths.js'
 
-function setupCluster(params) {
-  cluster.setupMaster(
-    Object.assign(
-      {
-        exec: require('../../paths').entryFile(
-          path.join(__dirname, '../../http', './worker.js'),
-        ),
-      },
-      params,
-    ),
-  )
+/** A message between the primary and a worker; `from` is the worker pid. */
+export interface WorkerMessage {
+  key: string
+  data?: any
+  from?: number
+  [key: string]: unknown
 }
 
-class Workers {
+export type MessageHandler = (message: WorkerMessage) => unknown
+
+function setupCluster(params: ClusterSettings) {
+  cluster.setupMaster({
+    exec: paths.entryFile(
+      path.join(import.meta.dirname, '../../http', './worker.js'),
+    ),
+    ...params,
+  })
+}
+
+export interface WorkersSettings {
+  workersNumber: number
+  listeningPort: number
+  accept?: string
+}
+
+export class Workers {
   workersNumbers = 0 // workers numbers
   listeningPort = 8000 // workers listening port
+  accept: string
   configFile = ''
   isDev = false // debug mode
-  _workers = {} // store workers instance
-  env = {} // worker env
-  /**
-   * @typedef WorkersSettings
-   * @type {object}
-   * @property {number} workersNumber
-   * @property {number} listeningPort
-   */
-  /**
-   * Create a workers instance
-   * @param {WorkersSettings} params
-   * @returns {boolean|any}
-   */
-  constructor({ workersNumber, listeningPort, accept = 'primary' }) {
+  _workers: Record<string, Worker> = {} // store workers instance
+  env: Record<string, unknown> = {} // worker env
+  messagesHandler: MessagesHandler
+  constructor({
+    workersNumber,
+    listeningPort,
+    accept = 'primary',
+  }: WorkersSettings) {
     this.workersNumbers = workersNumber
     this.listeningPort = listeningPort
     this.accept = accept
     this.configFile = nconf.get('config_file')
     this.isDev = !!nconf.get('dev')
     this.env = { dev: this.isDev, config_file: this.configFile }
-    const _this = this
-    this._workers = cluster.workers = new Proxy(
+    const workers = new Proxy<Record<string, Worker>>(
       {},
       {
         get(target, key, receiver) {
           return Reflect.get(target, key, receiver)
         },
-        set(target, key, receiver) {
-          _this._notifyWorkersChanged(receiver)
-          return Reflect.set(target, key, receiver)
+        set: (target, key, value) => {
+          this._notifyWorkersChanged(value)
+          return Reflect.set(target, key, value)
         },
       },
     ) // Hook cluster 的 worker 变量
+    // cluster.workers is read-only in the typings, not at runtime
+    ;(cluster as { workers?: Record<string, Worker> }).workers = workers
+    this._workers = workers
     this.messagesHandler = new MessagesHandler(this._workers, workersNumber)
     setupCluster({})
   }
 
-  _notifyWorkersChanged(newLength) {
+  _notifyWorkersChanged(newLength: unknown) {
     this.messagesHandler._notifyWorkersChanged(newLength)
   }
 
-  registerMessageHandler(key, messageHandler) {
+  registerMessageHandler(key: string, messageHandler: MessageHandler) {
     this.messagesHandler.register(key, messageHandler)
   }
 
@@ -76,36 +85,36 @@ class Workers {
 
   // Start workers
   async start() {
-    logger.verbose(
+    logging.logger.verbose(
       '[core.http.primary.Workers] %d workers will be spawned.',
       this.workersNumbers,
     )
-    logger.info(
+    logging.logger.info(
       '[core.http.primary.Workers] web server will listen on port: ' +
         chalk.yellow(this.listeningPort),
     )
     for (let i = 0; i < this.workersNumbers; i++) {
       this.spawnWorker()
     }
-    logger.info('[core.http.primary.Workers] all workers are spawned.')
+    logging.logger.info('[core.http.primary.Workers] all workers are spawned.')
   }
 
   // Spawn Worker
   spawnWorker() {
     const worker = cluster.fork(this.env)
-    logger.verbose(
+    logging.logger.verbose(
       `[core.http.Primary.Workers] worker process(${chalk.yellow(
         'pid',
       )}: ${chalk.blue(worker.process.pid)}) is spawned.`,
     )
     // this._workers.push({ instance: worker, pid: worker.process.pid })
     // handle worker event
-    worker.on('message', (message) => {
+    worker.on('message', (message: WorkerMessage) => {
       message.from = worker.process.pid
       this.messageHandle(message)
     })
-    worker.on('error', (err) => {
-      logger.error(
+    worker.on('error', (err: Error) => {
+      logging.logger.error(
         `[core.http.primary.Workers] worker process(${chalk.yellow(
           'pid',
         )}: ${chalk.blue(worker.process.pid)}) occur error: \n %s`,
@@ -113,7 +122,7 @@ class Workers {
       )
       throw err
     })
-    worker.on('exit', this.handleExitEvent(worker.process.pid))
+    worker.on('exit', this.handleExitEvent(worker.process.pid!))
     // start server
     worker.send({
       key: 'start_server',
@@ -124,40 +133,40 @@ class Workers {
     })
   }
 
-  notify(message) {
+  notify(message: WorkerMessage) {
     for (const workerID in this._workers) {
       this._workers[workerID].send(message)
     }
   }
 
   // Handle worker messages
-  messageHandle(message) {
+  messageHandle(message: WorkerMessage) {
     this.messagesHandler.handle(message)
   }
 
   // Handle Worker Exited event
-  handleExitEvent(pid) {
-    return (code, signal) => {
+  handleExitEvent(pid: number) {
+    return (code: number | null, signal: string | null) => {
       if (code === null && !signal) {
-        logger.error(
+        logging.logger.error(
           `[core.http.primary.Workers] worker(${chalk.yellow(
             'pid',
           )}: ${chalk.blue(pid)}) is exited accidentally. Try to respawn it.`,
         )
         //  _.remove(this._workers, { pid })
         this.spawnWorker() // 重新生成工作进程
-      } else if (code > 0) {
+      } else if (code !== null && code > 0) {
         // errors might be thrown
         const errMsg = `[core.http.primary.Workers] worker process(${chalk.yellow(
           'pid',
         )}: ${chalk.blue(
           pid,
         )}) exited with code: ${code}, master process exits to ensure the stability.`
-        logger.error(errMsg)
+        logging.logger.error(errMsg)
         throw new Error(errMsg) // 抛出 uncaughtException 来让进程可控得中断
       } else if (signal) {
         // exit ignore
-        logger.info(
+        logging.logger.info(
           `[core.http.primary.Workers] worker process(${chalk.yellow(
             'pid',
           )}: ${chalk.blue(
@@ -169,14 +178,21 @@ class Workers {
   }
 }
 
-class MessagesHandler {
+export class MessagesHandler {
+  init: boolean
+  workersTarget: number
+  _workers: Record<string, Worker>
+  messageEvent: EventEmitter
+  currentStartIndicator: number
+
   /**
-   * Build messagesHandler instance
-   * @param {object} workers - cluster workers object
-   * @param {number} configuredWorkersTarget
-   * @returns {boolean|any}
+   * @param workers cluster workers object
+   * @param configuredWorkersTarget
    */
-  constructor(workers, configuredWorkersTarget) {
+  constructor(
+    workers: Record<string, Worker>,
+    configuredWorkersTarget: number,
+  ) {
     this.init = true
     this.workersTarget = configuredWorkersTarget
     this._workers = workers // Worker Instance maps
@@ -186,22 +202,22 @@ class MessagesHandler {
     this.currentStartIndicator = 0
   }
 
-  register(key, handler) {
+  register(key: string, handler: MessageHandler) {
     this.messageEvent.on(key, handler)
   }
 
   // default handle
-  _handleMessageEvent(event) {
-    event.on('started', async ({ from }) => {
+  _handleMessageEvent(event: EventEmitter) {
+    event.on('started', async ({ from }: WorkerMessage) => {
       // worker started event
-      logger.verbose(
+      logging.logger.verbose(
         `[core.http.primary.Workers] worker process(${chalk.yellow(
           'pid',
         )}: ${chalk.blue(from)}) start handle requests.`,
       )
       this.currentStartIndicator++
       if (this.init && this.currentStartIndicator === this.workersTarget) {
-        logger.info(
+        logging.logger.info(
           `[core.http.primary.Workers] spawn ${this.workersTarget} workers successfully, and all workers start to handle requests.`,
         )
         if (process.send) {
@@ -212,14 +228,14 @@ class MessagesHandler {
         }
       }
     })
-    event.on('error', (err) => {
+    event.on('error', (err: Error) => {
       throw err
     })
   }
 
-  _notifyWorkersChanged(newLength) {
+  _notifyWorkersChanged(newLength: unknown) {
     if (!this.init) {
-      logger.verbose(
+      logging.logger.verbose(
         '[core.http.primary.Workers] workers number changed, current: %d. configured: %d',
         this.workersTarget,
         newLength,
@@ -231,12 +247,7 @@ class MessagesHandler {
     this.init = false
   }
 
-  handle(message) {
+  handle(message: WorkerMessage) {
     this.messageEvent.emit(message.key, message)
   }
-}
-
-module.exports = {
-  MessagesHandler,
-  Workers,
 }

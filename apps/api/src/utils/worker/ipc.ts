@@ -1,7 +1,9 @@
-const chalk = require('chalk')
-const { logger } = require('../../logger')
+import chalk from 'chalk'
+import logging from '../../logger.js'
 
-function send(message, tag) {
+/** Send a message to the primary; throws when there is no IPC channel. */
+export function send(message: unknown, tag: string): void {
+  const { logger } = logging
   if (!process.send) {
     logger.error(
       `[${tag}] ${chalk.blue(
@@ -18,8 +20,4 @@ function send(message, tag) {
     )
     throw new Error('process.send return false')
   }
-}
-
-module.exports = {
-  send,
 }

@@ -1,7 +1,7 @@
 // This module is intended to get album details
 const Joi = require('joi')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const { getArtistsWitchCache } = require('./_sdk_uncategorized_wrapper')
 const { recoverRequest } = require('./_sdk_utils')
 const schema = Joi.object({
