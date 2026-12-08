@@ -281,6 +281,9 @@ importers:
       flatstr:
         specifier: 1.0.12
         version: 1.0.12
+      helmet:
+        specifier: 8.3.0
+        version: 8.3.0
       humanize-number:
         specifier: 0.0.2
         version: 0.0.2
@@ -303,8 +306,8 @@ importers:
         specifier: 2.1.0
         version: 2.1.0
       koa-helmet:
-        specifier: 7.0.2
-        version: 7.0.2
+        specifier: 9.0.0
+        version: 9.0.0(helmet@8.3.0)(koa@3.3.0)
       koa-query-pretty:
         specifier: 0.3.0
         version: 0.3.0
@@ -2164,9 +2167,9 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  helmet@6.2.0:
-    resolution: {integrity: sha512-DWlwuXLLqbrIOltR6tFQXShj/+7Cyp0gLi6uAb8qMdFh/YBBFbKSgQ6nbXmScYd8emMctuthmgIa7tUfo9Rtyg==}
-    engines: {node: '>=14.0.0'}
+  helmet@8.3.0:
+    resolution: {integrity: sha512-Qgpiaws3Sm30Av8Eah6sjMCZZwjlBu+E68rhpCWBshY1lb09HtLwj5GviX0OyQIn+ulUS0iX0AxN5n3tLZzz1w==}
+    engines: {node: '>=18.0.0'}
 
   homedir-polyfill@1.0.3:
     resolution: {integrity: sha512-eSmmWE5bZTK2Nou4g0AI3zZ9rswp7GRKoKXS1BLUkvPviOqs4YTN1djQIqrXy9k5gEtdLPy86JjRwsNM9tnDcA==}
@@ -2459,9 +2462,12 @@ packages:
   koa-favicon@2.1.0:
     resolution: {integrity: sha512-LvukcooYjxKtnZq0RXdBup+JDhaHwLgnLlDHB/xvjwQEjbc4rbp/0WkmOzpOvaHujc+fIwPear0dpKX1V+dHVg==}
 
-  koa-helmet@7.0.2:
-    resolution: {integrity: sha512-AvzS6VuEfFgbAm0mTUnkk/BpMarMcs5A56g+f0sfrJ6m63wII48d2GDrnUQGp0Nj+RR950vNtgqXm9UJSe7GOg==}
-    engines: {node: '>= 14.0.0'}
+  koa-helmet@9.0.0:
+    resolution: {integrity: sha512-RuYf19wAQ8twvWHUF4wF0TmJGl1EpOGkDruAXx1KAJm+GdBmbFjCdR09wr13D0IgxpfpsfCzDibC9542KvYRrg==}
+    engines: {node: '>= 18.0.0'}
+    peerDependencies:
+      helmet: ^6 || ^7 || ^8
+      koa: ^2 || ^3
 
   koa-is-json@1.0.0:
     resolution: {integrity: sha512-+97CtHAlWDx0ndt0J8y3P12EWLwTLMXIfMnYDev3wOTwH/RpBGMlfn4bDXlMEg1u73K6XRE9BbUp+5ZAYoRYWw==}
@@ -5586,7 +5592,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  helmet@6.2.0: {}
+  helmet@8.3.0: {}
 
   homedir-polyfill@1.0.3:
     dependencies:
@@ -5868,9 +5874,10 @@ snapshots:
     dependencies:
       mz: 2.7.0
 
-  koa-helmet@7.0.2:
+  koa-helmet@9.0.0(helmet@8.3.0)(koa@3.3.0):
     dependencies:
-      helmet: 6.2.0
+      helmet: 8.3.0
+      koa: 3.3.0
 
   koa-is-json@1.0.0: {}
 
