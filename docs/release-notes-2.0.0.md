@@ -30,6 +30,17 @@
 | — | `sentences.integrity`：`required`（默认，文件必须带 sha256/size）或 `auto`（带了就校验） |
 | — | `sentences.retain`、`timeout_ms`、`max_file_bytes`、`startup_retries`、`reload_jitter_ms`、`sync_cron` |
 
+## Redis 改为可选（破坏性变更）
+
+- 只有配置了 `redis.host` 才会使用 Redis，而且只用作网易云接口的共享缓存。不配置时，缓存在每个 Worker 的内存中（`cache.memory_max_entries`、`cache.memory_max_bytes`）。
+- **不再有默认的 `127.0.0.1:6379`**：以前依赖默认值连接本机 Redis 的部署，如果还想用 Redis，需要显式配置 `redis.host`。
+- Redis 配置了但连不上时，仍然会在多次失败后退出；没配置时不会尝试连接。
+- 请求计数改由主进程汇总，每 `requests.save_interval_ms`（默认 10 秒）保存到数据目录的 `requests.json`；升级后第一次启动会从旧的 Redis 键导入一次累计值（仅在配置了 Redis 时）。
+  - 计数是**每个实例各自统计**。以前多个实例共用一个 Redis 时，实际上是后写的覆盖先写的，并不是合计。
+  - 按秒的历史不再保存，重启后 `/status` 的 `past_minute`、`past_hour`、`past_day` 和统计图在对应时间过去之前为 `null`。
+  - 不再每秒向 Redis 写两个键（稳态约 18 万个 `cache:requests:count:*` 键），旧键会按 TTL 自行过期。
+- `docker-compose.yml` 中的 `redis` 服务放进了 `redis` profile，默认不启动。
+
 ## 接口行为
 
 - `GET /` 不再出现“伪 400”：以前按分类抽取时，可能抽到一个长度范围有重叠、但区间内实际没有句子的分类，返回 400；现在只在区间内确实有句子的分类中抽取。抽取分布（先在分类间均匀，再在分类内均匀）不变。

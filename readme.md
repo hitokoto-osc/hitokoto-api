@@ -36,12 +36,13 @@
   
 ## 外部依赖
 
-* Redis
+* 无。Redis 是可选的：配置 `redis.host` 后，网易云接口的缓存放在 Redis 中，由多个 Worker、多个实例共享；不配置时缓存在每个 Worker 的内存中。
   
 ## 日记
 
 * 调试日记，警告信息都会打印在 `Console`
 * 日记文件只保存 `error`，保存在 `./data/logs/hitokoto_error.log`
+* 请求计数由主进程汇总，定期保存到 `./data/requests.json`，重启后恢复（按秒的历史不保存，重启后 `/status` 中的 `past_*` 和统计图需要一段时间才会有值）
 
 ## 句子数据
 
@@ -66,7 +67,7 @@
 
 ### 单文件可执行程序
 
-[Releases](https://github.com/hitokoto-osc/hitokoto-api/releases) 提供由 `bun build --compile` 打包的单文件程序（Linux / macOS / Windows），无需安装 Node.js 和依赖，只需要 Redis：
+[Releases](https://github.com/hitokoto-osc/hitokoto-api/releases) 提供由 `bun build --compile` 打包的单文件程序（Linux / macOS / Windows），无需安装 Node.js、依赖或 Redis：
 
 ```shell
 ./hitokoto-linux-x64            # 首次启动会在程序所在目录生成 data/config.yml
@@ -78,7 +79,7 @@ HITOKOTO_DATA_DIR=/var/lib/hitokoto ./hitokoto-linux-x64   # 指定数据目录
 
 ### 容器使用
 
-* 常规使用（需要预先安装好 redis），由于使用共享网络，请留意 8000 端口是否被占用。
+* 常规使用（不需要 Redis），由于使用共享网络，请留意 8000 端口是否被占用。
 
 ```shell
 docker run \
@@ -89,7 +90,7 @@ hitokoto/api
 
 其他高深玩法（比如说不共享网络），还请自己摸索。
 
-* 我们提供 docker-compose 配置（提供 redis 依赖），有需要的可以自行下载使用。
+* 我们提供 docker-compose 配置，有需要的可以自行下载使用。需要 Redis 时用 `docker compose --profile redis up -d` 启动，并在 `docker-compose.yml` 中取消 `redis.host` 的注释。
 
 ## Benchmark
 

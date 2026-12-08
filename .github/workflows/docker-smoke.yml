@@ -1,7 +1,7 @@
 name: Docker smoke
 
-# Builds docker/mainline/Dockerfile and runs it next to Redis the way
-# docker-compose.yml does, then checks that the service answers.
+# Builds docker/mainline/Dockerfile and runs it the way docker-compose.yml
+# does by default (no Redis), then checks that the service answers.
 
 on:
   pull_request:
@@ -19,14 +19,12 @@ jobs:
       - uses: actions/checkout@v7
       - name: Build image
         run: docker build -f docker/mainline/Dockerfile -t hitokoto-api:ci .
-      - name: Start Redis and the service
+      - name: Start the service
         # integrity=auto while the published bundle is still protocol 1.0.0;
         # drop it once sentences-bundle serves 1.0.1
         run: |
-          docker network create hitokoto_api
-          docker run -d --name redis --network hitokoto_api redis:7-alpine
-          docker run -d --name hitokoto_api --network hitokoto_api -p 8000:8000 \
-            -e NODE_ENV=production -e redis.host=redis -e redis.port=6379 \
+          docker run -d --name hitokoto_api -p 8000:8000 \
+            -e NODE_ENV=production \
             -e workers=1 -e "requests.hosts=['127.0.0.1:8000']" \
             -e sentences.integrity=auto \
             hitokoto-api:ci
