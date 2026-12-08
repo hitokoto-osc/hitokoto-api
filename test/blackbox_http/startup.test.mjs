@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const { spawnCore, waitReady, stopCore } = require('../support/process.cjs')
+const { bundleURL } = require('../support/fixture-server.cjs')
 
 // #628: the startup sync must not take the service down when the bundle
 // source is unreachable but Redis already holds sentences.
 // These run a second core next to the global one (port 8000), which has
-// already filled the default AB databases.
-const UNREACHABLE = 'http://127.0.0.1:9/'
+// already filled its AB databases (11/12, see test/support/process.cjs).
+// the fixture server closes every connection without answering
+const UNREACHABLE = bundleURL('v1.0.0', 'drop')
 const PORT = 8001
 
 describe('startup sync fallback (#628)', () => {
