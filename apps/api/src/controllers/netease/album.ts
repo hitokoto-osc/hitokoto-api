@@ -3,7 +3,7 @@ import type { Context } from 'koa'
 import Joi from 'joi'
 // validation schema
 import { ValidateParams } from '../../utils/response.ts'
-import { getArtistsWitchCache } from './_sdk_uncategorized_wrapper.ts'
+import { getAlbumWitchCache } from './_sdk_uncategorized_wrapper.ts'
 import { recoverRequest } from './_sdk_utils.ts'
 const schema = Joi.object({
   id: Joi.number().min(1).max(1000000000000).required(),
@@ -19,7 +19,7 @@ export default async (ctx: Context) => {
   const { id, nocache } = params
   let data
   try {
-    data = await getArtistsWitchCache(id, ctx.get('X-Real-IP'), nocache)
+    data = await getAlbumWitchCache(id, ctx.get('X-Real-IP'), nocache)
   } catch (error) {
     data = recoverRequest(error)
   }
