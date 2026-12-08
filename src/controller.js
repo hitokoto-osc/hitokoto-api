@@ -28,7 +28,6 @@ class controllers {
       return found
     } catch (e) {
       logger.error(chalk.red(e))
-      // mail.error(e)
       process.exit(1)
     }
   }
