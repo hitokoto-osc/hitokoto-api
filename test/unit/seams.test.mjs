@@ -1,0 +1,70 @@
+// Test seams for the logger and the Redis cache (doc#79 Phase 2, #613).
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, test } from 'vitest'
+
+const require = createRequire(import.meta.url)
+const nconf = require('nconf')
+nconf.overrides({ redis: { host: '127.0.0.1', port: 6379 } })
+const Cache = require('../../src/cache')
+const logging = require('../../src/logger')
+
+describe('logger', () => {
+  test('createLogger writes errors to the given file', async () => {
+    const logFile = join(mkdtempSync(join(tmpdir(), 'hitokoto-')), 'e.log')
+    const logger = logging.createLogger({ logFile, console: false })
+    logger.info('not written')
+    logger.error('written')
+    // the file transport writes asynchronously
+    let text = ''
+    for (let i = 0; i < 50 && !text.includes('written'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      text = existsSync(logFile) ? readFileSync(logFile, 'utf8') : ''
+    }
+    logger.end()
+    expect(text).toContain('written')
+    expect(text).not.toContain('not written')
+  })
+
+  test('setLogger replaces the shared logger', () => {
+    const original = logging.logger
+    const fake = { error() {} }
+    try {
+      expect(logging.setLogger(fake)).toBe(fake)
+      expect(logging.logger).toBe(fake)
+    } finally {
+      logging.setLogger(original)
+    }
+  })
+})
+
+describe('Cache', () => {
+  afterEach(() => {
+    Cache.redis = undefined
+  })
+
+  test('use() injects a client into the static API', async () => {
+    const store = new Map()
+    Cache.use({
+      set: async (key, value) => store.set(key, value),
+      get: async (key) => store.get(key) ?? null,
+    })
+    await Cache.set('answer', { value: 42 })
+    expect(store.get('cache:answer')).toBe('{"value":42}')
+    expect(await Cache.get('answer')).toEqual({ value: 42 })
+  })
+
+  test('createClient() connects with config overrides', async () => {
+    // database 13 is reserved for tests (test/support/process.cjs)
+    const client = Cache.createClient({ db: 13, lazyConnect: true })
+    try {
+      await client.connect()
+      expect(client.options.db).toBe(13)
+      expect(await client.ping()).toBe('PONG')
+    } finally {
+      client.disconnect()
+    }
+  })
+})
