@@ -1,9 +1,11 @@
 'use strict'
+const nconf = require('nconf')
 const { logger } = require('../logger')
 const { RunTask } = require('../task/updateSentencesTask')
+const { DEFAULTS } = require('../sentences/config')
 
 module.exports = [
-  '1 */30 * * * *', // Cron 配置
+  nconf.get('sentences:sync_cron') || DEFAULTS.sync_cron, // Cron 配置
   () => {
     RunTask()
   },

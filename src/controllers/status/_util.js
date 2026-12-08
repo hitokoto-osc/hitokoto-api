@@ -1,7 +1,6 @@
 // Import Packages
 const cache = require('../../cache')
 // const winston = require('winston')
-const AB = require('../../extensions/sentencesABSwitcher')
 const _ = require('lodash')
 const limitedHosts = [
   // hitokoto.cn
@@ -143,21 +142,13 @@ async function fetchDayMap({ now, limitedHosts, fetchData }) {
   ])
 }
 
-const fetchHitokotoCollection = () => {
-  return Promise.all([
-    AB.get('hitokoto:bundle:categories'),
-    AB.get('hitokoto:bundle:sentences:total'),
-    AB.get('hitokoto:bundle:updated_at'),
-  ])
-}
-
 const genHitokotoStats = async () => {
-  const hitokoto = {}
-  const collection = await fetchHitokotoCollection()
-  hitokoto.category = collection[0].map((v) => v.key)
-  hitokoto.total = collection[1]
-  hitokoto.last_updated = collection[2]
-  return hitokoto
+  const index = require('../../sentences/serving').index()
+  return {
+    category: index.meta.categories,
+    total: index.total,
+    last_updated: index.meta.updated_at,
+  }
 }
 
 const genHostsWithValidHostList = (fetchData) => {
