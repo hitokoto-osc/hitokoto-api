@@ -107,7 +107,7 @@ function loadConfig(configFile, next, isChild = false, isDev = false) {
         compress_body: true,
         accept: 'primary',
       },
-      sentences: require('./sentences/config').DEFAULTS,
+      sentences: require('@hitokoto/sentence-store').DEFAULTS,
       cache: {
         memory_max_entries: 1000,
         memory_max_bytes: 32 * 1024 * 1024,

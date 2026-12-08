@@ -7,8 +7,9 @@ WORKDIR /usr/src/app
 # Node >= 25 ships no corepack; install the pnpm pinned in package.json
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/
+COPY packages/sentence-store/package.json packages/sentence-store/
 RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
-  && pnpm install --prod --frozen-lockfile --ignore-scripts --filter @hitokoto/api
+  && pnpm install --prod --frozen-lockfile --ignore-scripts --filter "@hitokoto/api..."
 COPY . .
 WORKDIR /usr/src/app/apps/api
 EXPOSE 8000

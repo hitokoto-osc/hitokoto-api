@@ -236,6 +236,9 @@ importers:
       '@hitokoto/koa-respond':
         specifier: 3.0.3
         version: 3.0.3
+      '@hitokoto/sentence-store':
+        specifier: workspace:*
+        version: link:../../packages/sentence-store
       '@koa/bodyparser':
         specifier: ^5.0.0
         version: 5.0.0
@@ -345,6 +348,31 @@ importers:
       tsdown:
         specifier: 0.23.8
         version: 0.23.8(typescript@7.0.2)
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@24.19.4)(vite@8.4.1(@types/node@24.19.4))
+
+  packages/sentence-store:
+    dependencies:
+      '@hitokoto/bundle-parser':
+        specifier: 0.1.0
+        version: 0.1.0
+      semver:
+        specifier: 7.5.4
+        version: 7.5.4
+    devDependencies:
+      '@hitokoto/test-fixtures':
+        specifier: workspace:*
+        version: link:../test-fixtures
+      '@types/node':
+        specifier: 24.19.4
+        version: 24.19.4
+      '@types/semver':
+        specifier: 7.8.0
+        version: 7.8.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -799,6 +827,9 @@ packages:
 
   '@types/normalize-package-data@2.4.1':
     resolution: {integrity: sha512-Gj7cI7z+98M282Tqmp2K5EIsoouUEzbBJhQQzDE3jSIRk6r9gsz0oUokqIUR4u1R3dMHo0pDHM7sNOHyhulypw==}
+
+  '@types/semver@7.8.0':
+    resolution: {integrity: sha512-1mAINjtQCXXeLkJ9ehXkwOcBpqtLxiVtKhpUf83DdRNdQKV0iXZpaHYqRr7nj+wvxuJzoAmAwXI+sCNMv1CzLQ==}
 
   '@types/triple-beam@1.3.2':
     resolution: {integrity: sha512-txGIh+0eDFzKGC25zORnswy+br1Ha7hj5cMVwKIU7+s0U2AxxJru/jZSMU6OC9MJWP6+pc/hc6ZjyZShpsyY2g==}
@@ -4153,6 +4184,8 @@ snapshots:
       undici-types: 7.24.6
 
   '@types/normalize-package-data@2.4.1': {}
+
+  '@types/semver@7.8.0': {}
 
   '@types/triple-beam@1.3.2': {}
 

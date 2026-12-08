@@ -7,10 +7,10 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FIXTURES_DIR as FIXTURES, bundleURL } from '@hitokoto/test-fixtures'
 import request from 'supertest'
+import * as snapshot from '@hitokoto/sentence-store'
 
 const require = createRequire(import.meta.url)
 const { spawnCore, waitReady, stopCore } = require('../support/process.cjs')
-const snapshot = require('../../src/sentences/snapshot.js')
 
 const quiet = { warn() {}, error() {}, info() {}, verbose() {} }
 // the fixture server closes every connection without answering

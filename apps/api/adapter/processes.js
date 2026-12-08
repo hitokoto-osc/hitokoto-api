@@ -1,7 +1,7 @@
 // This file is a map of child processes
 const path = require('path')
 const chalk = require('chalk')
-const messages = require('../src/sentences/messages')
+const { messages } = require('@hitokoto/sentence-store')
 const { logger } = require('../src/logger')
 const { WorkersBridge } = require('../src/http/primary')
 module.exports = {

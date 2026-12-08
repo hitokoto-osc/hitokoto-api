@@ -1,14 +1,13 @@
-// Worker-side sentence store (src/sentences/store.js): hot update.
+// Worker-side sentence store (src/store.ts): hot update.
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { FIXTURES_DIR as FIXTURES } from '@hitokoto/test-fixtures'
 
-const require = createRequire(import.meta.url)
-const snapshot = require('../../src/sentences/snapshot.js')
-const { SentenceStore } = require('../../src/sentences/store.js')
+import * as snapshot from '../src/snapshot.ts'
+import { SentenceStore } from '../src/store.ts'
+import type { Loaded } from '../src/store.ts'
 
 const quiet = { warn() {}, error() {}, info() {}, verbose() {} }
 
@@ -137,7 +136,9 @@ describe('SentenceStore', () => {
       pollMs: 20,
     }).init()
     try {
-      const loaded = new Promise((resolve) => store.once('loaded', resolve))
+      const loaded = new Promise<Loaded>((resolve) =>
+        store.once('loaded', resolve),
+      )
       await snapshot.writePointer(root, newer)
       expect((await loaded).dir).toBe(newer.dir)
       expect(store.index.meta.bundle_version).toBe('1.0.1401')

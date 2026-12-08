@@ -1,13 +1,12 @@
-// In-memory sentence index (src/sentences/index.js), doc#79 Phase 3 p3/01.
+// In-memory sentence index (src/sentence-index.ts), doc#79 Phase 3 p3/01.
 import { readdirSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { describe, expect, test } from 'vitest'
 import { pathToFileURL } from 'node:url'
 import { fixtureDir } from '@hitokoto/test-fixtures'
-import { chiSquareP, seeded } from '../support/stats.mjs'
+import { chiSquareP, seeded } from './support/stats.ts'
 
-const require = createRequire(import.meta.url)
-const { IndexBuilder } = require('../../src/sentences/index.js')
+import type { Sentence } from '@hitokoto/bundle-parser'
+import { IndexBuilder } from '../src/sentence-index.ts'
 
 const FIXTURE = pathToFileURL(fixtureDir('v1.0.0') + '/')
 const read = (path) => readFileSync(new URL(path, FIXTURE), 'utf8')
@@ -43,8 +42,12 @@ function syntheticIndex() {
   builder.category('empty')
   for (const [key, length] of Object.entries(shapes)) {
     for (let i = 0; i < sizes[key]; i++) {
-      const sentence = { id: id++, hitokoto: `${key}-${i}`, type: key }
-      sentence.length = length()
+      const sentence = {
+        id: id++,
+        hitokoto: `${key}-${i}`,
+        type: key,
+        length: length(),
+      } as Sentence
       builder.add(key, sentence)
       all.push(sentence)
     }
