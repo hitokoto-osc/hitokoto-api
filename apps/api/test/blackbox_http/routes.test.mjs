@@ -92,6 +92,17 @@ describe('hitokoto: parameters', () => {
     expect(res.body).toEqual(K)
   })
 
+  // Koa 3 parses the query with URLSearchParams instead of querystring
+  test('malformed percent-encoding is a value like any other', async () => {
+    const res = await api().get('/?c=%zz&c=%E4%B8&c=%&c=k').expect(200)
+    expect(res.body).toEqual(K)
+  })
+
+  test('encoded parameters are decoded', async () => {
+    const res = await api().get('/?%63=%6B&encode=text').expect(200)
+    expect(res.text).toBe(K.hitokoto)
+  })
+
   test('min_length = max_length = 30 picks the only 30 of d', async () => {
     const res = await api().get('/?c=d&min_length=30&max_length=30')
     // max_length must be greater than min_length, else it falls back to 30
