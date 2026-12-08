@@ -1,4 +1,7 @@
-version: '3'
+# hitokoto-api needs nothing but itself. Redis is optional: it only shares
+# the NetEase cache between workers and instances. To use it, start the
+# `redis` profile and uncomment redis.host below:
+#   docker compose --profile redis up -d
 networks:
   hitokoto_api:
     driver: bridge
@@ -10,26 +13,29 @@ services:
     image: hitokoto/api:release
     container_name: hitokoto_api
     hostname: hitokoto_api
-    build: docker/mainline/Dockerfile
+    build:
+      context: .
+      dockerfile: docker/mainline/Dockerfile
     environment:
       NODE_ENV: production
       # 服务配置
       url: https://v1.hitokoto.cn
       api_name: sh-01-X23Hwoc
       requests.hosts: "['v1.hitokoto.cn']"
-      redis.host: redis
-      redis.port: 6379
+      # Redis（可选，配合 --profile redis 使用）
+      # redis.host: redis
+      # redis.port: 6379
       # redis.password:
       # redis.database: 0
     ports:
       - 8000:8000
-    links: 
-      - redis
     restart: unless-stopped
-    volumes: 
+    volumes:
+      # 配置、日志、句子快照、请求计数（requests.json）
       - ./etc/api:/usr/src/app/data
-    
+
   redis:
+    profiles: [redis]
     networks:
       - hitokoto_api
     image: redis

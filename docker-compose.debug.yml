@@ -1,4 +1,5 @@
-version: '3'
+# Debug setup (Node inspector on 9229). Redis is optional, as in
+# docker-compose.yml: docker compose -f docker-compose.debug.yml --profile redis up
 networks:
   hitokoto_api:
     driver: bridge
@@ -10,27 +11,28 @@ services:
     image: hitokoto/api:latest
     container_name: hitokoto_api
     hostname: hitokoto_api
-    build: docker/mainline/Dockerfile
+    build:
+      context: .
+      dockerfile: docker/mainline/Dockerfile
     environment:
       NODE_ENV: development
       # 服务配置
       url: https://v1.hitokoto.cn
       api_name: sh-01-X23Hwoc
       requests.hosts: "['v1.hitokoto.cn']"
-      redis.host: redis
-      redis.port: 6379
+      # redis.host: redis
+      # redis.port: 6379
       # redis.password:
       # redis.database: 0
     ports:
       - 8000:8000
       - 9229:9229
-    command: node --inspect=0.0.0.0:9229 core --harmony
-    links:
-      - redis
+    command: node --inspect=0.0.0.0:9229 core.js
     restart: no
     volumes:
       - ./etc/api:/usr/src/app/data
   redis:
+    profiles: [redis]
     networks:
       - hitokoto_api
     image: redis
