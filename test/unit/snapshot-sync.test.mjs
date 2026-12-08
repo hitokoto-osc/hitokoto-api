@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -144,7 +145,9 @@ describe('sync: success', () => {
   test('stale staging directories are removed, fresh ones kept', async () => {
     const root = tempRoot()
     mkdirSync(join(root, '.staging-1-old'), { recursive: true })
-    await snapshot.cleanStaging(root, 0)
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000)
+    utimesSync(join(root, '.staging-1-old'), twoHoursAgo, twoHoursAgo)
+    await snapshot.cleanStaging(root)
     expect(leftovers(root)).toEqual([])
     mkdirSync(join(root, '.staging-1-new'), { recursive: true })
     await snapshot.cleanStaging(root)
