@@ -1,6 +1,4 @@
 // Turn a thrown error into the JSON body of an error response.
-import _ from 'lodash'
-
 type ErrorLike = Record<string, unknown> & {
   status?: number
   statusCode?: number
@@ -10,15 +8,15 @@ type Formatter = (err: ErrorLike, acum: Formatted) => Formatted
 
 const DEFAULT_PROPERTIES = ['name', 'message', 'stack', 'type']
 
-const toErrorObject = _.curry(
-  (err: ErrorLike, acum: Formatted, propertyName: string): Formatted => {
+const toErrorObject =
+  (err: ErrorLike) =>
+  (acum: Formatted, propertyName: string): Formatted => {
     return err[propertyName]
       ? Object.assign({}, acum, {
           [propertyName]: err[propertyName],
         })
       : acum
-  },
-)
+  }
 
 const DEFAULT_FORMATTING_PIPELINE: {
   preFormat: Formatter
@@ -40,11 +38,11 @@ const DEFAULT_FORMATTING_PIPELINE: {
 // Extend options with default values
 const formatters = Object.assign({}, DEFAULT_FORMATTING_PIPELINE)
 
-const formattingPipeline = _.compact([
+const formattingPipeline = [
   formatters.preFormat,
   formatters.format,
   formatters.postFormat,
-])
+].filter((formatter): formatter is Formatter => !!formatter)
 
 /**
  * Apply all ordered formatting functions to original error.
