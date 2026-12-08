@@ -141,6 +141,31 @@ describe('hitokoto: errors', () => {
   })
 })
 
+describe('security headers (helmet)', () => {
+  test('every response carries them', async () => {
+    for (const path of ['/?c=k', '/status', '/nope']) {
+      const { headers } = await api().get(path)
+      expect(headers).toMatchObject({
+        'content-security-policy':
+          "default-src 'self';base-uri 'self';font-src 'self' https: data:;form-action 'self';frame-ancestors 'self';img-src 'self' data:;object-src 'none';script-src 'self';script-src-attr 'none';style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests",
+        'cross-origin-opener-policy': 'same-origin',
+        'cross-origin-resource-policy': 'cross-origin',
+        'origin-agent-cluster': '?1',
+        'referrer-policy': 'no-referrer',
+        'strict-transport-security': 'max-age=31536000; includeSubDomains',
+        'x-content-type-options': 'nosniff',
+        'x-dns-prefetch-control': 'off',
+        'x-download-options': 'noopen',
+        'x-frame-options': 'SAMEORIGIN',
+        'x-permitted-cross-domain-policies': 'none',
+        'x-xss-protection': '0',
+      })
+      expect(headers).not.toHaveProperty('cross-origin-embedder-policy')
+      expect(headers).not.toHaveProperty('x-powered-by')
+    }
+  })
+})
+
 describe('other routes', () => {
   test('unknown path: 404', async () => {
     const res = await api().get('/nope').expect(404)
