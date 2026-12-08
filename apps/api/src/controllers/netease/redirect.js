@@ -2,7 +2,7 @@
 const Joi = require('joi')
 const _ = require('lodash')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const { getSongsURLs } = require('./_sdk_song_wrapper')
 const schema = Joi.object({
   id: Joi.number().integer().min(1).max(1000000000000000).required(), // the max number is intended to prevent the Number(int) overflow

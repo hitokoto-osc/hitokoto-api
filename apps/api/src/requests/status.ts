@@ -1,9 +1,9 @@
-'use strict'
 // Worker side: the latest `requests` block of /status pushed by the primary
 // once a second (src/http/primary.js).
-const { clusterWorker } = require('../bridge')
+import bridge from '../bridge.js'
+import type { Summary } from './counter.ts'
 
-let latest = {
+let current: Summary = {
   all: {
     total: 0,
     past_minute: null,
@@ -16,16 +16,14 @@ let latest = {
 }
 
 let listening = false
-function listen() {
+
+export function listen(): void {
   if (listening) return
   listening = true
-  clusterWorker.onMessage('requestsStatus', (data) => {
-    latest = data
+  bridge.clusterWorker.onMessage('requestsStatus', (data: Summary) => {
+    current = data
   })
 }
 
-module.exports = {
-  listen,
-  /** The summary last received from the primary. */
-  latest: () => latest,
-}
+/** The summary last received from the primary. */
+export const latest = (): Summary => current

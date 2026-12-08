@@ -64,11 +64,11 @@ async function startSentences() {
   store.on('loaded', (data) => send({ key: messages.LOADED, data }))
   store.on('loadFailed', (data) => send({ key: messages.LOAD_FAILED, data }))
   await store.init()
-  require('../sentences/serving').set(store)
+  require('../sentences/serving.ts').set(store)
 }
 
 function notifyMasterWorkerStarted() {
-  const { send } = require('../utils/worker/ipc')
+  const { send } = require('../utils/worker/ipc.ts')
   send({
     key: 'started',
   })
@@ -101,11 +101,11 @@ process.on('uncaughtException', function (err, origin) {
 })
 
 // the /status request counters pushed by the primary
-require('../requests/status').listen()
+require('../requests/status.ts').listen()
 // a new snapshot was committed: load it in the background
 require('../bridge').clusterWorker.onMessage(
   require('@hitokoto/sentence-store').messages.UPDATED,
-  (pointer) => require('../sentences/serving').get()?.update(pointer),
+  (pointer) => require('../sentences/serving.ts').get()?.update(pointer),
 )
 
 process.on('message', ({ key, data }) => {

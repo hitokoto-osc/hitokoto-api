@@ -2,7 +2,7 @@
 const Joi = require('joi')
 const { getSummery } = require('./_summary_utils')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const schema = Joi.object({
   id: Joi.string(),
   ids: Joi.array().items(Joi.number().min(1).max(1000000000000000)).required(),

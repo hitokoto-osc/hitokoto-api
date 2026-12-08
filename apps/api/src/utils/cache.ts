@@ -1,13 +1,15 @@
 // Redis connection settings and failure handling for src/cache.js.
-const nconf = require('nconf')
-const chalk = require('chalk')
+import chalk from 'chalk'
+import nconf from 'nconf'
+import type { Redis, RedisOptions } from 'ioredis'
+import logging from '../logger.js'
 
 // Only reconnect on a READONLY error (a replica promoted elsewhere)
-const reconnectOnError = (err) => err.message.includes('READONLY')
+export const reconnectOnError = (err: Error) => err.message.includes('READONLY')
 
 /** ioredis options from the `redis:*` config (read when called). */
-function connectionConfig() {
-  const config = {
+export function connectionConfig(): RedisOptions {
+  const config: RedisOptions = {
     host: nconf.get('redis:host') || '127.0.0.1',
     port: nconf.get('redis:port') || 6379,
     db: nconf.get('redis:database') || 0,
@@ -25,13 +27,13 @@ const MAX_FAILED_ATTEMPTS = 3
  * Log connection errors; exit when Redis stays unreachable for more than
  * MAX_FAILED_ATTEMPTS attempts in a row (ioredis reconnects by itself).
  */
-function watchConnection(client) {
-  const { logger } = require('../logger')
+export function watchConnection(client: Redis): Redis {
+  const { logger } = logging
   let failed = 0
   client.on('connect', () => {
     failed = 0
   })
-  client.on('error', (err) => {
+  client.on('error', (err: Error) => {
     logger.error(chalk.red(err.stack))
     failed++
     if (failed > MAX_FAILED_ATTEMPTS) {
@@ -44,5 +46,3 @@ function watchConnection(client) {
   })
   return client
 }
-
-module.exports = { connectionConfig, watchConnection, reconnectOnError }

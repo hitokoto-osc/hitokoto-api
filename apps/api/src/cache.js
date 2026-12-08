@@ -34,14 +34,14 @@ class Cache {
    */
   static createClient(overrides = {}) {
     const Redis = require('ioredis')
-    const { connectionConfig } = require('./utils/cache')
+    const { connectionConfig } = require('./utils/cache.ts')
     return new Redis({ ...connectionConfig(), ...overrides })
   }
 
   /** Factory: an in-process LRU store sized by `cache:memory_*`. */
   static createMemoryStore() {
     const nconf = require('nconf')
-    const { MemoryStore } = require('./utils/memoryStore')
+    const { MemoryStore } = require('./utils/memoryStore.ts')
     return new MemoryStore({
       maxEntries: Number(nconf.get('cache:memory_max_entries')) || 1000,
       maxBytes: Number(nconf.get('cache:memory_max_bytes')) || 32 * 1024 * 1024,
@@ -71,7 +71,7 @@ class Cache {
   static getStore() {
     if (!this.store) {
       if (this.redisConfigured()) {
-        const { watchConnection } = require('./utils/cache')
+        const { watchConnection } = require('./utils/cache.ts')
         const client = this.createClient()
         watchConnection(client)
         this.store = new RedisStore(client)

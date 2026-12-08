@@ -2,7 +2,7 @@
 // the `requests` block to every worker once a second (src/requests/).
 
 const genHitokotoStats = () => {
-  const index = require('../../sentences/serving').index()
+  const index = require('../../sentences/serving.ts').index()
   return {
     category: index.meta.categories,
     total: index.total,
@@ -10,7 +10,7 @@ const genHitokotoStats = () => {
   }
 }
 
-const getRequestsStats = () => require('../../requests/status').latest()
+const getRequestsStats = () => require('../../requests/status.ts').latest()
 
 const getMemoryUsage = () => {
   let memoryUsage = 0

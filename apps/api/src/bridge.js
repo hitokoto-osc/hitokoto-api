@@ -24,7 +24,7 @@ function clusterPrimary(workers) {
 /** Worker side over process IPC. */
 const clusterWorker = {
   send(message) {
-    require('./utils/worker/ipc').send(message, 'bridge')
+    require('./utils/worker/ipc.ts').send(message, 'bridge')
   },
   onMessage(key, handler) {
     process.on('message', (message) => {

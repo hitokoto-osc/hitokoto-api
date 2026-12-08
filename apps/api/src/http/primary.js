@@ -4,9 +4,9 @@ const path = require('path')
 const { EventEmitter } = require('events')
 const nconf = require('nconf')
 const { logger } = require('../logger')
-const { Workers } = require('../utils/master/workers')
+const { Workers } = require('../utils/master/workers.ts')
 const { clusterPrimary } = require('../bridge')
-const counting = require('../requests/counter')
+const counting = require('../requests/counter.ts')
 const { acceptMode, applySchedulingPolicy } = require('./accept')
 module.exports = exports = {}
 

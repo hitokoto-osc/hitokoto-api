@@ -1,4 +1,4 @@
-const serving = require('../../sentences/serving')
+const serving = require('../../sentences/serving.ts')
 const { fail, getParamEncode, getParamCategory, ok } = require('./_utils')
 
 module.exports = async (ctx) => {
