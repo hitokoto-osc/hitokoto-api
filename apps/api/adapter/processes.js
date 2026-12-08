@@ -7,7 +7,10 @@ const { WorkersBridge } = require('../src/http/primary')
 module.exports = {
   processes: [
     {
-      path: path.join(__dirname, '../src/cron.js'), // The absolute path of the process file
+      // The absolute path of the process file
+      path: require('../src/paths').entryFile(
+        path.join(__dirname, '../src/cron.js'),
+      ),
       name: 'cronJob', // The name of the process module
       messageListener: (message, { event, moduleName }) => {
         // emit msg to global process route
