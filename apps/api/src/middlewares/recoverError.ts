@@ -21,15 +21,18 @@ interface HttpError extends Error {
   expose?: boolean
   status?: number
   statusCode?: number
+  type?: string
 }
 
-// Kept as it has always been: `!isIgnoredErrType` negates the function
-// itself, so this is always false and errors are neither logged nor
-// reported here. Whether to report them is part of the Sentry rework
-// (doc#79 Q10).
-const shouldEmitError = (err: HttpError, status: number) => {
-  return !err.expose && status >= 500 && !isIgnoredErrType
-}
+// Every 5xx is written to the error log. It is reported to Sentry only when
+// error telemetry is on (off by default, doc#79 Q10), outside development,
+// for errors not meant for the client and not of an ignored type (an
+// upstream NetEase failure is not ours to fix).
+const shouldReport = (err: HttpError) =>
+  isTelemetryErrorEnabled &&
+  !isDev &&
+  !err.expose &&
+  !isIgnoredErrType(String(err.type))
 
 const RecoverError: Middleware = async (ctx, next) => {
   try {
@@ -44,11 +47,9 @@ const RecoverError: Middleware = async (ctx, next) => {
     ctx.body = body
     // Set status
     ctx.status = e.status || e.statusCode || 500
-    // Emit the error if we really care
-    if (shouldEmitError(e, ctx.status)) {
-      // only emit in production env
+    if (ctx.status >= 500) {
       logging.logger.error(e.stack)
-      if (isTelemetryErrorEnabled && !isDev) {
+      if (shouldReport(e)) {
         const { Sentry } = tracing
         Sentry.withScope(function (scope) {
           scope.addEventProcessor(function (event) {

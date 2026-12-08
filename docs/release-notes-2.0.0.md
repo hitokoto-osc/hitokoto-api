@@ -55,6 +55,14 @@
 - 路由库从 `koa-router` 换成 `@koa/router` 15。每条路由的匹配结果不变（末尾斜杠、大小写、编码和非法编码的参数、`/nm/picture/:id` 可选的高度、405 和 `Allow` 头都由路由表测试固定）。开启 Sentry 性能追踪时，图片接口的事务名变为 `GET /nm/picture/:id{/:height}`。
 - 安全响应头由 helmet 8 生成（koa-helmet 9）：`Strict-Transport-Security` 的 `max-age` 从 180 天（15552000）变为 365 天（31536000），其余响应头与以前相同。
 
+## 遥测默认关闭（破坏性变更）
+
+- `telemetry.error` 和 `telemetry.performance` 默认改为 `false`，Sentry 默认不发送任何数据。需要时显式设为 `true`（数据发送到一言项目的 Sentry）。
+- 两项各自生效：以前只有两项**都**开启时才会连接 Sentry，现在只开 `telemetry.error` 也会报告错误，只开 `telemetry.performance` 也会采样性能。
+- 删除了 `telemetry.usage`：它从来没有实现，设置与否都没有作用（#313 实现时再以明确同意的方式加入）。
+- 5xx 错误现在一定写入错误日志（以前由于一个判断错误，请求中的 5xx 错误既不写日志也不上报）。开启 `telemetry.error` 且不是开发模式时上报 Sentry；网易云上游无法恢复的错误只写日志，不上报。
+- 请求日志按状态码类别着色（2xx 绿、3xx 青、4xx 黄、5xx 红）；以前所有状态码都是黄色。
+
 ## 新增配置
 
 - `server.accept`：Worker 接收连接的方式，`primary`（默认，与以前相同）、`shared`（`SCHED_NONE`）或 `reuseport`（`SO_REUSEPORT`，只支持 Linux 上的 Node，其他环境启动时报配置错误）。Linux 上短连接为主时，`shared` / `reuseport` 的吞吐明显更高；keep-alive 下没有差别。Bun 和单文件程序下此项无效。

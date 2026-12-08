@@ -105,10 +105,9 @@ function log(
       : err.status || 500
     : ctx.status || 404
 
-  // set the color of the status code; as it has always been, `colorCodes.s`
-  // is not `colorCodes[s]`, so every status is yellow
+  // the color of the status code: by its class (2xx green, 4xx yellow, ...)
   const s = (status / 100) | 0
-  const color = (colorCodes as Record<string, unknown>).s ? s : 0
+  const color = s in colorCodes ? s : 0
 
   // get the human readable response length
   let length: string

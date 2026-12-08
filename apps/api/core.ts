@@ -39,7 +39,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(async () => {
       if (
         (process.isDev && isDev) ||
         (process.isProd && !isDev) ||
-        (!process.isDev && !process.isDev)
+        (!process.isDev && !process.isProd)
       ) {
         processesToStart.push(process)
       }
