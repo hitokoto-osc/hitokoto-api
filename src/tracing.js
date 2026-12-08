@@ -41,7 +41,7 @@ Sentry.init({
 function CaptureUncaughtException(error) {
   const hub = Sentry.getCurrentHub()
   hub.withScope((scope) => {
-    scope.setLevel(Sentry.Severity.Fatal)
+    scope.setLevel('fatal')
     hub.captureException(error, {
       originalException: error,
       data: { mechanism: { handled: false, type: 'onUncaughtException' } },
