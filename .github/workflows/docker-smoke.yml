@@ -1,0 +1,48 @@
+name: Docker smoke
+
+# Builds docker/mainline/Dockerfile and runs it next to Redis the way
+# docker-compose.yml does, then checks that the service answers.
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Docker smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build image
+        run: docker build -f docker/mainline/Dockerfile -t hitokoto-api:ci .
+      - name: Start Redis and the service
+        run: |
+          docker network create hitokoto_api
+          docker run -d --name redis --network hitokoto_api redis:7-alpine
+          docker run -d --name hitokoto_api --network hitokoto_api -p 8000:8000 \
+            -e NODE_ENV=production -e redis.host=redis -e redis.port=6379 \
+            -e workers=1 -e "requests.hosts=['127.0.0.1:8000']" \
+            hitokoto-api:ci
+      - name: Wait for the service
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8000/; then
+              echo "ready after ${i} tries"; exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' hitokoto_api)" != true ]; then
+              echo "container exited"; exit 1
+            fi
+            sleep 2
+          done
+          echo "not ready after 180s"; exit 1
+      - name: Check responses
+        run: |
+          curl -fsS 'http://127.0.0.1:8000/?encode=json' | tee /dev/stderr | jq -e '.hitokoto and .uuid'
+          curl -fsS 'http://127.0.0.1:8000/status' | jq -e '(.server_status.hitokoto.total | tonumber) > 0'
+      - name: Container logs
+        if: always()
+        run: docker logs hitokoto_api
