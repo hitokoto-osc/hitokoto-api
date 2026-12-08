@@ -10,9 +10,9 @@ const DEFAULTS = {
     'https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/',
   // non-empty: import from this local bundle checkout, no network
   local_dir: '',
-  // auto: check sha256/size when the bundle has them; required: reject
-  // bundles without them
-  integrity: 'auto',
+  // required: reject bundles without sha256/size (protocol 1.0.0);
+  // auto: check them when present
+  integrity: 'required',
   retain: 2, // snapshots kept on disk (current + previous)
   timeout_ms: 30000, // per request
   max_file_bytes: 64 * 1024 * 1024, // per mirrored file

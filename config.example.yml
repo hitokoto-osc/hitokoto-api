@@ -14,7 +14,7 @@ sentences: # 句子库的同步（数据保存在数据目录的 sentences/ 下�
   index_url: https://sentences-bundle.hitokoto.cn/version.json # 句子包索引（version.json）的地址
   files_url: https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/ # 句子包文件的地址，{bundle_version} 会替换为索引中的版本；留空则与索引同目录
   local_dir: '' # 非空时从这个本地句子包目录导入，不访问网络（离线部署）
-  integrity: auto # auto：句子包带 sha256/size 时校验；required：不带就拒绝
+  integrity: required # required：句子包的文件必须带 sha256/size（协议 1.0.1），否则拒绝；auto：带了就校验，不带只校验结构
   retain: 2 # 本地保留的快照数
   timeout_ms: 30000 # 每个请求的超时（毫秒）
   max_file_bytes: 67108864 # 单个文件的大小上限（字节）
