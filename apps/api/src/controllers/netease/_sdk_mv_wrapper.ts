@@ -51,7 +51,7 @@ export const getMVDetailWithCache = (
     'nm:mv:' + mvid,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [getMVDetailWithCache, [mvid, realIP]],
+    [getMVDetail, [mvid, realIP]],
     true,
     { nocache },
   )

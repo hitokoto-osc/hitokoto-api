@@ -31,3 +31,24 @@ describe('GET /nm/search/:keyword', RETRY, () => {
     expect(res.body.result).toBeObject()
   })
 })
+
+describe('GET /nm/album/:id', RETRY, () => {
+  test('returns the album, not its artist', async () => {
+    const detail = await api().get(`/nm/detail/${SONG_ID}`).expect(200)
+    const albumId = detail.body.songs[0].al.id
+    const res = await api().get(`/nm/album/${albumId}`).expect(200)
+    expect(res.body.album.id).toBe(albumId)
+  })
+})
+
+describe('GET /nm/mv/:mvid', RETRY, () => {
+  // it used to call itself instead of the SDK and never answered
+  test('returns the MV', async () => {
+    const found = await api()
+      .get('/nm/search/stand%20still?type=MV&limit=1')
+      .expect(200)
+    const mvid = found.body.result.mvs[0].id
+    const res = await api().get(`/nm/mv/${mvid}`).timeout(15000).expect(200)
+    expect(res.body.data.id).toBe(mvid)
+  })
+})
