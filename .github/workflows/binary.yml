@@ -41,15 +41,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - name: Enable corepack
-        run: npm install -g --force corepack@latest && corepack enable
-      - name: Keep the Yarn store on the workspace drive
-        # yarn's pnpm linker hard-links from its global store and fails with
-        # EXDEV when that store (C:) and the workspace (D:) differ on Windows
-        shell: bash
-        run: echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn-berry" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6 # version from packageManager
       - name: Install dependencies
-        run: yarn install --immutable
+        run: pnpm install --frozen-lockfile
       - name: Check generated manifests
         run: node scripts/gen-manifest.js --check
       - name: Compile
@@ -94,15 +88,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26.x
-      - name: Enable corepack
-        run: npm install -g --force corepack@latest && corepack enable
-      - name: Keep the Yarn store on the workspace drive
-        # yarn's pnpm linker hard-links from its global store and fails with
-        # EXDEV when that store (C:) and the workspace (D:) differ on Windows
-        shell: bash
-        run: echo "YARN_GLOBAL_FOLDER=$RUNNER_TEMP/yarn-berry" >> "$GITHUB_ENV"
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: binary-test/package.json
       - name: Install test dependencies
-        run: yarn install --immutable
+        run: pnpm install --frozen-lockfile
       - name: Start Redis (Linux)
         if: runner.os == 'Linux'
         run: docker run -d -p 6379:6379 redis:7-alpine
@@ -131,7 +121,7 @@ jobs:
           file "$BIN" || true
           echo "BIN=$BIN" >> "$GITHUB_ENV"
       - name: Test
-        run: yarn test --coverage=false
+        run: pnpm test --coverage=false
         env:
           HITOKOTO_TEST_BINARY: ${{ env.BIN }}
           HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data

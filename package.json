@@ -8,18 +8,16 @@
   },
   "scripts": {
     "start": "node core",
-    "dev": "yarn nodemon core.js -D",
-    "pnpify": "yarn dlx @yarnpkg/pnpify",
+    "dev": "nodemon core.js -D",
     "build:manifest": "node scripts/gen-manifest.js",
     "build:bin": "bun build --compile --minify --loader .yml:file --loader .ico:file entry.js --outfile dist/hitokoto",
     "lint": "eslint ./src/**/*.js ./adapter/**/*.js ./test/**/*.js core.js",
-    "watch": "yarn dlx supervisor --watch \".\" --extensions \"js,json\" --exec \"yarn\" -- \"start\"",
+    "watch": "pnpm dlx supervisor --watch \".\" --extensions \"js,json\" --exec \"node\" -- \"core.js\"",
     "test": "jest --verbose",
-    "commit": "yarn dlx git-cz",
-    "release": "yarn dlx release-it",
-    "changelog": "yarn dlx -p conventional-changelog-cli conventional-changelog -p conventionalcommits -i CHANGELOG.md -s -r 0 -n .changelog.config.js",
-    "prepare": "husky install",
-    "postinstall": "node -e \"try{require('husky').install()}catch(e){}\""
+    "commit": "pnpm dlx git-cz",
+    "release": "pnpm dlx release-it",
+    "changelog": "pnpm --package=conventional-changelog-cli dlx conventional-changelog -p conventionalcommits -i CHANGELOG.md -s -r 0 -n .changelog.config.js",
+    "prepare": "node -e \"try{require('husky').install()}catch(e){}\""
   },
   "repository": "https://github.com/hitokoto-osc/hitokoto-api",
   "author": "a632079 <a632079@qq.com>",
@@ -97,5 +95,5 @@
     "uuid": "9.0.0",
     "winston": "3.9.0"
   },
-  "packageManager": "yarn@4.19.0"
+  "packageManager": "pnpm@12.26.0"
 }
