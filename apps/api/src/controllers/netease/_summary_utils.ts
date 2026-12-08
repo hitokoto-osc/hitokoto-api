@@ -2,7 +2,6 @@
 import Cache from '../../cache.ts'
 import async from 'async'
 import nconf from 'nconf'
-import _ from 'lodash'
 import { getSongsURLs, getSongsDetailWithCache } from './_sdk_song_wrapper.ts'
 import { getAlbumWitchCache } from './_sdk_uncategorized_wrapper.ts'
 import { getPictureURL } from './_sdk_wrapper.ts'
@@ -219,7 +218,9 @@ const tryCorrectPictureID = async (
  * @param {string|undefined} realIP Client RealIP
  */
 const getValidSongIds = async (ids: number[], br: number, realIP?: string) => {
-  const idsChunks = _.chunk(ids, 100)
+  const idsChunks: number[][] = []
+  for (let i = 0; i < ids.length; i += 100)
+    idsChunks.push(ids.slice(i, i + 100))
   const chunksCount = Math.ceil(ids.length / 100)
   const validIDs: number[] = []
   let dataBuffer: unknown[] = []

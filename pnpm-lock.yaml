@@ -236,9 +236,6 @@ importers:
       '@hitokoto/koa-jsonp':
         specifier: 3.0.7
         version: 3.0.7
-      '@hitokoto/koa-respond':
-        specifier: 3.0.3
-        version: 3.0.3
       '@hitokoto/sentence-store':
         specifier: workspace:*
         version: link:../../packages/sentence-store
@@ -278,9 +275,6 @@ importers:
       cron:
         specifier: 2.3.1
         version: 2.3.1
-      flatstr:
-        specifier: 1.0.12
-        version: 1.0.12
       helmet:
         specifier: 8.3.0
         version: 8.3.0
@@ -311,9 +305,6 @@ importers:
       koa-query-pretty:
         specifier: 0.3.0
         version: 0.3.0
-      lodash:
-        specifier: 4.17.21
-        version: 4.17.21
       nconf:
         specifier: 0.12.1
         version: 0.12.1
@@ -360,9 +351,6 @@ importers:
       '@types/koa__cors':
         specifier: 4.0.3
         version: 4.0.3
-      '@types/lodash':
-        specifier: 4.14.202
-        version: 4.14.202
       '@types/nconf':
         specifier: 0.10.7
         version: 0.10.7
@@ -579,10 +567,6 @@ packages:
 
   '@hitokoto/koa-jsonp@3.0.7':
     resolution: {integrity: sha512-mFZ3tNekUnzUBV25W8tJz47j2IZVnW+yd74/XxXyT/e5MGTea3/PJRt9MCb6aQg7mmomj61eU81Lr7MbykaeDw==}
-
-  '@hitokoto/koa-respond@3.0.3':
-    resolution: {integrity: sha512-bcVBwzFjegF6w4lHRHYuia1E0pNasN1kem5pk+WB+Dk8IQH73HWF6Rl+wAtVZI40tH1B51Vbcn7RIHg82RZgqg==}
-    engines: {node: '>=12.0.0'}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -917,9 +901,6 @@ packages:
 
   '@types/koa__cors@4.0.3':
     resolution: {integrity: sha512-zj+1sQO/6GGRGINRXlMmoiFwHibKVcjNGdh+p2SpqHDMLyvC+ce0LMHX6UBi1rdpnPZ/+osUwWdGKF945ffrzA==}
-
-  '@types/lodash@4.14.202':
-    resolution: {integrity: sha512-OvlIYQK9tNneDlS0VN54LLd5uiPCBOp7gS5Z0f1mjoJYBrtStzgmJBxONW3U6OZqdtNzZPmn9BS/7WI7BFFcFQ==}
 
   '@types/luxon@3.7.6':
     resolution: {integrity: sha512-6KSjliQAXK8ZLgFQO4B7iE4Rpf/B3rItzCFuXezBY/XIAGxOdLd7vRNK9/StRPwiS/yJsVbB7HKpW46B8tcEuQ==}
@@ -2365,10 +2346,6 @@ packages:
   is-stream@3.0.0:
     resolution: {integrity: sha512-LnQR4bZ9IADDRSkvpqMGvt/tEJWclzklNgSw48V5EAaAeDd6qGvN8ei6k5p0tvxSR171VmGyHuTiAOfxAbr8kA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
-
-  is-string@1.0.7:
-    resolution: {integrity: sha512-tE2UXzivje6ofPW7l23cjDOMa09gb7xlAqG6jG5ej6uPV32TlWP3NKPigtaGeHNu9fohccRYvIiZMfOOnOYUtg==}
-    engines: {node: '>= 0.4'}
 
   is-text-path@1.0.1:
     resolution: {integrity: sha512-xFuJpne9oFz5qDaodwmmG08e3CawH/2ZV8Qqza1Ko7Sk8POWbkRdwIoAWVhqvq0XeUzANEhKo2n0IXUGBm7A/w==}
@@ -4027,10 +4004,6 @@ snapshots:
       flatstr: 1.0.12
       iconv-lite: 0.6.3
 
-  '@hitokoto/koa-respond@3.0.3':
-    dependencies:
-      is-string: 1.0.7
-
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -4337,8 +4310,6 @@ snapshots:
   '@types/koa__cors@4.0.3':
     dependencies:
       '@types/koa': 3.0.4
-
-  '@types/lodash@4.14.202': {}
 
   '@types/luxon@3.7.6': {}
 
@@ -5779,10 +5750,6 @@ snapshots:
   is-stream@2.0.1: {}
 
   is-stream@3.0.0: {}
-
-  is-string@1.0.7:
-    dependencies:
-      has-tostringtag: 1.0.2
 
   is-text-path@1.0.1:
     dependencies:

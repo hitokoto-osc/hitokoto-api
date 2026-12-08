@@ -5,7 +5,6 @@ import type { ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import chalk from 'chalk'
-import _ from 'lodash'
 import nconf from 'nconf'
 import logging from './logger.ts'
 
@@ -16,6 +15,18 @@ export interface ProcessMessage {
   from?: string
   matchFrom?: boolean
   data?: unknown
+}
+
+// Whether `receiver` has every property of `rule` (a rule value that is
+// undefined matches a property that is present and undefined), like the
+// lodash matcher used before.
+function matchesRule(receiver: Receiver, rule: Record<string, unknown>) {
+  return Object.entries(rule).every(([key, value]) =>
+    value === undefined
+      ? key in receiver &&
+        (receiver as unknown as Record<string, unknown>)[key] === undefined
+      : (receiver as unknown as Record<string, unknown>)[key] === value,
+  )
 }
 
 export interface Receiver {
@@ -64,7 +75,9 @@ export class ProcessInteract {
           msg.from && msg.matchFrom
             ? { key: msg.key, to: msg.to, from: msg.from }
             : { key: msg.key, to: msg.to }
-        const matches = _.find(this.routeMap, matchRule) as Receiver | undefined
+        const matches = this.routeMap.find((receiver) =>
+          matchesRule(receiver, matchRule),
+        )
         if (matches) {
           matches.listener(msg.data)
         } else {
@@ -149,7 +162,11 @@ export class Process {
             '] process is exited accidentally. Try to respawn it.',
         )
         // rm invalid process
-        _.remove(this.childProcessList, { name: moduleName })
+        for (let i = this.childProcessList.length - 1; i >= 0; i--) {
+          if (this.childProcessList[i].name === moduleName) {
+            this.childProcessList.splice(i, 1)
+          }
+        }
         this.spawnProcess(path, moduleName, messageListener)
       } else if (code !== null && code > 0) {
         // errors might be thrown

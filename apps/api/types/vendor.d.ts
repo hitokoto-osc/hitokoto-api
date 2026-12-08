@@ -9,11 +9,6 @@ declare module 'humanize-number' {
   export default humanize
 }
 
-declare module 'flatstr' {
-  function flatstr(s: string): string
-  export default flatstr
-}
-
 declare module 'koa-query-pretty' {
   import type { Middleware } from 'koa'
   export default function queryPretty(): Middleware
@@ -22,11 +17,6 @@ declare module 'koa-query-pretty' {
 declare module '@hitokoto/koa-jsonp' {
   import type { Middleware } from 'koa'
   export default function jsonp(options?: object): Middleware
-}
-
-declare module '@hitokoto/koa-respond' {
-  import type { Middleware } from 'koa'
-  export default function respond(options?: object): Middleware
 }
 
 declare module 'nconf-yaml' {
