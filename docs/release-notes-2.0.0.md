@@ -65,6 +65,7 @@
 
 ## 新增配置
 
+- `server.hosts`：只在给定的地址上监听，例如 `['127.0.0.1', '::1']`（环境变量可写 `server.hosts='127.0.0.1,::1'`）。不设置时与以前一样监听所有网卡。旧的 `server.host` 从来没有生效过，已从默认配置中删除；配置文件里还有它时启动会打一条警告。
 - `server.accept`：Worker 接收连接的方式，`primary`（默认，与以前相同）、`shared`（`SCHED_NONE`）或 `reuseport`（`SO_REUSEPORT`，只支持 Linux 上的 Node，其他环境启动时报配置错误）。Linux 上短连接为主时，`shared` / `reuseport` 的吞吐明显更高；keep-alive 下没有差别。Bun 和单文件程序下此项无效。
 
 ## 其他

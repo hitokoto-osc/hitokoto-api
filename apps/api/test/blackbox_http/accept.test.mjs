@@ -1,7 +1,9 @@
 // server.accept (doc#79 Q27, p4/08): every mode serves requests and the
 // /status counters agree. reuseport is only available on Linux Node;
-// elsewhere the core must refuse to start.
+// elsewhere the core must refuse to start. server.hosts (Q11, p6/05):
+// only the given addresses are listened on.
 import http from 'node:http'
+import os from 'node:os'
 import { createRequire } from 'node:module'
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -17,10 +19,10 @@ const BUN =
 const REUSEPORT = process.platform === 'linux' && !BUN
 
 // one request on a fresh connection (no keep-alive)
-function get(port, path) {
+function get(port, path, host = '127.0.0.1') {
   return new Promise((resolve, reject) => {
     http
-      .get({ host: '127.0.0.1', port, path, agent: false }, (res) => {
+      .get({ host, port, path, agent: false }, (res) => {
         let body = ''
         res.setEncoding('utf8')
         res.on('data', (chunk) => (body += chunk))
@@ -92,6 +94,51 @@ describe('server.accept', () => {
 
   it('an unknown mode is a startup error', async () => {
     core = spawnCore({ 'server.port': 8009, 'server.accept': 'nope' })
+    const { code } = await core.exited
+    expect(code).toBe(1)
+  }, 150000)
+})
+
+// an IPv4 address of this machine other than loopback, if it has one
+const external = Object.values(os.networkInterfaces())
+  .flat()
+  .find((a) => a && a.family === 'IPv4' && !a.internal)?.address
+
+describe('server.hosts', () => {
+  let core
+  afterEach(async () => {
+    await stopCore(core)
+    core = null
+  })
+
+  it('listens on the given addresses only', async () => {
+    core = spawnCore({ 'server.port': 8010, 'server.hosts': '127.0.0.1' })
+    await waitReady(core, 'http://127.0.0.1:8010/', 120000)
+    expect((await get(8010, '/?c=k')).status).toBe(200)
+    if (external) {
+      await expect(get(8010, '/?c=k', external)).rejects.toMatchObject({
+        code: 'ECONNREFUSED',
+      })
+    }
+  }, 180000)
+
+  it.runIf(!!external)(
+    'several addresses',
+    async () => {
+      core = spawnCore({
+        'server.port': 8011,
+        'server.hosts': JSON.stringify(['127.0.0.1', external]),
+        workers: 2,
+      })
+      await waitReady(core, 'http://127.0.0.1:8011/', 120000)
+      expect((await get(8011, '/?c=k')).status).toBe(200)
+      expect((await get(8011, '/?c=k', external)).status).toBe(200)
+    },
+    180000,
+  )
+
+  it('an invalid value is a startup error', async () => {
+    core = spawnCore({ 'server.port': 8012, 'server.hosts': '8000' })
     const { code } = await core.exited
     expect(code).toBe(1)
   }, 150000)
