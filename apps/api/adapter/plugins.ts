@@ -12,12 +12,12 @@ import favicon from 'koa-favicon'
 import helmet from 'koa-helmet'
 import queryPretty from 'koa-query-pretty'
 import nconf from 'nconf'
-import logger from '../src/middlewares/logger.ts'
-import performanceTracing from '../src/middlewares/performanceTracing.ts'
-import recoverError from '../src/middlewares/recoverError.ts'
-import requestId from '../src/middlewares/requestId.ts'
-import requestsCounter from '../src/middlewares/RequestsCounter.ts'
-import { asset } from '../src/paths.ts'
+import logger from '#src/middlewares/logger.ts'
+import performanceTracing from '#src/middlewares/performanceTracing.ts'
+import recoverError from '#src/middlewares/recoverError.ts'
+import requestId from '#src/middlewares/requestId.ts'
+import requestsCounter from '#src/middlewares/RequestsCounter.ts'
+import { asset } from '#src/paths.ts'
 
 export type Plugins = Array<[string, Middleware] | true>
 

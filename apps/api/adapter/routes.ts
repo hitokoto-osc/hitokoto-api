@@ -2,7 +2,7 @@ import os from 'node:os'
 import type { Context, DefaultContext, DefaultState, Middleware } from 'koa'
 import type Router from 'koa-router'
 import nconf from 'nconf'
-import type { Controllers } from '../src/controller.ts'
+import type { Controllers } from '#src/controller.ts'
 
 export default (
   router: Router<DefaultState, DefaultContext>,

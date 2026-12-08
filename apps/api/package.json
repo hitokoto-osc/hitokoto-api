@@ -4,6 +4,9 @@
   "description": "Fast & Powerful Hitokoto API Framework.",
   "private": true,
   "type": "module",
+  "imports": {
+    "#src/*": "./src/*"
+  },
   "files": [
     "dist",
     "config.example.yml",

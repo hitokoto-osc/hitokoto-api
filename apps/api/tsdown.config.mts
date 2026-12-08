@@ -7,7 +7,7 @@ export default defineConfig({
   entry: ['entry.ts'],
   platform: 'node',
   outDir: 'dist',
-  // the embedded-asset branch of src/assets.cjs (Bun binaries only)
+  // the embedded-asset branch of embedded-assets.cjs (Bun binaries only)
   loader: { '.yml': 'asset', '.ico': 'asset' },
   // workspace packages export TypeScript source: bundle them, since Node
   // does not strip types under node_modules (doc#79 §2.6)

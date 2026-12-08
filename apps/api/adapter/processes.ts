@@ -4,10 +4,10 @@ import path from 'node:path'
 import chalk from 'chalk'
 import { messages } from '@hitokoto/sentence-store'
 import type { Pointer } from '@hitokoto/sentence-store'
-import { WorkersBridge } from '../src/http/primary.ts'
-import logging from '../src/logger.ts'
-import { entryFile } from '../src/paths.ts'
-import type { MessageListener, Receiver } from '../src/process.ts'
+import { WorkersBridge } from '#src/http/primary.ts'
+import logging from '#src/logger.ts'
+import { entryFile } from '#src/paths.ts'
+import type { MessageListener, Receiver } from '#src/process.ts'
 
 export interface ChildProcessSpec {
   path: string
