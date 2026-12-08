@@ -50,6 +50,31 @@ jobs:
         env:
           HITOKOTO_TEST_RUNTIME: ${{ matrix.runtime }}
 
+  upstream:
+    # Real NetEase Cloud Music API: needs the internet and may flake, so it
+    # is not a required check.
+    name: Upstream smoke (NetEase)
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Upstream smoke tests
+        run: pnpm test:upstream
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

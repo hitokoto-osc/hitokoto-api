@@ -125,3 +125,10 @@ jobs:
         env:
           HITOKOTO_TEST_BINARY: ${{ env.BIN }}
           HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data
+      - name: Upstream smoke (NetEase SDK inside the binary)
+        # catches a wrongly bundled SDK; the real API may flake, so report only
+        continue-on-error: true
+        run: pnpm test:upstream
+        env:
+          HITOKOTO_TEST_BINARY: ${{ env.BIN }}
+          HITOKOTO_DATA_DIR: ${{ runner.temp }}/hitokoto-data
