@@ -18,6 +18,7 @@ const DEFAULTS = {
   max_file_bytes: 64 * 1024 * 1024, // per mirrored file
   startup_retries: 3, // sync attempts at startup when there is no snapshot
   reload_jitter_ms: 1000, // max random delay before a worker reloads
+  sync_cron: '1 */30 * * * *', // when the cron child checks for a new bundle
 }
 
 class ConfigError extends Error {

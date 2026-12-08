@@ -44,14 +44,37 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
     processInteract.register()
   }
 
-  // Run Task
-  // TODO: create a task tree file
-  const {
-    StartupTask: updateSentencesTask,
-  } = require('./src/task/updateSentencesTask')
+  // Sentences (doc#79 Q26): start from a local snapshot when there is one;
+  // only without any, sync first (with retries) and fail if that fails
+  async function prepareSentences() {
+    const nconf = require('nconf')
+    const { DATA_DIR } = require('./src/paths')
+    const { sentencesConfig } = require('./src/sentences/config')
+    const { prepareStartup } = require('./src/sentences/snapshot')
+    const config = sentencesConfig((key) => nconf.get(key), DATA_DIR)
+    const { pointer, synced } = await prepareStartup({ ...config, logger })
+    logger.info(
+      `[sentences] serving v${pointer.bundle_version} from ${pointer.dir}` +
+        (synced ? ' (just synced)' : ''),
+    )
+  }
 
   // Web Server Master
   const { startWorkersPool, WorkersBridge } = require('./src/http/primary')
+
+  function reportSentenceLoads() {
+    const messages = require('./src/sentences/messages')
+    WorkersBridge.registerListener(messages.LOADED, ({ from, data }) => {
+      logger.verbose(
+        `[sentences] worker ${from} serves ${data.dir} (${data.total} sentences, built in ${data.ms}ms)`,
+      )
+    })
+    WorkersBridge.registerListener(messages.LOAD_FAILED, ({ from, data }) => {
+      logger.error(
+        `[sentences] worker ${from} could not load ${data.dir} (${data.code}): ${data.message}; it keeps its current sentences`,
+      )
+    })
+  }
 
   function notifyChildProcessesExit() {
     childProcessList.forEach((child) => {
@@ -109,8 +132,9 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
       if (!process.env.HITOKOTO_NO_UPDATE_CHECK) {
         await preStart.checkProgramUpdates()
       }
-      await updateSentencesTask()
+      await prepareSentences()
       await registerProcesses()
+      reportSentenceLoads()
       await startWorkersPool()
       logger.verbose('[init] All init steps are exceeded.')
     } catch (e) {

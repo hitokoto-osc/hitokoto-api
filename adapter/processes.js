@@ -1,7 +1,7 @@
 // This file is a map of child processes
 const path = require('path')
 const chalk = require('chalk')
-const AB = require('../src/extensions/sentencesABSwitcher')
+const messages = require('../src/sentences/messages')
 const { logger } = require('../src/logger')
 const { WorkersBridge } = require('../src/http/primary')
 module.exports = {
@@ -23,19 +23,17 @@ module.exports = {
   ],
   receivers: [
     {
-      key: 'switchAB',
-      to: 'ab',
+      // a new snapshot was committed: every worker loads it
+      key: messages.UPDATED,
+      to: 'core',
       from: 'cronJob',
-      listener: (targetDB) => {
-        logger.verbose(
-          '[AB] received signal, switching to db: ' + chalk.yellow(targetDB),
+      listener: (pointer) => {
+        logger.info(
+          '[sentences] new snapshot ' +
+            chalk.yellow(pointer.dir) +
+            ', notifying workers...',
         )
-        AB.setDatabase(targetDB)
-        logger.verbose('[AB] notifying workers...')
-        WorkersBridge.workers.notify({
-          key: 'switchAB',
-          data: targetDB,
-        })
+        WorkersBridge.workers.notify({ key: messages.UPDATED, data: pointer })
       },
     },
     {

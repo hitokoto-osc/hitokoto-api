@@ -8,6 +8,11 @@
 //   /gh/sentences-bundle@v<ver>/<file>
 //                                   the fixture whose bundle_version is <ver>
 //                                   (the jsDelivr layout, pinned to a tag)
+//   /latest/<channel>/<file>        the bundle directory currently assigned
+//                                   to <channel> (default v1.0.0); a test
+//                                   switches it with setLatest(channel, dir)
+//   PUT /control/latest/<channel>   body: that directory, relative to
+//                                   test/fixtures/bundle or absolute
 // Faults, as a path prefix in front of any route above:
 //   /fault/status-<code>/...        answer <code> with an empty body
 //   /fault/drop/...                 destroy the socket without answering
@@ -33,11 +38,20 @@ function versionDirs() {
   return dirs
 }
 
+const latest = new Map() // channel -> absolute bundle directory
+
 // Returns the file to serve for a fault-free path, or null.
 function resolveFile(urlPath) {
   let rel
   const bundle = /^\/bundle\/([^/]+)\/(.+)$/.exec(urlPath)
   const pinned = /^\/gh\/sentences-bundle@v([^/]+)\/(.+)$/.exec(urlPath)
+  const channel = /^\/latest\/([^/]+)\/(.+)$/.exec(urlPath)
+  if (channel) {
+    const dir = latest.get(channel[1]) ?? path.join(ROOT, 'v1.0.0')
+    const file = path.resolve(dir, channel[2])
+    if (!file.startsWith(dir + path.sep)) return null
+    return fs.existsSync(file) && fs.statSync(file).isFile() ? file : null
+  }
   if (bundle) {
     rel = path.join(bundle[1], bundle[2])
   } else if (pinned) {
@@ -52,8 +66,20 @@ function resolveFile(urlPath) {
   return fs.existsSync(file) && fs.statSync(file).isFile() ? file : null
 }
 
+function control(req, res, channel) {
+  let body = ''
+  req.on('data', (chunk) => (body += chunk))
+  req.on('end', () => {
+    latest.set(channel, path.resolve(ROOT, body.trim()))
+    res.writeHead(204)
+    res.end()
+  })
+}
+
 function handle(req, res) {
   let urlPath = decodeURIComponent(new URL(req.url, BASE_URL).pathname)
+  const setLatest = /^\/control\/latest\/([^/]+)$/.exec(urlPath)
+  if (req.method === 'PUT' && setLatest) return control(req, res, setLatest[1])
   const fault = /^\/fault\/([^/]+)(\/.*)$/.exec(urlPath)
   let mode = null
   if (fault) {
@@ -108,4 +134,24 @@ function stop(server) {
 const bundleURL = (dir, fault) =>
   `${BASE_URL}${fault ? `/fault/${fault}` : ''}/bundle/${dir}/`
 
-module.exports = { BASE_URL, PORT, bundleURL, start, stop }
+/** Point /latest/<channel>/ at `dir` (relative to test/fixtures/bundle or absolute). */
+async function setLatest(channel, dir) {
+  const res = await fetch(`${BASE_URL}/control/latest/${channel}`, {
+    method: 'PUT',
+    body: dir,
+  })
+  if (res.status !== 204) throw new Error(`setLatest: ${res.status}`)
+}
+
+/** Base URL of a /latest/ channel, e.g. latestURL('hot') */
+const latestURL = (channel) => `${BASE_URL}/latest/${channel}/`
+
+module.exports = {
+  BASE_URL,
+  PORT,
+  bundleURL,
+  latestURL,
+  setLatest,
+  start,
+  stop,
+}

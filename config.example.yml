@@ -24,6 +24,7 @@ sentences: # 句子库的同步（数据保存在数据目录的 sentences/ 下�
   max_file_bytes: 67108864 # 单个文件的大小上限（字节）
   startup_retries: 3 # 没有本地快照时，启动同步的尝试次数
   reload_jitter_ms: 1000 # 句子更新后，各 Worker 重新加载前随机等待的上限（毫秒）
+  sync_cron: '1 */30 * * * *' # 检查句子包更新的时间（cron 表达式，含秒）
 workers: 0 # 启动 Worker 数目。0 表示启动和 CPU 核心数相同数量的 Worker
 extensions: # 控制扩展
   netease: true # 网易云音乐接口

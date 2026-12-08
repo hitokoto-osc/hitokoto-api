@@ -40,6 +40,26 @@ async function StartWebServer(isDev, port) {
   app.listen(port)
 }
 
+// Load the snapshot named by the pointer file before listening, and report
+// every later (re)load to the primary.
+async function startSentences() {
+  const nconf = require('nconf')
+  const { send } = require('../utils/worker/ipc')
+  const { DATA_DIR } = require('../paths')
+  const { sentencesConfig } = require('../sentences/config')
+  const { SentenceStore } = require('../sentences/store')
+  const messages = require('../sentences/messages')
+  const config = sentencesConfig((key) => nconf.get(key), DATA_DIR)
+  const store = new SentenceStore({
+    root: config.root,
+    jitterMs: config.reloadJitterMs,
+  })
+  store.on('loaded', (data) => send({ key: messages.LOADED, data }))
+  store.on('loadFailed', (data) => send({ key: messages.LOAD_FAILED, data }))
+  await store.init()
+  require('../sentences/serving').set(store)
+}
+
 function notifyMasterWorkerStarted() {
   const { send } = require('../utils/worker/ipc')
   send({
@@ -77,8 +97,7 @@ process.on('message', ({ key, data }) => {
   if (key === 'start_server') {
     loadAsync(configFile, true, isDev)
       .then(async () => {
-        const { recoverAB } = require('../utils')
-        await recoverAB()
+        await startSentences()
         await StartWebServer(isDev, data.port)
       })
       .finally(() => {
@@ -93,14 +112,8 @@ process.on('message', ({ key, data }) => {
         )
         process.exit(1)
       })
-  } else if (key === 'switchAB') {
-    const { logger } = require('../logger')
-    logger.verbose(
-      `[http.Worker] pid: ${
-        process.pid
-      } received AB switch signal, switching to: ${chalk.blue(data)}`,
-    )
-    const AB = require('../extensions/sentencesABSwitcher')
-    AB.setDatabase(data)
+  } else if (key === require('../sentences/messages').UPDATED) {
+    // a new snapshot was committed: load it in the background
+    require('../sentences/serving').get()?.update(data)
   }
 })

@@ -1,3 +1,5 @@
+const fs = require('fs')
+const os = require('os')
 const path = require('path')
 const http = require('http')
 const { spawn, spawnSync } = require('child_process')
@@ -36,11 +38,18 @@ function ping(baseURL = BASE_URL) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** A new, empty data directory (config, logs, sentence snapshots). */
+const tempDataDir = () =>
+  fs.mkdtempSync(path.join(os.tmpdir(), 'hitokoto-data-'))
+
 /**
- * Spawn a core process. `env` is merged over the default test environment.
- * Returns the child plus `exited`, a promise of { code, signal }.
+ * Spawn a core process. `env` is merged over the default test environment;
+ * unless it sets HITOKOTO_DATA_DIR, the core gets an empty data directory.
+ * Returns the child plus `exited`, a promise of { code, signal }, and
+ * `dataDir`.
  */
 function spawnCore(env = {}) {
+  const dataDir = env.HITOKOTO_DATA_DIR ?? tempDataDir()
   const { command, args } = resolveCommand()
   console.log(`
 [process] starting: ${command} ${args.join(' ')}`)
@@ -57,15 +66,16 @@ function spawnCore(env = {}) {
       'redis.port': 6379,
       // no internet: sentences from the fixture server, no update check,
       // nothing sent to Sentry
-      remote_sentences_url: bundleURL('v1.0.0'),
-      // Redis databases of their own, emptied before every run (TEST_DATABASES)
+      'sentences.index_url': `${bundleURL('v1.0.0')}version.json`,
+      'sentences.files_url': bundleURL('v1.0.0'),
+      'sentences.reload_jitter_ms': 0,
+      // a Redis database of its own, emptied before every run (TEST_DATABASES)
       'redis.database': 10,
-      'sentences_ab_switcher.a': 11,
-      'sentences_ab_switcher.b': 12,
       HITOKOTO_NO_UPDATE_CHECK: '1',
       'telemetry.error': false,
       'telemetry.performance': false,
       ...env,
+      HITOKOTO_DATA_DIR: dataDir,
     },
     stdio: [
       'ignore',
@@ -73,6 +83,7 @@ function spawnCore(env = {}) {
       'inherit',
     ],
   })
+  core.dataDir = dataDir
   core.exited = new Promise((resolve) => {
     core.on('exit', (code, signal) => {
       console.log(`[process] core exited (code: ${code}, signal: ${signal})`)
