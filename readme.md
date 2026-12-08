@@ -56,7 +56,7 @@
 
 ### 常规使用
 
-首先配置好 Node.js 环境（>=24.12，推荐当前 LTS），以及 [pnpm](https://pnpm.io/installation)（例如 `npm i -g pnpm`；pnpm 会自动切换到 `package.json` 中 `packageManager` 指定的版本）。也可以用 [Bun](https://bun.sh) 运行：`bun apps/api/core.js`。  
+首先配置好 Node.js 环境（>=24.12，推荐当前 LTS），以及 [pnpm](https://pnpm.io/installation)（例如 `npm i -g pnpm`；pnpm 会自动切换到 `package.json` 中 `packageManager` 指定的版本）。也可以用 [Bun](https://bun.sh) 运行：`bun apps/api/entry.ts`。  
 **请注意：本项目使用 pnpm 管理依赖（锁文件为 `pnpm-lock.yaml`），不支持使用 npm、Yarn 安装依赖。**  
 
 1. 克隆仓库 `git clone https://github.com/hitokoto-osc/hitokoto-api.git your_workdir`
