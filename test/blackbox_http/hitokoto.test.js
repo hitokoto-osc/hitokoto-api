@@ -41,11 +41,30 @@ describe('GET /', () => {
   })
 })
 
+function parseGBKJSON(res, callback) {
+  const chunks = []
+  res.on('data', (chunk) => chunks.push(chunk))
+  res.on('end', () => {
+    try {
+      callback(
+        null,
+        JSON.parse(new TextDecoder('gbk').decode(Buffer.concat(chunks))),
+      )
+    } catch (err) {
+      callback(err)
+    }
+  })
+}
+
 describe('GET /?charset=gbk', () => {
   test('check response', (done) => {
     request('http://127.0.0.1:8000')
       .get('/?charset=gbk')
       .set('Accept', 'application/json')
+      // the body is GBK: decode it before JSON.parse (supertest assumes UTF-8,
+      // and a GBK trail byte 0x5C can turn into an escaping backslash)
+      .buffer(true)
+      .parse(parseGBKJSON)
       .send()
       .expect('Content-Type', /json/)
       .expect('Content-Type', /gbk/)
