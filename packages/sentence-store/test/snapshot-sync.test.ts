@@ -365,3 +365,48 @@ describe('startup (Q26)', () => {
     expect(snapshot.readPointer(root)).toBeNull()
   })
 })
+
+describe('transient Windows file errors', () => {
+  const failing = (code: string, times: number) => {
+    let calls = 0
+    const fn = async () => {
+      calls++
+      if (calls <= times) {
+        throw Object.assign(new Error(code), { code })
+      }
+      return 'done'
+    }
+    return { fn, calls: () => calls }
+  }
+
+  test('EPERM, EBUSY and EACCES are retried on Windows', async () => {
+    for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
+      const op = failing(code, 3)
+      await expect(snapshot.retryTransient(op.fn, 'win32')).resolves.toBe(
+        'done',
+      )
+      expect(op.calls()).toBe(4)
+    }
+  })
+
+  test('other errors and other platforms fail at once', async () => {
+    const other = failing('ENOENT', 1)
+    await expect(snapshot.retryTransient(other.fn, 'win32')).rejects.toThrow(
+      'ENOENT',
+    )
+    expect(other.calls()).toBe(1)
+    const linux = failing('EPERM', 1)
+    await expect(snapshot.retryTransient(linux.fn, 'linux')).rejects.toThrow(
+      'EPERM',
+    )
+    expect(linux.calls()).toBe(1)
+  })
+
+  test('a lasting error is thrown after 8 tries', async () => {
+    const op = failing('EPERM', Infinity)
+    await expect(snapshot.retryTransient(op.fn, 'win32')).rejects.toThrow(
+      'EPERM',
+    )
+    expect(op.calls()).toBe(8)
+  })
+})
