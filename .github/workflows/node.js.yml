@@ -40,17 +40,13 @@ jobs:
         uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .bun-version
-      - name: Enable corepack
-        run: npm install -g --force corepack@latest && corepack enable
-      - uses: actions/cache@v6
+      - uses: pnpm/action-setup@v6 # version from packageManager
         with:
-          path: ~/.yarn/berry/cache
-          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
-          restore-keys: ${{ runner.os }}-yarn-
+          cache: true
       - name: Install dependencies
-        run: yarn install --immutable
+        run: pnpm install --frozen-lockfile
       - name: Test
-        run: yarn test
+        run: pnpm test
         env:
           HITOKOTO_TEST_RUNTIME: ${{ matrix.runtime }}
 
@@ -62,16 +58,27 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26.x
-      - name: Enable corepack
-        run: npm install -g --force corepack@latest && corepack enable
-      - uses: actions/cache@v6
+      - uses: pnpm/action-setup@v6 # version from packageManager
         with:
-          path: ~/.yarn/berry/cache
-          key: ${{ runner.os }}-yarn-${{ hashFiles('yarn.lock') }}
-          restore-keys: ${{ runner.os }}-yarn-
+          cache: true
       - name: Install dependencies
-        run: yarn install --immutable
+        run: pnpm install --frozen-lockfile
       - name: Lint
-        run: yarn lint
+        run: pnpm lint
       - name: Check generated manifests
         run: node scripts/gen-manifest.js --check
+
+  audit:
+    name: Audit (report only)
+    runs-on: ubuntu-latest
+    # Report only until the open Renovate security PRs are merged.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - uses: pnpm/action-setup@v6
+      - name: Audit production dependencies
+        # npmmirror has no audit endpoint; ask the npm registry
+        run: pnpm audit --prod --audit-level high --registry=https://registry.npmjs.org/
