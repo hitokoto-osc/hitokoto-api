@@ -2,6 +2,8 @@
 
 > 草稿，随 stacked PR 逐步补充；发布前整理。
 
+升级步骤和配置对照见 [从 1.x 升级到 2.0](./migration-2.0.md)。
+
 ## 运行环境
 
 - Node.js 要求 **>= 24.12**（`engines`）。也可以用 Bun，或者 Releases 中的单文件程序。

@@ -94,6 +94,14 @@ hitokoto/api
 
 * 我们提供 docker-compose 配置，有需要的可以自行下载使用。需要 Redis 时用 `docker compose --profile redis up -d` 启动，并在 `docker-compose.yml` 中取消 `redis.host` 的注释。
 
+### 监听地址（`server.hosts`）
+
+默认监听所有网卡。只想在本机或指定网卡上提供服务时，配置 `server.hosts`，例如 `['127.0.0.1', '::1']`（环境变量写 `server.hosts='127.0.0.1,::1'`）。
+
+### 从 1.x 升级
+
+见 [从 1.x 升级到 2.0](docs/migration-2.0.md)。
+
 ### 连接接收方式（`server.accept`）
 
 默认 `primary`，即 Node 的默认调度。Linux 上短连接为主、主进程 accept 成为瓶颈时，可以改为 `shared`（各 Worker 直接接收）或 `reuseport`（各 Worker 用 `SO_REUSEPORT` 各自绑定，只支持 Linux 上的 Node）。keep-alive 连接下三者没有差别；Bun 和单文件程序下此项无效。
