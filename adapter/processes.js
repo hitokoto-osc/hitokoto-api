@@ -33,7 +33,10 @@ module.exports = {
             chalk.yellow(pointer.dir) +
             ', notifying workers...',
         )
-        WorkersBridge.workers.notify({ key: messages.UPDATED, data: pointer })
+        WorkersBridge.messages.broadcast({
+          key: messages.UPDATED,
+          data: pointer,
+        })
       },
     },
     {
