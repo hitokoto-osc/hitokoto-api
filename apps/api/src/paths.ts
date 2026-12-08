@@ -3,7 +3,7 @@
 // files must be located relative to the executable (or HITOKOTO_DATA_DIR)
 // instead.
 import path from 'node:path'
-import embedded from './assets.cjs'
+import embedded from '../embedded-assets.cjs'
 
 declare const Bun: { main: string } | undefined
 
@@ -21,7 +21,7 @@ export type Asset = 'config.example.yml' | 'public/favicon.ico'
 
 /**
  * Assets shipped with the program: embedded in a compiled binary (see
- * assets.cjs), plain files in the package elsewhere.
+ * embedded-assets.cjs), plain files in the package elsewhere.
  */
 export function asset(name: Asset): string {
   if (!isCompiled) return path.join(import.meta.dirname, '..', name)

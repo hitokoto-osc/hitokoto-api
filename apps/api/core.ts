@@ -9,12 +9,12 @@ import {
   prepareStartup,
   sentencesConfig,
 } from '@hitokoto/sentence-store'
-import Cache from './src/cache.ts'
-import { parse } from './src/commander.ts'
-import logging from './src/logger.ts'
-import { DATA_DIR } from './src/paths.ts'
-import * as preStart from './src/prestart.ts'
-import { ProcessInteract, staticProcess } from './src/process.ts'
+import Cache from '#src/cache.ts'
+import { parse } from '#src/commander.ts'
+import logging from '#src/logger.ts'
+import { DATA_DIR } from '#src/paths.ts'
+import * as preStart from '#src/prestart.ts'
+import { ProcessInteract, staticProcess } from '#src/process.ts'
 
 preStart.check() // Check Env
 // Read Command
@@ -66,7 +66,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(async () => {
   }
 
   // Web Server Master
-  const primary = await import('./src/http/primary.ts')
+  const primary = await import('#src/http/primary.ts')
   const { startWorkersPool, WorkersBridge } = primary
 
   function reportSentenceLoads() {
@@ -110,7 +110,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(async () => {
   process.on('uncaughtException', function (err) {
     logger.error(`uncaughtException: ${err.stack}`)
     if (nconf.get('telemetry:error') && !nconf.get('dev')) {
-      import('./src/tracing.ts')
+      import('#src/tracing.ts')
         .then(({ Sentry, CaptureUncaughtException }) => {
           CaptureUncaughtException(err)
           return Sentry.close()
