@@ -90,6 +90,22 @@ jobs:
       - name: Check generated manifests
         run: node apps/api/scripts/gen-manifest.js --check
 
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - uses: pnpm/action-setup@v6 # version from packageManager
+        with:
+          cache: true
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+
   audit:
     name: Audit (report only)
     runs-on: ubuntu-latest

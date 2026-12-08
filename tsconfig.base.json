@@ -1,0 +1,23 @@
+// Shared compiler options (doc#79 §2.6). The same .ts sources run directly
+// on Node (type stripping) and Bun, and are built by tsdown; tsc only
+// type-checks.
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    // type-check only; tsdown produces the build
+    "noEmit": true,
+    // relative imports name the real file: ./x.ts
+    "allowImportingTsExtensions": true,
+    // no enum / namespace / parameter properties: Node strips types only
+    "erasableSyntaxOnly": true,
+    // type-only imports must say `type`
+    "verbatimModuleSyntax": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+    // Not set on purpose: rewriteRelativeImportExtensions (TS2877 on
+    // #src/*.ts imports), paths / baseUrl (use package.json "imports")
+  }
+}

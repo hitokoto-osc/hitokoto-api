@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // the JavaScript sources are read (so .ts files can import them) but not
+    // checked until they are migrated
+    "allowJs": true,
+    "checkJs": false,
+    "resolveJsonModule": true
+  },
+  "include": ["src", "adapter", "scripts", "*.js", "*.ts"]
+}
