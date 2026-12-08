@@ -62,8 +62,10 @@
   },
   "devDependencies": {
     "@hitokoto/test-fixtures": "workspace:*",
+    "@types/async": "3.2.24",
     "@types/bytes": "3.1.5",
     "@types/koa": "2.15.0",
+    "@types/lodash": "4.14.202",
     "@types/nconf": "0.10.7",
     "@types/node": "24.19.4",
     "@types/uuid": "9.0.8",

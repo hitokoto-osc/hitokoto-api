@@ -1,8 +1,9 @@
 // This module is intended to search songs
-const Joi = require('joi')
-const { getSummery } = require('./_summary_utils')
+import type { Context } from 'koa'
+import Joi from 'joi'
+import { getSummery } from './_summary_utils.ts'
 // validation schema
-const { ValidateParams } = require('../../utils/response.ts')
+import { ValidateParams } from '../../utils/response.ts'
 const schema = Joi.object({
   id: Joi.string(),
   ids: Joi.array().items(Joi.number().min(1).max(1000000000000000)).required(),
@@ -14,7 +15,7 @@ const schema = Joi.object({
   extraInfo: Joi.boolean().default(false),
 })
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   // handle the ids
   ctx.params.ids = ctx.params.id.split(',')
   const params = Object.assign({}, ctx.params, ctx.query, ctx.request.body)
@@ -23,7 +24,8 @@ module.exports = async (ctx) => {
     return
   }
   params.realIP = ctx.get('X-Real-IP') ?? null
-  ctx.body = await getSummery(params, !params.quick, params.realIP)
-  ctx.status = ctx.body.code = 200
-  ctx.body.message = 'ok'
+  const body = await getSummery(params, !params.quick, params.realIP)
+  ctx.body = body
+  ctx.status = body.code = 200
+  body.message = 'ok'
 }

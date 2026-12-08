@@ -1,9 +1,10 @@
 // This module is intended to get song comments
-const Joi = require('joi')
-const { getSongCommentWithCache } = require('./_sdk_song_wrapper')
-const { recoverRequest } = require('./_sdk_utils')
+import type { Context } from 'koa'
+import Joi from 'joi'
+import { getSongCommentWithCache } from './_sdk_song_wrapper.ts'
+import { recoverRequest } from './_sdk_utils.ts'
 // validation schema
-const { ValidateParams } = require('../../utils/response.ts')
+import { ValidateParams } from '../../utils/response.ts'
 const schema = Joi.object({
   id: Joi.number().min(1).max(1000000000000).required(),
   limit: Joi.number().min(1).max(10000).default(20),
@@ -12,7 +13,7 @@ const schema = Joi.object({
   nocache: Joi.boolean().default(false),
 })
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   const params = Object.assign({}, ctx.params, ctx.query, ctx.request.body)
   if (!(await ValidateParams(params, schema, ctx))) {
     // validateParams

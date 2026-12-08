@@ -8,3 +8,8 @@ declare module 'humanize-number' {
   function humanize(value: number | string): string
   export default humanize
 }
+
+declare module 'flatstr' {
+  function flatstr(s: string): string
+  export default flatstr
+}

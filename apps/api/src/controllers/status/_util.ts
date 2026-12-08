@@ -1,8 +1,10 @@
 // /status helpers. The request counters live in the primary, which pushes
 // the `requests` block to every worker once a second (src/requests/).
+import * as serving from '../../sentences/serving.ts'
+import * as status from '../../requests/status.ts'
 
 const genHitokotoStats = () => {
-  const index = require('../../sentences/serving.ts').index()
+  const index = serving.index()!
   return {
     category: index.meta.categories,
     total: index.total,
@@ -10,18 +12,14 @@ const genHitokotoStats = () => {
   }
 }
 
-const getRequestsStats = () => require('../../requests/status.ts').latest()
+const getRequestsStats = () => status.latest()
 
 const getMemoryUsage = () => {
   let memoryUsage = 0
   Object.values(process.memoryUsage()).forEach((item) => {
-    memoryUsage += parseInt(item)
+    memoryUsage += item
   })
   return memoryUsage
 }
 
-module.exports = {
-  genHitokotoStats,
-  getRequestsStats,
-  getMemoryUsage,
-}
+export { genHitokotoStats, getRequestsStats, getMemoryUsage }

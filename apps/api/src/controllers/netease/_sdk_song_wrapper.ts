@@ -1,8 +1,8 @@
 // This module is intended to impl warppers of songs in NeteaseCloudMusicApi
-const sdk = require('../../extensions/netease_sdk.ts').sdk
-const { APIRememberCaller, SDKRequestGenerator } = require('./_sdk_utils')
-const Cache = require('../../cache')
-const { md5 } = require('../../utils/crypto.ts')
+import { sdk } from '../../extensions/netease_sdk.ts'
+import { APIRememberCaller, SDKRequestGenerator } from './_sdk_utils.ts'
+import Cache from '../../cache.js'
+import { md5 } from '../../utils/crypto.ts'
 
 /**
  * Get Songs' URLs by ids
@@ -10,7 +10,11 @@ const { md5 } = require('../../utils/crypto.ts')
  * @param {number} br select in 999000, 320000, 128000. default is 320000
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getSongsURLs = async (ids, realIP, br = 320000) => {
+export const getSongsURLs = async (
+  ids: number[] | string | number,
+  realIP: string | undefined,
+  br: number = 320000,
+) => {
   if (Array.isArray(ids)) {
     ids = ids.join(',')
   } else if (!['string', 'number'].includes(typeof ids)) {
@@ -28,7 +32,7 @@ exports.getSongsURLs = async (ids, realIP, br = 320000) => {
  * @param {string} ids Song ids string, like 1,12,123
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getSongsDetail = (ids, realIP) => {
+export const getSongsDetail = (ids: string, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.song_detail, {
     ids,
     realIP,
@@ -41,12 +45,16 @@ exports.getSongsDetail = (ids, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getSongsDetailWithCache = (ids, realIP, nocache = false) => {
+export const getSongsDetailWithCache = (
+  ids: string,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:detail:' + md5(ids),
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getSongsDetail, [ids, realIP]],
+    [getSongsDetail, [ids, realIP]],
     true,
     { nocache },
   )
@@ -57,7 +65,7 @@ exports.getSongsDetailWithCache = (ids, realIP, nocache = false) => {
  * @param {number} id Song id
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getLyric = (id, realIP) => {
+export const getLyric = (id: number, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.lyric, { id, realIP })
 }
 
@@ -67,12 +75,16 @@ exports.getLyric = (id, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getLyricWithCache = (id, realIP, nocache = false) => {
+export const getLyricWithCache = (
+  id: number,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:lyric:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getLyric, [id, realIP]],
+    [getLyric, [id, realIP]],
     true,
     { nocache },
   )
@@ -86,7 +98,13 @@ exports.getLyricWithCache = (id, realIP, nocache = false) => {
  * @param {number} before (optional) refer to: 分页参数，取上一页最后一项的 time 获取下一页数据(获取超过5000条评论的时候需要用到)
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getSongComment = (id, limit, offset, before, realIP) => {
+export const getSongComment = (
+  id: number,
+  limit: number,
+  offset: number,
+  before: number,
+  realIP: string | undefined,
+) => {
   return SDKRequestGenerator(sdk.comment_music, {
     id,
     limit,
@@ -106,22 +124,20 @@ exports.getSongComment = (id, limit, offset, before, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getSongCommentWithCache = (
-  id,
-  limit,
-  offset,
-  before,
-  realIP,
-  nocache = false,
+export const getSongCommentWithCache = (
+  id: number,
+  limit: number,
+  offset: number,
+  before: number,
+  realIP: string | undefined,
+  nocache: boolean = false,
 ) => {
   return Cache.remember(
     'nm:lyric:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getSongComment, [id, limit, offset, before, realIP]],
+    [getSongComment, [id, limit, offset, before, realIP]],
     true,
     { nocache },
   )
 }
-
-module.exports = exports

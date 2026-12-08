@@ -1,14 +1,14 @@
 // This module is intended to impl warppers of songs in NeteaseCloudMusicApi
-const sdk = require('../../extensions/netease_sdk.ts').sdk
-const { APIRememberCaller, SDKRequestGenerator } = require('./_sdk_utils')
-const Cache = require('../../cache')
+import { sdk } from '../../extensions/netease_sdk.ts'
+import { APIRememberCaller, SDKRequestGenerator } from './_sdk_utils.ts'
+import Cache from '../../cache.js'
 
 /**
  * Get MV URL
  * @param {number} mvid mv id
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getMVURL = async (mvid, realIP) => {
+export const getMVURL = async (mvid: number, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.mv_url, {
     mvid,
     realIP,
@@ -21,12 +21,16 @@ exports.getMVURL = async (mvid, realIP) => {
  * @param {string|undefined} realIP Client RealIP\
  * @param {boolean} nocache
  */
-exports.getMVURLWithCache = async (mvid, realIP, nocache = false) => {
+export const getMVURLWithCache = async (
+  mvid: number,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     `nm:mv:url:${mvid}`,
     60 * 5, // 2 Mins
     APIRememberCaller,
-    [exports.getMVURL, [mvid, realIP]],
+    [getMVURL, [mvid, realIP]],
     true,
     { nocache },
   )
@@ -38,12 +42,16 @@ exports.getMVURLWithCache = async (mvid, realIP, nocache = false) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getMVDetailWithCache = (mvid, realIP, nocache = false) => {
+export const getMVDetailWithCache = (
+  mvid: string,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:mv:' + mvid,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getMVDetailWithCache, [mvid, realIP]],
+    [getMVDetailWithCache, [mvid, realIP]],
     true,
     { nocache },
   )
@@ -53,11 +61,9 @@ exports.getMVDetailWithCache = (mvid, realIP, nocache = false) => {
  * @param {string} mvid Song ids string, like 1,12,123
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getMVDetail = (mvid, realIP) => {
+export const getMVDetail = (mvid: string, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.mv_detail, {
     mvid,
     realIP,
   })
 }
-
-module.exports = exports
