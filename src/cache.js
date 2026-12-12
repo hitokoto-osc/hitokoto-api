@@ -6,7 +6,8 @@
 //   get(key)             -> string | null
 //   set(key, value, ttl) -> stores a string; ttl in seconds, optional
 //
-// RedisStore shares the cache between workers and instances.
+// RedisStore shares the cache between workers and instances; MemoryStore
+// (src/utils/memoryStore.js) is per process.
 
 const PREFIX = 'cache:'
 
@@ -36,6 +37,16 @@ class Cache {
     const Redis = require('ioredis')
     const { connectionConfig } = require('./utils/cache')
     return new Redis({ ...connectionConfig(), ...overrides })
+  }
+
+  /** Factory: an in-process LRU store sized by `cache:memory_*`. */
+  static createMemoryStore() {
+    const nconf = require('nconf')
+    const { MemoryStore } = require('./utils/memoryStore')
+    return new MemoryStore({
+      maxEntries: Number(nconf.get('cache:memory_max_entries')) || 1000,
+      maxBytes: Number(nconf.get('cache:memory_max_bytes')) || 32 * 1024 * 1024,
+    })
   }
 
   /** Injection point: use `store` ({ get, set }) from now on. */
