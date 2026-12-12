@@ -44,7 +44,7 @@
     "chalk": "4.1.2",
     "commander": "11.0.0",
     "cron": "2.3.1",
-    "helmet": "8.3.0",
+    "helmet": "8.3.1",
     "humanize-number": "0.0.2",
     "ioredis": "5.3.2",
     "joi": "17.9.2",
