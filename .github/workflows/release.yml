@@ -20,6 +20,7 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/binary.yml
       - scripts/sign-windows.ps1
+      - scripts/check-release-tag.cjs
 
 permissions:
   contents: read
@@ -33,13 +34,16 @@ jobs:
       tag: ${{ steps.ref.outputs.tag }}
     steps:
       - id: ref
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "ref=refs/tags/${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-            echo "tag=${{ inputs.tag }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.ref_type }}" = "tag" ]; then
-            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"
-            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            git check-ref-format "refs/tags/$INPUT_TAG"
+            echo "ref=refs/tags/$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "ref=$GITHUB_REF" >> "$GITHUB_OUTPUT"
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
             echo "ref=" >> "$GITHUB_OUTPUT"
             echo "tag=" >> "$GITHUB_OUTPUT"
@@ -47,13 +51,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ steps.ref.outputs.ref }}
-      - name: Tag must match package.json version
-        if: steps.ref.outputs.tag != ''
+      - name: Check API release tag
+        env:
+          TAG: ${{ steps.ref.outputs.tag }}
         run: |
-          version=$(node -p "require('./package.json').version")
-          if [ "v$version" != "${{ steps.ref.outputs.tag }}" ]; then
-            echo "::error::tag ${{ steps.ref.outputs.tag }} does not match package.json version $version"
-            exit 1
+          if [ -n "$TAG" ]; then
+            node scripts/check-release-tag.cjs "$TAG"
+          else
+            version=$(node -p "require('./apps/api/package.json').version")
+            node scripts/check-release-tag.cjs "v$version"
+            if node scripts/check-release-tag.cjs "v$version-mismatch"; then exit 1; fi
           fi
 
   binaries:

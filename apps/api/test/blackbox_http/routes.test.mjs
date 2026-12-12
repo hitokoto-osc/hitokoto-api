@@ -45,7 +45,7 @@ describe('hitokoto: encodings of one known sentence (?c=k)', () => {
     expect(res.text).toBe(
       `(function hitokoto(){var hitokoto=${JSON.stringify(
         K.hitokoto,
-      )};var dom=document.querySelector('#hitokoto');Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()`,
+      )};var dom=document.querySelector("#hitokoto");Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()`,
     )
   })
 

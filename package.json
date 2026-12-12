@@ -16,7 +16,7 @@
     "lint": "eslint .",
     "typecheck": "pnpm -r typecheck",
     "commit": "pnpm dlx git-cz",
-    "release": "pnpm dlx release-it",
+    "release": "pnpm --dir apps/api dlx release-it",
     "changelog": "pnpm --package=conventional-changelog-cli dlx conventional-changelog -p conventionalcommits -i CHANGELOG.md -s -r 0 -n .changelog.config.js",
     "prepare": "node -e \"try{require('husky').install()}catch(e){}\""
   },

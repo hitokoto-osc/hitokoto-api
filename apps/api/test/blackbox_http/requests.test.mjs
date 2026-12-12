@@ -37,7 +37,13 @@ describe('request counters', () => {
     }
     core = spawnCore(env)
     await waitReady(core, `${URL}/`, 120000)
-    for (let i = 0; i < 30; i++) await request(URL).get('/').expect(200)
+    const hostTotal = async () =>
+      (await request(URL).get('/status')).body.requests.hosts['v1.hitokoto.cn']
+        ?.total ?? 0
+    const previous = await hostTotal()
+    for (let i = 0; i < 30; i++)
+      await request(URL).get('/').set('Host', 'v1.hitokoto.cn').expect(200)
+    await until(async () => (await hostTotal()) >= previous + 30)
     await until(async () => (await total()) >= 30)
     const before = await total()
     await sleep(1000) // a few save intervals

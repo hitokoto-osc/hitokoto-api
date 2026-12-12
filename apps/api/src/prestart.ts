@@ -128,7 +128,6 @@ function loadConfig(
         netease: true,
       },
       requests: {
-        enabled: true,
         save_interval_ms: 10000,
         hosts: [
           'v1.hitokoto.cn',

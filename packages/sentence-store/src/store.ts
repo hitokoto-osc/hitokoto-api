@@ -15,8 +15,8 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import { readBundle } from './read.ts'
-import { readPointer } from './snapshot.ts'
-import type { Pointer } from './snapshot.ts'
+import { readPointer, checkSnapshot } from './snapshot.ts'
+import type { Pointer, IntegrityMode } from './snapshot.ts'
 import type { SentenceIndex } from './sentence-index.ts'
 
 const nextTick = () => new Promise<void>((resolve) => setImmediate(resolve))
@@ -28,6 +28,7 @@ export interface StoreOptions {
   root: string
   /** upper bound of the random delay before loading a notified snapshot */
   jitterMs?: number
+  integrity?: IntegrityMode
   /** how often to check the pointer file (0: never) */
   pollMs?: number
 }
@@ -54,6 +55,7 @@ interface StoreEvents {
 
 export class SentenceStore extends EventEmitter<StoreEvents> {
   readonly root: string
+  readonly integrity: IntegrityMode
   readonly jitterMs: number
   readonly pollMs: number
   /** the index being served; take it once per request */
@@ -64,9 +66,15 @@ export class SentenceStore extends EventEmitter<StoreEvents> {
   #loading: Promise<void> | null = null // the running load loop
   #timer: NodeJS.Timeout | null = null
 
-  constructor({ root, jitterMs = 1000, pollMs = 5 * 60 * 1000 }: StoreOptions) {
+  constructor({
+    root,
+    integrity = 'required',
+    jitterMs = 1000,
+    pollMs = 5 * 60 * 1000,
+  }: StoreOptions) {
     super()
     this.root = root
+    this.integrity = integrity
     this.jitterMs = jitterMs
     this.pollMs = pollMs
   }
@@ -121,10 +129,12 @@ export class SentenceStore extends EventEmitter<StoreEvents> {
   async #load(pointer: Pointer, yieldBetweenCategories: boolean) {
     const started = Date.now()
     try {
-      const { index } = await readBundle(
+      const result = await readBundle(
         { dir: path.join(this.root, pointer.dir) },
         yieldBetweenCategories ? { pause: nextTick } : {},
       )
+      checkSnapshot(result, { integrity: this.integrity, logger: console })
+      const { index } = result
       this.index = index
       this.dir = pointer.dir
       this.emit('loaded', {

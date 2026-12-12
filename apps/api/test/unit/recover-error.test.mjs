@@ -64,6 +64,14 @@ describe('recoverError', () => {
     expect(r.logged).toHaveLength(1)
   })
 
+  test.each([500, 503])('a direct %i is logged once', async (status) => {
+    const r = await errorLogFor((ctx) => {
+      ctx.status = status
+      ctx.body = { status }
+    })
+    expect(r.logged).toEqual([`GET / returned ${status}`])
+  })
+
   test('client errors are not logged', async () => {
     const r = await errorLogFor((ctx) => ctx.throw(400, 'bad'))
     expect(r.status).toBe(400)

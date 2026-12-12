@@ -25,7 +25,7 @@ jobs:
         run: |
           docker run -d --name hitokoto_api -p 8000:8000 \
             -e NODE_ENV=production \
-            -e workers=1 -e "requests.hosts=['127.0.0.1:8000']" \
+            -e workers=1 -e 'requests.hosts=["v1.hitokoto.cn"]' \
             -e sentences.integrity=auto \
             hitokoto-api:ci
       - name: Wait for the service
@@ -44,6 +44,12 @@ jobs:
         run: |
           curl -fsS 'http://127.0.0.1:8000/?encode=json' | tee /dev/stderr | jq -e '.hitokoto and .uuid'
           curl -fsS 'http://127.0.0.1:8000/status' | jq -e '(.server_status.hitokoto.total | tonumber) > 0'
+          curl -fsS -H 'Host: v1.hitokoto.cn' -o /dev/null http://127.0.0.1:8000/
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/status | jq -e '.requests.hosts["v1.hitokoto.cn"].total >= 1'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - name: Container logs
         if: always()
         run: docker logs hitokoto_api

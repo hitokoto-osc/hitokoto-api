@@ -1,5 +1,5 @@
 // Worker-side sentence store (src/store.ts): hot update.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
@@ -37,22 +37,63 @@ function events(store) {
 describe('SentenceStore', () => {
   test('init loads the snapshot named by the pointer', async () => {
     const { root, older } = await twoSnapshots()
-    const store = await new SentenceStore({ root, pollMs: 0 }).init()
+    const store = await new SentenceStore({
+      integrity: 'auto',
+      root,
+      pollMs: 0,
+    }).init()
     expect(store.dir).toBe(older.dir)
     expect(store.index.total).toBe(46)
     expect(store.index.meta.bundle_version).toBe('1.0.1400')
   })
 
+  test.each(['required', 'auto'] as const)(
+    'rejects an invalid swap under %s',
+    async (integrity) => {
+      const { root, older, newer } = await twoSnapshots()
+      if (integrity === 'required') {
+        await expect(new SentenceStore({ root }).init()).rejects.toMatchObject({
+          code: 'MissingIntegrity',
+        })
+      } else {
+        const dir = join(root, older.dir)
+        for (const record of JSON.parse(
+          readFileSync(join(dir, 'version.json'), 'utf8'),
+        ).sentences)
+          writeFileSync(join(dir, record.path), '[]')
+      }
+      await snapshot.writePointer(root, newer)
+      const store = await new SentenceStore({
+        root,
+        integrity,
+        pollMs: 0,
+        jitterMs: 0,
+      }).init()
+      const seen = events(store)
+      const before = store.index
+      await store.update(older)
+      expect(store.index).toBe(before)
+      expect(seen).toEqual([
+        [
+          'loadFailed',
+          older.dir,
+          integrity === 'required' ? 'MissingIntegrity' : 'EmptyBundle',
+        ],
+      ])
+    },
+  )
+
   test('init without a pointer throws', async () => {
     const root = mkdtempSync(join(tmpdir(), 'hitokoto-store-'))
-    await expect(new SentenceStore({ root }).init()).rejects.toThrow(
-      /no sentence snapshot/,
-    )
+    await expect(
+      new SentenceStore({ integrity: 'auto', root }).init(),
+    ).rejects.toThrow(/no sentence snapshot/)
   })
 
   test('update swaps the index; a reference taken before still works', async () => {
     const { root, newer } = await twoSnapshots()
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 0,
       pollMs: 0,
@@ -72,6 +113,7 @@ describe('SentenceStore', () => {
   test('the same snapshot again is ignored', async () => {
     const { root, older } = await twoSnapshots()
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 0,
       pollMs: 0,
@@ -86,6 +128,7 @@ describe('SentenceStore', () => {
   test('notifications during a load: only the newest is loaded next', async () => {
     const { root, older, newer } = await twoSnapshots()
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 0,
       pollMs: 0,
@@ -103,6 +146,7 @@ describe('SentenceStore', () => {
     const { root, newer } = await twoSnapshots()
     writeFileSync(join(root, newer.dir, 'sentences/a.json'), '[{"id":')
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 0,
       pollMs: 0,
@@ -118,6 +162,7 @@ describe('SentenceStore', () => {
     const { root, newer } = await twoSnapshots()
     rmSync(join(root, newer.dir), { recursive: true })
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 0,
       pollMs: 0,
@@ -131,6 +176,7 @@ describe('SentenceStore', () => {
   test('polling the pointer catches a lost notification', async () => {
     const { root, newer } = await twoSnapshots()
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 0,
       pollMs: 20,
@@ -150,6 +196,7 @@ describe('SentenceStore', () => {
   test('jitter delays the load by at most jitterMs', async () => {
     const { root, newer } = await twoSnapshots()
     const store = await new SentenceStore({
+      integrity: 'auto',
       root,
       jitterMs: 50,
       pollMs: 0,

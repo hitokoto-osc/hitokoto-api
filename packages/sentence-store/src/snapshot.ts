@@ -61,6 +61,7 @@ function sleep(ms: number) {
 const RM = { recursive: true, force: true, maxRetries: 5 } as const
 
 export type SyncErrorCode =
+  | 'SourceOlder'
   | 'MissingIntegrity'
   | 'EmptyBundle'
   | 'FileTooLarge'
@@ -384,7 +385,9 @@ async function mirror(version: VersionData, staging: string, o: Options) {
 // ---------------------------------------------------------------------------
 // Sync
 
-function checkIntegrity(version: VersionData, o: Options) {
+type Checks = Pick<Options, 'integrity' | 'logger'>
+
+function checkIntegrity(version: VersionData, o: Checks) {
   const integrity = integrityOf(version)
   if (integrity === 'sha256') return
   if (o.integrity === 'required') {
@@ -400,7 +403,12 @@ function checkIntegrity(version: VersionData, o: Options) {
   }
 }
 
-function checkContent({ version, categories, index }: ReadResult, o: Options) {
+export function checkSnapshot(result: ReadResult, o: Checks) {
+  checkIntegrity(result.version, o)
+  checkContent(result, o)
+}
+
+function checkContent({ version, categories, index }: ReadResult, o: Checks) {
   if (index.total === 0) {
     throw new SyncError(
       'EmptyBundle',
@@ -435,6 +443,14 @@ export type SyncResult =
  */
 export async function sync(options: SnapshotOptions): Promise<SyncResult> {
   const o = normalize(options)
+  return syncFrom(o, readPointer(o.root))
+}
+
+// A rejected pointer still sets the rollback floor, but cannot serve requests.
+async function syncFrom(
+  o: Options,
+  local: Pointer | null,
+): Promise<SyncResult> {
   await fsp.mkdir(path.join(o.root, SNAPSHOTS), { recursive: true })
   await cleanStaging(o.root)
 
@@ -445,11 +461,17 @@ export async function sync(options: SnapshotOptions): Promise<SyncResult> {
   const { version } = await openBundle(source, { timeoutMs: o.timeoutMs })
 
   // 2. compare with the local snapshot
-  const local = readPointer(o.root)
-  if (local) {
-    const order = compareVersions(version, local)
-    if (order === 0) return { status: 'unchanged', pointer: local }
-    if (order < 0) {
+  const floor = local ?? readPointer(o.root)
+  if (floor) {
+    const order = compareVersions(version, floor)
+    if (order < 0 && !local) {
+      throw new SyncError(
+        'SourceOlder',
+        `source ${version.bundle_version} predates unusable snapshot ${floor.bundle_version}`,
+      )
+    }
+    if (local && order === 0) return { status: 'unchanged', pointer: local }
+    if (local && order < 0) {
       o.logger.warn(
         `[sentences] the source offers ${version.bundle_version} (${version.updated_at}), older than the local ${local.bundle_version} (${local.updated_at}); keeping the local one`,
       )
@@ -462,6 +484,7 @@ export async function sync(options: SnapshotOptions): Promise<SyncResult> {
   const staging = await fsp.mkdtemp(
     path.join(o.root, `${STAGING}${process.pid}-`),
   )
+  let moved = false
   try {
     await fsp.writeFile(
       path.join(staging, 'version.json'),
@@ -477,8 +500,13 @@ export async function sync(options: SnapshotOptions): Promise<SyncResult> {
     await fsp.rm(target, RM)
     await retryTransient(() => fsp.rename(staging, target))
     const pointer = pointerFor(name, version)
+    moved = true
     await writePointer(o.root, pointer)
-    await gc(o.root, o.retain, pointer)
+    try {
+      await gc(o.root, o.retain, pointer)
+    } catch (err) {
+      o.logger.warn(`[sentences] snapshot cleanup failed: ${errorCode(err)}`)
+    }
     return {
       status: 'updated',
       pointer,
@@ -486,7 +514,7 @@ export async function sync(options: SnapshotOptions): Promise<SyncResult> {
       total: staged.index.total,
     }
   } finally {
-    await fsp.rm(staging, RM)
+    if (!moved) await fsp.rm(staging, RM)
   }
 }
 
@@ -512,8 +540,7 @@ export async function resolveStartup(
       const staged = await retryTransient(() =>
         readBundle({ dir: path.join(o.root, dir) }, o),
       )
-      checkContent(staged, o)
-      checkIntegrity(staged.version, o)
+      checkSnapshot(staged, o)
       if (pointer && dir === pointer.dir) return pointer
       const fallback = pointerFor(
         dir.slice(SNAPSHOTS.length + 1),
@@ -544,7 +571,7 @@ export async function prepareStartup(
   if (ready) return { pointer: ready, synced: false }
   for (let attempt = 1; ; attempt++) {
     try {
-      const { pointer } = await sync(o)
+      const { pointer } = await syncFrom(o, null)
       return { pointer, synced: true }
     } catch (err) {
       if (attempt >= o.startupRetries) throw err

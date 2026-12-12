@@ -34,7 +34,7 @@ exports[`response snapshots > GET /?c=k&charset=gbk 1`] = `
 
 exports[`response snapshots > GET /?c=k&encode=js 1`] = `
 {
-  "body": "(function hitokoto(){var hitokoto="一本书上每多一个公式，就会减少一半读者。";var dom=document.querySelector('.hitokoto');Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()",
+  "body": "(function hitokoto(){var hitokoto="一本书上每多一个公式，就会减少一半读者。";var dom=document.querySelector(".hitokoto");Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()",
   "status": 200,
   "type": "application/javascript; charset=utf-8",
 }
@@ -42,7 +42,7 @@ exports[`response snapshots > GET /?c=k&encode=js 1`] = `
 
 exports[`response snapshots > GET /?c=k&encode=js&select=%23hitokoto 1`] = `
 {
-  "body": "(function hitokoto(){var hitokoto="一本书上每多一个公式，就会减少一半读者。";var dom=document.querySelector('#hitokoto');Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()",
+  "body": "(function hitokoto(){var hitokoto="一本书上每多一个公式，就会减少一半读者。";var dom=document.querySelector("#hitokoto");Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()",
   "status": 200,
   "type": "application/javascript; charset=utf-8",
 }

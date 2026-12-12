@@ -21,7 +21,7 @@ services:
       # 服务配置
       url: https://v1.hitokoto.cn
       api_name: sh-01-X23Hwoc
-      requests.hosts: "['v1.hitokoto.cn']"
+      requests.hosts: '["v1.hitokoto.cn"]'
       # Redis（可选，配合 --profile redis 使用）
       # redis.host: redis
       # redis.port: 6379

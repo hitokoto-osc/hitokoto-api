@@ -192,23 +192,49 @@ export function load(file: string): Totals | null {
   }
 }
 
-/** Write the totals atomically (tmp file, then rename). */
+// Serialize periodic writes per file. An exit save supersedes the queue,
+// including a write already in flight.
+const pending = new Map<string, { tail: Promise<void> }>()
+
 export async function save(file: string, counter: RequestCounter) {
+  const queue = pending.get(file) ?? { tail: Promise.resolve() }
+  pending.set(file, queue)
+  const write = async () => {
+    if (pending.get(file) !== queue) return
+    await savePeriodic(file, counter, () => pending.get(file) === queue)
+  }
+  const task = queue.tail.then(write, write)
+  queue.tail = task
+  try {
+    await task
+  } finally {
+    if (queue.tail === task && pending.get(file) === queue) pending.delete(file)
+  }
+}
+
+async function savePeriodic(
+  file: string,
+  counter: RequestCounter,
+  current: () => boolean,
+) {
   await fsp.mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
   await fsp.writeFile(
     tmp,
     JSON.stringify({ ...counter.toJSON(), saved_at: new Date().toISOString() }),
   )
-  await fsp.rename(tmp, file)
+  // No await between checking for an exit save and committing the file.
+  if (current()) fs.renameSync(tmp, file)
+  else await fsp.rm(tmp, { force: true })
 }
 
 /** Same as save(), synchronously (on exit). */
 export function saveSync(file: string, counter: RequestCounter) {
+  pending.delete(file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(
-    `${file}.tmp`,
+    `${file}.exit.tmp`,
     JSON.stringify({ ...counter.toJSON(), saved_at: new Date().toISOString() }),
   )
-  fs.renameSync(`${file}.tmp`, file)
+  fs.renameSync(`${file}.exit.tmp`, file)
 }

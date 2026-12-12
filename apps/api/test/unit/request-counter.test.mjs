@@ -3,7 +3,8 @@ import { mkdtempSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import fsp from 'node:fs/promises'
+import { describe, expect, test, vi } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const counting = require('../../src/requests/counter.ts')
@@ -126,6 +127,39 @@ describe('RequestCounter', () => {
     counting.saveSync(file, restored)
     expect(counting.load(file)).toMatchObject({ all: 9 })
     expect(counting.load(join(file, 'missing'))).toBeNull()
+  })
+
+  test('slow periodic writes serialize and cannot overwrite the exit total', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'hitokoto-req-')), 'r.json')
+    const c = new RequestCounter()
+    const started = Promise.withResolvers()
+    const resume = Promise.withResolvers()
+    const write = fsp.writeFile
+    const spy = vi
+      .spyOn(fsp, 'writeFile')
+      .mockImplementationOnce(async (...args) => {
+        await write(...args)
+        started.resolve()
+        await resume.promise
+      })
+    try {
+      c.add({ all: 1 })
+      const first = counting.save(file, c)
+      await started.promise
+      const second = counting.save(file, c)
+      c.add({ all: 2 })
+      counting.saveSync(file, c)
+      expect(counting.load(file).all).toBe(3)
+      resume.resolve()
+      await Promise.all([first, second])
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(counting.load(file).all).toBe(3)
+    } finally {
+      resume.resolve()
+      spy.mockRestore()
+    }
+    await Promise.all(Array.from({ length: 10 }, () => counting.save(file, c)))
+    expect(counting.load(file).all).toBe(3)
   })
 
   test('restore accepts the old Redis values (strings)', () => {

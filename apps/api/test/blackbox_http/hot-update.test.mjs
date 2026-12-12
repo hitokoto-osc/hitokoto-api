@@ -48,14 +48,40 @@ describe('hot update', () => {
   let core
   beforeAll(async () => {
     await setLatest(CHANNEL, 'v1.0.0')
-    core = spawnCore({
-      'server.port': PORT,
-      workers: 2,
-      'sentences.index_url': `${latestURL(CHANNEL)}version.json`,
-      'sentences.files_url': latestURL(CHANNEL),
-      'sentences.sync_cron': '* * * * * *', // every second
-      'sentences.reload_jitter_ms': 300,
-    })
+    const dir = mkdtempSync(join(tmpdir(), 'hitokoto-custom-'))
+    const custom = join(dir, 'other.yml')
+    writeFileSync(
+      join(dir, 'config.yml'),
+      JSON.stringify({
+        sentences: {
+          local_dir: join(FIXTURES, 'v1.0.0'),
+          integrity: 'required',
+        },
+      }),
+    )
+    writeFileSync(
+      custom,
+      JSON.stringify({
+        sentences: {
+          index_url: `${latestURL(CHANNEL)}version.json`,
+          files_url: latestURL(CHANNEL),
+          sync_cron: '* * * * * *',
+          integrity: 'auto',
+        },
+      }),
+    )
+    core = spawnCore(
+      {
+        HITOKOTO_DATA_DIR: dir,
+        'server.port': PORT,
+        workers: 2,
+        'sentences.index_url': undefined,
+        'sentences.files_url': undefined,
+        'sentences.integrity': undefined,
+        'sentences.reload_jitter_ms': 300,
+      },
+      ['-c', custom],
+    )
     await waitReady(core, `http://127.0.0.1:${PORT}/`, 120000)
   }, 150000)
   afterAll(() => stopCore(core))
