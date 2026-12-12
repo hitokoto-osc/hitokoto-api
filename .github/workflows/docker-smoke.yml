@@ -20,13 +20,10 @@ jobs:
       - name: Build image
         run: docker build -f docker/mainline/Dockerfile -t hitokoto-api:ci .
       - name: Start the service
-        # integrity=auto while the published bundle is still protocol 1.0.0;
-        # drop it once sentences-bundle serves 1.0.1
         run: |
           docker run -d --name hitokoto_api -p 8000:8000 \
             -e NODE_ENV=production \
             -e workers=1 -e 'requests.hosts=["v1.hitokoto.cn"]' \
-            -e sentences.integrity=auto \
             hitokoto-api:ci
       - name: Wait for the service
         run: |
