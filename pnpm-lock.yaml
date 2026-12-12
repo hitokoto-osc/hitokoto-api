@@ -276,8 +276,8 @@ importers:
         specifier: 2.3.1
         version: 2.3.1
       helmet:
-        specifier: 8.3.0
-        version: 8.3.0
+        specifier: 8.3.1
+        version: 8.3.1
       humanize-number:
         specifier: 0.0.2
         version: 0.0.2
@@ -301,7 +301,7 @@ importers:
         version: 2.1.0
       koa-helmet:
         specifier: 9.0.0
-        version: 9.0.0(helmet@8.3.0)(koa@3.3.0)
+        version: 9.0.0(helmet@8.3.1)(koa@3.3.0)
       koa-query-pretty:
         specifier: 0.3.0
         version: 0.3.0
@@ -1689,6 +1689,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -2148,8 +2149,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  helmet@8.3.0:
-    resolution: {integrity: sha512-Qgpiaws3Sm30Av8Eah6sjMCZZwjlBu+E68rhpCWBshY1lb09HtLwj5GviX0OyQIn+ulUS0iX0AxN5n3tLZzz1w==}
+  helmet@8.3.1:
+    resolution: {integrity: sha512-lanF8Fty4Q28Mg8A6FVPhBTgtEb+grzFhwLyc2VzWqHUN7/i1BAeObw7ChDB4aN+hSQJmF+w+53wYpuEV851lg==}
     engines: {node: '>=18.0.0'}
 
   homedir-polyfill@1.0.3:
@@ -5563,7 +5564,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  helmet@8.3.0: {}
+  helmet@8.3.1: {}
 
   homedir-polyfill@1.0.3:
     dependencies:
@@ -5841,9 +5842,9 @@ snapshots:
     dependencies:
       mz: 2.7.0
 
-  koa-helmet@9.0.0(helmet@8.3.0)(koa@3.3.0):
+  koa-helmet@9.0.0(helmet@8.3.1)(koa@3.3.0):
     dependencies:
-      helmet: 8.3.0
+      helmet: 8.3.1
       koa: 3.3.0
 
   koa-is-json@1.0.0: {}
