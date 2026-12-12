@@ -248,6 +248,9 @@ importers:
       '@koa/cors':
         specifier: ^4.0.0
         version: 4.0.0
+      '@koa/router':
+        specifier: 15.7.1
+        version: 15.7.1(koa@3.3.0)(supports-color@5.5.0)
       '@sentry/integrations':
         specifier: 7.57.0
         version: 7.57.0
@@ -305,9 +308,6 @@ importers:
       koa-query-pretty:
         specifier: 0.3.0
         version: 0.3.0
-      koa-router:
-        specifier: 12.0.0
-        version: 12.0.0
       lodash:
         specifier: 4.17.21
         version: 4.17.21
@@ -354,9 +354,6 @@ importers:
       '@types/koa-favicon':
         specifier: 2.1.5
         version: 2.1.5
-      '@types/koa-router':
-        specifier: 7.4.10
-        version: 7.4.10
       '@types/koa__cors':
         specifier: 4.0.3
         version: 4.0.3
@@ -655,6 +652,12 @@ packages:
     resolution: {integrity: sha512-Y4RrbvGTlAaa04DBoPBWJqDR5gPj32OOz827ULXfgB1F7piD1MB/zwn8JR2LAnvdILhxUbXbkXGWuNVsFuVFCQ==}
     engines: {node: '>= 14.0.0'}
 
+  '@koa/router@15.7.1':
+    resolution: {integrity: sha512-dAMN3Sp/YBSSpaJ/Mgb2emPs4nPWnrKyfv+Zy22AQGBDC53gClhBwiyXdaC/ZPccMs7JWnzgIl1ungYyzyoScg==}
+    engines: {node: '>= 20'}
+    peerDependencies:
+      koa: ^2.0.0 || ^3.0.0
+
   '@noble/hashes@1.8.2':
     resolution: {integrity: sha512-VikVyIydzTgljeRv24Tm3dC6OlUzV9maz6WNtXgNsXXqSWsLggZ5SiVRjnIOuPIscCxpV/8PszvRW2mpsVgKBA==}
     engines: {node: ^14.21.3 || >=16}
@@ -905,9 +908,6 @@ packages:
 
   '@types/koa-favicon@2.1.5':
     resolution: {integrity: sha512-QwFqbZb2emdzrdvwADtoXqvHb9YOfgpgntMcwGDgNUN6ERAhghkUrYEmlyOffrcD4lj/97yVgdJb1S+PjsS8PQ==}
-
-  '@types/koa-router@7.4.10':
-    resolution: {integrity: sha512-AWaxMElgFyuWtk0E+crAujPq8rntxHeS0zdT0Zbh3aQIBxjwjlgohVXitcpsl3HjYHzUW4re3V8XRjLnllw0Rw==}
 
   '@types/koa@3.0.4':
     resolution: {integrity: sha512-QaVU2sMLnt82PvkXq4jy6UP4aHEPHAhEMSUqNFdABVkYk6QOpKSsHNt6HeCeITt3mLS2t3SO5FKrvXRl+QM62w==}
@@ -2200,6 +2200,10 @@ packages:
     resolution: {integrity: sha512-FtwrG/euBzaEjYeRqOgly7G0qviiXoJWnvEH2Z1plBdXgbyjv34pHTSb9zoeHMyDy33+DWy5Wt9Wo+TURtOYSQ==}
     engines: {node: '>= 0.8'}
 
+  http-errors@2.0.1:
+    resolution: {integrity: sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ==}
+    engines: {node: '>= 0.8'}
+
   http-proxy-agent@7.0.0:
     resolution: {integrity: sha512-+ZT+iBxVUQ1asugqnD6oWoRiS25AkjNfG085dKJGtGxkdwLQrMKU5wJr2bOOFAXzKcTuqq+7fZlTMgG3SRfIYQ==}
     engines: {node: '>= 14'}
@@ -2464,11 +2468,6 @@ packages:
 
   koa-query-pretty@0.3.0:
     resolution: {integrity: sha512-w9/oTLi+EPiEEYCzIOeDPOz7sXZEylYknBo4yRZ2l0nDvf1uoNZHr6Z4srHKWt3rNOF2dvjMrDVpwDQN0La3VQ==}
-
-  koa-router@12.0.0:
-    resolution: {integrity: sha512-zGrdiXygGYW8WvrzeGsHZvKnHs4DzyGoqJ9a8iHlRkiwuEAOAPyI27//OlhoWdgFAEIM3qbUgr0KCuRaP/TCag==}
-    engines: {node: '>= 12'}
-    deprecated: 'Please use @koa/router instead, starting from v9! '
 
   koa@3.3.0:
     resolution: {integrity: sha512-NdsWJYxVzUuYt718DtEQRhUXqqsAPA4VlaUGrlidjh/T2TP/4OQXqQg4ouUHfHD9f+tgmwLZWPm+JQLgqM9YbA==}
@@ -2958,8 +2957,8 @@ packages:
   path-to-regexp@0.1.7:
     resolution: {integrity: sha512-5DFkuoqlv1uYQKxy8omFBeJPQcdoE07Kv2sferDCrAq1ohOU+MSDswDIbnx3YAM60qIOnYa53wBhXW0EbMonrQ==}
 
-  path-to-regexp@6.2.1:
-    resolution: {integrity: sha512-JLyh7xT1kizaEvcaXOQwOc2/Yhw6KZOvPf1S8401UyLk86CU79LN3vl7ztXGm/pZ+YjoyAJ4rxmHwbkBXJX+yw==}
+  path-to-regexp@8.4.2:
+    resolution: {integrity: sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA==}
 
   path-type@4.0.0:
     resolution: {integrity: sha512-gDKb8aZMDeD/tZWs9P6+q0J9Mwkdl6xMV8TjnGP3qJVJ06bdMgkbBlLU8IdfOsIsFz2BW1rNVT3XuNEl8zPAvw==}
@@ -3306,6 +3305,10 @@ packages:
 
   statuses@2.0.1:
     resolution: {integrity: sha512-RwNA9Z/7PrK06rYLIzFMlaF+l73iwpzsqRIFgbMLbTcLD6cOao82TaWefPXQvB2fOC4AjuYSEndS7N/mTCbkdQ==}
+    engines: {node: '>= 0.8'}
+
+  statuses@2.0.2:
+    resolution: {integrity: sha512-DvEy55V3DB7uknRo+4iOGT5fP1slR8wQohVdknigZPMpMstaKJQWhwiYBACJE3Ul2pTnATihhBYnRhZQHGBiRw==}
     engines: {node: '>= 0.8'}
 
   std-env@4.3.0:
@@ -4084,6 +4087,16 @@ snapshots:
     dependencies:
       vary: 1.1.2
 
+  '@koa/router@15.7.1(koa@3.3.0)(supports-color@5.5.0)':
+    dependencies:
+      debug: 4.4.3(supports-color@5.5.0)
+      http-errors: 2.0.1
+      koa: 3.3.0
+      koa-compose: 4.1.0
+      path-to-regexp: 8.4.2
+    transitivePeerDependencies:
+      - supports-color
+
   '@noble/hashes@1.8.2': {}
 
   '@oxc-project/types@0.160.0': {}
@@ -4301,10 +4314,6 @@ snapshots:
       '@types/node': 24.19.4
 
   '@types/koa-favicon@2.1.5':
-    dependencies:
-      '@types/koa': 3.0.4
-
-  '@types/koa-router@7.4.10':
     dependencies:
       '@types/koa': 3.0.4
 
@@ -5616,6 +5625,14 @@ snapshots:
       statuses: 2.0.1
       toidentifier: 1.0.1
 
+  http-errors@2.0.1:
+    dependencies:
+      depd: 2.0.0
+      inherits: 2.0.4
+      setprototypeof: 1.2.0
+      statuses: 2.0.2
+      toidentifier: 1.0.1
+
   http-proxy-agent@7.0.0(supports-color@5.5.0):
     dependencies:
       agent-base: 7.1.0(supports-color@5.5.0)
@@ -5858,13 +5875,6 @@ snapshots:
   koa-is-json@1.0.0: {}
 
   koa-query-pretty@0.3.0: {}
-
-  koa-router@12.0.0:
-    dependencies:
-      http-errors: 2.0.0
-      koa-compose: 4.1.0
-      methods: 1.1.2
-      path-to-regexp: 6.2.1
 
   koa@3.3.0:
     dependencies:
@@ -6353,7 +6363,7 @@ snapshots:
 
   path-to-regexp@0.1.7: {}
 
-  path-to-regexp@6.2.1: {}
+  path-to-regexp@8.4.2: {}
 
   path-type@4.0.0: {}
 
@@ -6703,6 +6713,8 @@ snapshots:
   statuses@1.5.0: {}
 
   statuses@2.0.1: {}
+
+  statuses@2.0.2: {}
 
   std-env@4.3.0: {}
 

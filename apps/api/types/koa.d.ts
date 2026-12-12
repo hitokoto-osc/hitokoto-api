@@ -1,4 +1,4 @@
-// What the middlewares (@hitokoto/koa-respond, ours, koa-router) add to the
+// What the middlewares (@hitokoto/koa-respond, ours, @koa/router) add to the
 // Koa context.
 import 'koa'
 
@@ -8,7 +8,7 @@ declare module 'koa' {
     reqId?: string
     /** set by src/middlewares/performanceTracing.ts */
     __sentry_transaction?: unknown
-    /** set by koa-router */
+    /** set by @koa/router */
     _matchedRoute?: string
     mountPath?: string
 
