@@ -1,1 +1,44 @@
-[]
+[
+  {
+    "id": 8035,
+    "uuid": "d4ea5c57-bd64-4b9c-81a1-3035bc059b43",
+    "hitokoto": "没有BUG的代码是不完美的！",
+    "type": "l",
+    "from": "Sodium_Sulfate",
+    "from_who": "Sodium_Sulfate",
+    "creator": "Sodium_Sulfate",
+    "creator_uid": 12666,
+    "reviewer": 1,
+    "commit_from": "web",
+    "created_at": "1658485841",
+    "length": 14
+  },
+  {
+    "id": 7702,
+    "uuid": "2ed9839f-d90e-48b3-8a6c-8e2f9b8c3e16",
+    "hitokoto": "实变函数学十遍，泛函学完心泛寒。",
+    "type": "l",
+    "from": "数学系名言",
+    "from_who": null,
+    "creator": "Kyanite",
+    "creator_uid": 8042,
+    "reviewer": 1044,
+    "commit_from": "web",
+    "created_at": "1620992330",
+    "length": 16
+  },
+  {
+    "id": 8081,
+    "uuid": "ba8451c0-dae3-4cc0-9f6b-d0e8b3a606db",
+    "hitokoto": "人生三大错觉，我能反杀，下一发能出金，她喜欢我。",
+    "type": "l",
+    "from": "现实",
+    "from_who": "林清凝",
+    "creator": "Soiltary、K",
+    "creator_uid": 3915,
+    "reviewer": 1,
+    "commit_from": "app",
+    "created_at": "1630990186",
+    "length": 24
+  }
+]

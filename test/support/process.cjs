@@ -1,6 +1,7 @@
 const path = require('path')
 const http = require('http')
 const { spawn, spawnSync } = require('child_process')
+const { bundleURL } = require('./fixture-server.cjs')
 
 const ROOT = path.join(__dirname, '../../')
 const BASE_URL = 'http://127.0.0.1:8000/'
@@ -54,6 +55,16 @@ function spawnCore(env = {}) {
       'requests.hosts': "['127.0.0.1:8000']",
       'redis.host': '127.0.0.1',
       'redis.port': 6379,
+      // no internet: sentences from the fixture server, no update check,
+      // nothing sent to Sentry
+      remote_sentences_url: bundleURL('v1.0.0'),
+      // Redis databases of their own, emptied before every run (TEST_DATABASES)
+      'redis.database': 10,
+      'sentences_ab_switcher.a': 11,
+      'sentences_ab_switcher.b': 12,
+      HITOKOTO_NO_UPDATE_CHECK: '1',
+      'telemetry.error': false,
+      'telemetry.performance': false,
       ...env,
     },
     stdio: [
@@ -106,8 +117,27 @@ async function stopCore(core) {
   clearTimeout(timer)
 }
 
+// Redis databases the tests may use; global-setup flushes all of them.
+// 10-12: the global core; 13-15: cores that must start with nothing.
+const TEST_DATABASES = [10, 11, 12, 13, 14, 15]
+
+async function flushTestDatabases() {
+  const Redis = require('ioredis')
+  const redis = new Redis({ host: '127.0.0.1', port: 6379, lazyConnect: true })
+  await redis.connect()
+  try {
+    for (const db of TEST_DATABASES) {
+      await redis.select(db)
+      await redis.flushdb()
+    }
+  } finally {
+    redis.disconnect()
+  }
+}
+
 module.exports = class Process {
   static async setup() {
+    await flushTestDatabases()
     const core = spawnCore()
     globalThis.__HITOKOTO_CORE__ = core
     try {
