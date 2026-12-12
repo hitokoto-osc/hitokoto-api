@@ -15,7 +15,8 @@ export async function ValidateParams(
     return true
   } catch (err) {
     const e = err as ValidationError
-    ctx.badRequest({
+    ctx.status = 400
+    ctx.body = {
       status: 400,
       message: '请求参数错误',
       data: {
@@ -23,7 +24,7 @@ export async function ValidateParams(
         details: e.details,
       },
       ts: Date.now(),
-    })
+    }
     return false
   }
 }

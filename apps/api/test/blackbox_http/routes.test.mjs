@@ -217,4 +217,21 @@ describe('NetEase: routes that do not call the upstream', () => {
     expect(res.status).toBe(301)
     expect(res.headers.location).toBe('/nm/mv/5436712')
   })
+
+  test('invalid parameters: 400 with the validation details', async () => {
+    const res = await api().get('/nm/lyric/abc')
+    expect(res.status).toBe(400)
+    expect(res.headers['content-type']).toMatch(/application\/json/)
+    expect(res.body).toEqual({
+      status: 400,
+      message: '请求参数错误',
+      data: {
+        raw_data: { id: 'abc' },
+        details: [
+          expect.objectContaining({ path: ['id'], type: 'number.base' }),
+        ],
+      },
+      ts: expect.any(Number),
+    })
+  })
 })

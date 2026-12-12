@@ -5,7 +5,6 @@ import zlib from 'node:zlib'
 import { bodyParser } from '@koa/bodyparser'
 import cors from '@koa/cors'
 import jsonp from '@hitokoto/koa-jsonp'
-import respond from '@hitokoto/koa-respond'
 import type { Middleware } from 'koa'
 import compress from 'koa-compress'
 import favicon from 'koa-favicon'
@@ -22,7 +21,6 @@ import { asset } from '#src/paths.ts'
 export type Plugins = Array<[string, Middleware] | true>
 
 const plugins: Plugins = [
-  ['respond', respond()],
   // MiddleWares
   ['requestId', requestId()],
   ['RequestsCounter', requestsCounter()],

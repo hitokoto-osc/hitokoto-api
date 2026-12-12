@@ -1,5 +1,4 @@
 import type { Context } from 'koa'
-import flatstr from 'flatstr'
 import type { Picked as Hit } from '@hitokoto/sentence-store'
 
 export type Encode = 'json' | 'js' | 'text'
@@ -43,7 +42,7 @@ export const ok = (
   select = '.hitokoto',
 ) => {
   ctx.status = 200
-  ctx.body = flatstr(handleData[type](hit, select))
+  ctx.body = handleData[type](hit, select)
   ctx.type = MIME.get(type)!
 }
 
