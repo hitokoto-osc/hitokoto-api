@@ -92,6 +92,10 @@ hitokoto/api
 
 * 我们提供 docker-compose 配置，有需要的可以自行下载使用。需要 Redis 时用 `docker compose --profile redis up -d` 启动，并在 `docker-compose.yml` 中取消 `redis.host` 的注释。
 
+### 连接接收方式（`server.accept`）
+
+默认 `primary`，即 Node 的默认调度。Linux 上短连接为主、主进程 accept 成为瓶颈时，可以改为 `shared`（各 Worker 直接接收）或 `reuseport`（各 Worker 用 `SO_REUSEPORT` 各自绑定，只支持 Linux 上的 Node）。keep-alive 连接下三者没有差别；Bun 和单文件程序下此项无效。
+
 ## Benchmark
 
 以下数据仅供参考。测试环境为 Windows 10 20H2 x64, WSL 1. 实例启用了 8 个 Workers。由于是单机测试（而且不是 Ubuntu 真机），所以数据是娱乐数据。

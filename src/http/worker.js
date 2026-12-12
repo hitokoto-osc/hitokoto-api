@@ -20,7 +20,7 @@ async function registerRoutes(routes) {
     process.exit(1)
   }
 }
-async function StartWebServer(isDev, port) {
+async function StartWebServer(isDev, port, accept) {
   await require('../middleware').register(app, isDev) // Register middlewares
   const Routes = require('../route')
   await registerRoutes(new Routes().routes())
@@ -37,7 +37,12 @@ async function StartWebServer(isDev, port) {
       })
     })
   }
-  app.listen(port)
+  const { listenOptions } = require('./accept')
+  // resolve once listening; a bind error fails the worker's start
+  await new Promise((resolve, reject) => {
+    const server = app.listen(listenOptions(accept, port), resolve)
+    server.once('error', reject)
+  })
 }
 
 // Load the snapshot named by the pointer file before listening, and report
@@ -106,7 +111,7 @@ process.on('message', ({ key, data }) => {
     loadAsync(configFile, true, isDev)
       .then(async () => {
         await startSentences()
-        await StartWebServer(isDev, data.port)
+        await StartWebServer(isDev, data.port, data.accept)
       })
       .finally(() => {
         const { logger } = require('../logger')
