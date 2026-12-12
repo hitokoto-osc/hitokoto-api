@@ -115,7 +115,6 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
       logger.error(
         '[init] error was thrown while initializing, processes exiting.',
       )
-      // mail.error(e)
       process.exit(1)
     }
   }
