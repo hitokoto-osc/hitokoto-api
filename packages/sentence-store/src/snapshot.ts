@@ -27,6 +27,39 @@ const SNAPSHOTS = 'snapshots'
 const STAGING = '.staging-'
 const STAGING_MAX_AGE = 60 * 60 * 1000
 
+// On Windows a virus scanner or the search indexer may hold a file that was
+// just written; opening, renaming or removing it then fails for a moment
+// with EPERM, EBUSY or EACCES (the errors graceful-fs retries). Without a
+// retry, a sync fails on the pointer rename and a sound snapshot is judged
+// unusable at startup.
+const TRANSIENT = new Set(['EPERM', 'EBUSY', 'EACCES'])
+const TRANSIENT_TRIES = 8 // waits of 20, 40 … 1280 ms: about 2.5 s in all
+
+/** Run `fn`, retrying it on Windows while it fails with a transient error. */
+export async function retryTransient<T>(
+  fn: () => Promise<T>,
+  platform: NodeJS.Platform = process.platform,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fn()
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code
+      const transient =
+        platform === 'win32' && code !== undefined && TRANSIENT.has(code)
+      if (!transient || attempt >= TRANSIENT_TRIES) throw err
+      await sleep(20 * 2 ** (attempt - 1))
+    }
+  }
+}
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms))
+}
+
+// fs.rm retries EBUSY, EPERM and the like itself, waiting 100 ms longer each time
+const RM = { recursive: true, force: true, maxRetries: 5 } as const
+
 export type SyncErrorCode =
   | 'MissingIntegrity'
   | 'EmptyBundle'
@@ -173,7 +206,7 @@ export async function writePointer(
   } finally {
     await file.close()
   }
-  await fsp.rename(tmp, path.join(root, POINTER))
+  await retryTransient(() => fsp.rename(tmp, path.join(root, POINTER)))
 }
 
 function pointerFor(name: string, version: VersionData): Pointer {
@@ -221,10 +254,7 @@ export async function gc(
   const snapshots = listSnapshots(root)
   for (const [i, snapshot] of snapshots.entries()) {
     if (i < retain || snapshot.dir === current?.dir) continue
-    await fsp.rm(path.join(root, snapshot.dir), {
-      recursive: true,
-      force: true,
-    })
+    await fsp.rm(path.join(root, snapshot.dir), RM)
     removed.push(snapshot.dir)
   }
   return removed
@@ -246,7 +276,7 @@ export async function cleanStaging(
     const dir = path.join(root, name)
     const { mtimeMs } = await fsp.stat(dir)
     if (Date.now() - mtimeMs > maxAge) {
-      await fsp.rm(dir, { recursive: true, force: true })
+      await fsp.rm(dir, RM)
     }
   }
 }
@@ -438,14 +468,14 @@ export async function sync(options: SnapshotOptions): Promise<SyncResult> {
       JSON.stringify(version, null, 2),
     )
     await mirror(version, staging, o)
-    const staged = await readBundle({ dir: staging }, o)
+    const staged = await retryTransient(() => readBundle({ dir: staging }, o))
     checkContent(staged, o)
 
     const name = snapshotName(version)
     const target = path.join(o.root, SNAPSHOTS, name)
     // left over from a sync whose pointer write was lost
-    await fsp.rm(target, { recursive: true, force: true })
-    await fsp.rename(staging, target)
+    await fsp.rm(target, RM)
+    await retryTransient(() => fsp.rename(staging, target))
     const pointer = pointerFor(name, version)
     await writePointer(o.root, pointer)
     await gc(o.root, o.retain, pointer)
@@ -456,7 +486,7 @@ export async function sync(options: SnapshotOptions): Promise<SyncResult> {
       total: staged.index.total,
     }
   } finally {
-    await fsp.rm(staging, { recursive: true, force: true })
+    await fsp.rm(staging, RM)
   }
 }
 
@@ -479,7 +509,9 @@ export async function resolveStartup(
   const dirs = [pointer?.dir, ...listSnapshots(o.root).map((s) => s.dir)]
   for (const dir of new Set(dirs.filter((d) => d !== undefined))) {
     try {
-      const staged = await readBundle({ dir: path.join(o.root, dir) }, o)
+      const staged = await retryTransient(() =>
+        readBundle({ dir: path.join(o.root, dir) }, o),
+      )
       checkContent(staged, o)
       checkIntegrity(staged.version, o)
       if (pointer && dir === pointer.dir) return pointer
@@ -498,9 +530,6 @@ export async function resolveStartup(
   }
   return null
 }
-
-const sleep = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
  * Start from a local snapshot when there is one; otherwise sync, retrying
