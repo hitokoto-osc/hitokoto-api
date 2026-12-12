@@ -1,14 +1,14 @@
-const sdk = require('../../extensions/netease_sdk.ts').sdk
-const Cache = require('../../cache')
-const { SDKRequestGenerator, APIRememberCaller } = require('./_sdk_utils')
-const { md5 } = require('../../utils/crypto.ts')
+import { sdk } from '../../extensions/netease_sdk.ts'
+import Cache from '../../cache.js'
+import { SDKRequestGenerator, APIRememberCaller } from './_sdk_utils.ts'
+import { md5 } from '../../utils/crypto.ts'
 
 /**
  * Get Album Info
  * @param {string|number} id Album ID
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getAlbum = (id, realIP) => {
+export const getAlbum = (id: string | number, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.album, {
     id,
     realIP,
@@ -21,12 +21,16 @@ exports.getAlbum = (id, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getAlbumWitchCache = (id, realIP, nocache = false) => {
+export const getAlbumWitchCache = (
+  id: string | number,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:album:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getAlbum, [id, realIP]],
+    [getAlbum, [id, realIP]],
     true,
     { nocache },
   )
@@ -37,7 +41,10 @@ exports.getAlbumWitchCache = (id, realIP, nocache = false) => {
  * @param {string|number} id artist ID
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getArtists = (id, ...options) => {
+export const getArtists = (
+  id: string | number,
+  ...options: Array<string | undefined>
+) => {
   const [realIP] = options
   return SDKRequestGenerator(sdk.artists, {
     id: String(id),
@@ -51,12 +58,16 @@ exports.getArtists = (id, ...options) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getArtistsWitchCache = (id, realIP, nocache = false) => {
+export const getArtistsWitchCache = (
+  id: string | number,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:artist:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getArtists, [id, realIP]],
+    [getArtists, [id, realIP]],
     true,
     { nocache },
   )
@@ -68,7 +79,11 @@ exports.getArtistsWitchCache = (id, realIP, nocache = false) => {
  * @param {string|number} s recent star users' record
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getPlaylistDetail = (id, s, realIP) => {
+export const getPlaylistDetail = (
+  id: number,
+  s: string | number,
+  realIP: string | undefined,
+) => {
   return SDKRequestGenerator(sdk.playlist_detail, {
     id,
     s,
@@ -83,12 +98,17 @@ exports.getPlaylistDetail = (id, s, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.getPlaylistDetailWithCache = (id, s, realIP, nocache = false) => {
+export const getPlaylistDetailWithCache = (
+  id: string | number,
+  s: string | number,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:playlist:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getPlaylistDetail, [id, s, realIP]],
+    [getPlaylistDetail, [id, s, realIP]],
     true,
     { nocache },
   )
@@ -102,7 +122,13 @@ exports.getPlaylistDetailWithCache = (id, s, realIP, nocache = false) => {
  * @param {number} type Search Type
  * @param {string|undefined} realIP Client RealIP
  */
-exports.search = (keywords, limit, offset, type, realIP) => {
+export const search = (
+  keywords: string,
+  limit: number,
+  offset: number,
+  type: number,
+  realIP: string | undefined,
+) => {
   return SDKRequestGenerator(sdk.search, {
     keywords,
     limit,
@@ -121,19 +147,19 @@ exports.search = (keywords, limit, offset, type, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache
  */
-exports.searchWithCache = (
-  keywords,
-  limit,
-  offset,
-  type,
-  realIP,
-  nocache = false,
+export const searchWithCache = (
+  keywords: string,
+  limit: number,
+  offset: number,
+  type: number,
+  realIP: string | undefined,
+  nocache: boolean = false,
 ) => {
   return Cache.remember(
     `nm:search:${md5(keywords)}:${limit}:${offset}:${type}`,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.search, [keywords, limit, offset, type, realIP]],
+    [search, [keywords, limit, offset, type, realIP]],
     true,
     { nocache },
   )

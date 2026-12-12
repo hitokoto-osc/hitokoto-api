@@ -1,15 +1,21 @@
 // This module is intended to impl series wrappers of exported func that will be used in summary.
-const Cache = require('../../cache')
-const { getLyricWithCache } = require('./_sdk_song_wrapper')
-const { ResponseValidationException } = require('./_sdk_exception')
+import Cache from '../../cache.js'
+import { getLyricWithCache as getSongLyricWithCache } from './_sdk_song_wrapper.ts'
+import { ResponseValidationException } from './_sdk_exception.ts'
 
-exports.getLyric = async (id, params) => {
+export interface LyricParams {
+  realIP?: string
+  isSerious?: boolean
+  nocache?: boolean
+}
+
+export const getLyric = async (id: number, params: LyricParams) => {
   const { realIP } = params
   const lyricCache = await Cache.get('nm:lyric:' + id)
   const lyric =
     lyricCache && lyricCache.code && lyricCache.code === 200
       ? lyricCache
-      : await getLyricWithCache(id, realIP)
+      : await getSongLyricWithCache(id, realIP)
   if (!lyric || !lyric.code || lyric.code !== 200) {
     throw new ResponseValidationException('获取歌词错误，操作失败。', {
       statusCode: lyric ? lyric.code : -1,
@@ -28,18 +34,16 @@ exports.getLyric = async (id, params) => {
   }
 }
 
-exports.getLyricWithCache = (id, params) => {
+export const getLyricWithCache = (id: number, params: LyricParams) => {
   const { isSerious, nocache } = params
   return Cache.remember(
     'nm:lyricSeries:' + id,
     isSerious
       ? 60 * 60 * 24 * 7 // 7 Days
       : 60 * 60 * 2, // 2 Hours
-    exports.getLyric,
+    getLyric,
     [id, params],
     true,
     { nocache },
   )
 }
-
-module.exports = exports

@@ -1,19 +1,24 @@
 // This module contains series utils  of sdk
-const crypto = require('crypto')
-const { logger } = require('../../logger')
-const {
+import crypto from 'node:crypto'
+import logging from '../../logger.js'
+import {
   RequestFailedException,
   ResponseValidationException,
-} = require('./_sdk_exception')
+} from './_sdk_exception.ts'
+import type { ExceptionDetail } from './_sdk_exception.ts'
+import type {
+  NeteaseQuery,
+  NeteaseResponse,
+} from '../../extensions/netease_types.ts'
 
-const md5 = (data) => {
+const md5 = (data: string) => {
   const buf = Buffer.from(data)
   const str = buf.toString('binary')
   return crypto.createHash('md5').update(str).digest('base64')
 }
 
-const neteasePicKey = (id) => {
-  id = String(id)
+const neteasePicKey = (pictureId: string | number) => {
+  const id = String(pictureId)
   const magic = '3go8&$8*3*3h0k(2)2'.split('')
   const songId = id
     .split('')
@@ -25,7 +30,7 @@ const neteasePicKey = (id) => {
   return md5(songId.join('')).replace(/\//g, '_').replace(/\+/g, '-')
 }
 
-const checkResponseStatus = (response) => {
+const checkResponseStatus = (response: NeteaseResponse | null | undefined) => {
   if (!response) {
     throw new RequestFailedException(
       '响应体不存在，未知错误',
@@ -41,7 +46,7 @@ const checkResponseStatus = (response) => {
   }
 }
 
-const checkAPIResponseData = (data) => {
+const checkAPIResponseData = (data: { code?: number } | null | undefined) => {
   if (!data) {
     throw new ResponseValidationException(
       '上游接口返回包体为空，操作失败。',
@@ -56,22 +61,36 @@ const checkAPIResponseData = (data) => {
   }
 }
 
-const APIRememberCaller = async (func, params) => {
+const APIRememberCaller = async <P extends unknown[]>(
+  func: (...args: P) => Promise<any>,
+  params: P,
+) => {
   const body = await func(...params)
   checkAPIResponseData(body)
   return body
 }
 
-const SDKRequestGenerator = async (SDKFunc, params) => {
+const SDKRequestGenerator = async (
+  SDKFunc: (query: NeteaseQuery) => Promise<NeteaseResponse>,
+  params: NeteaseQuery,
+) => {
   const response = await SDKFunc(params)
   checkResponseStatus(response)
   return response.body
 }
 
-const recoverRequest = (err) => {
+interface RecoverableError {
+  type?: string
+  detail?: ExceptionDetail | null
+  statusCode?: number
+  responseBody?: unknown
+}
+
+const recoverRequest = (caught: unknown) => {
+  const err = caught as RecoverableError
   if (err.type && err.detail && err.detail.responseBody) {
-    logger.verbose('[ncm] SDK recover a error, detail:')
-    logger.verbose(JSON.stringify(err.detail))
+    logging.logger.verbose('[ncm] SDK recover a error, detail:')
+    logging.logger.verbose(JSON.stringify(err.detail))
     return err.detail.responseBody
   } else {
     throw new ResponseValidationException(
@@ -82,7 +101,7 @@ const recoverRequest = (err) => {
   }
 }
 
-module.exports = {
+export {
   neteasePicKey,
   checkResponseStatus,
   checkAPIResponseData,

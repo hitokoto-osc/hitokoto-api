@@ -1,13 +1,10 @@
-const pkg = require('../../../package.json')
-const os = require('os')
-const nconf = require('nconf')
-const {
-  genHitokotoStats,
-  getRequestsStats,
-  getMemoryUsage,
-} = require('./_util')
+import type { Context } from 'koa'
+import pkg from '../../../package.json' with { type: 'json' }
+import os from 'node:os'
+import nconf from 'nconf'
+import { genHitokotoStats, getRequestsStats, getMemoryUsage } from './_util.ts'
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   const hitokoto = genHitokotoStats()
   const requests = getRequestsStats()
   const memoryUsage = getMemoryUsage()

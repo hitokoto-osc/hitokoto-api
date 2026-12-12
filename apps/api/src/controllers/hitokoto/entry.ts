@@ -1,7 +1,8 @@
-const serving = require('../../sentences/serving.ts')
-const { fail, getParamEncode, getParamCategory, ok } = require('./_utils')
+import type { Context } from 'koa'
+import * as serving from '../../sentences/serving.ts'
+import { fail, getParamEncode, getParamCategory, ok } from './_utils.ts'
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   // one index for the whole request, even if a reload swaps it meanwhile
   const index = serving.index()
   if (!index) {
@@ -11,20 +12,21 @@ module.exports = async (ctx) => {
     throw new Error('Runtime Error: `ctx.query` is not defined.')
   }
   // Query Params
+  // a repeated parameter arrives as an array: String() joins it with
+  // commas, as the template strings and parseInt always did
   const tmp = {
-    max: parseInt(ctx.query.max_length),
-    min: parseInt(ctx.query.min_length),
+    max: parseInt(String(ctx.query.max_length)),
+    min: parseInt(String(ctx.query.min_length)),
   }
+  const minLength = tmp.min && tmp.min >= 0 ? tmp.min : 0
   const params = {
     c: getParamCategory(ctx.query.c),
     encode: getParamEncode(ctx.query.encode),
-    select: ctx.query.select ?? '.hitokoto',
+    select: String(ctx.query.select ?? '.hitokoto'),
+    min_length: minLength,
+    max_length:
+      tmp.max && tmp.max <= 1000 && tmp.max > minLength ? tmp.max : 30,
   }
-  params.min_length = tmp.min && tmp.min >= 0 ? tmp.min : 0
-  params.max_length =
-    tmp.max && tmp.max <= 1000 && tmp.max > params.min_length
-      ? parseInt(ctx.query.max_length)
-      : 30
   // 检查句子长度配置
   if (params.max_length < params.min_length) {
     return fail(ctx, '`max_length` 不能小于 `min_length`！', 400)

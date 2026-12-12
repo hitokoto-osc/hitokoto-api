@@ -1,14 +1,14 @@
 // This module is intended to impl warppers of songs in NeteaseCloudMusicApi
-const sdk = require('../../extensions/netease_sdk.ts').sdk
-const { APIRememberCaller, SDKRequestGenerator } = require('./_sdk_utils')
-const Cache = require('../../cache')
+import { sdk } from '../../extensions/netease_sdk.ts'
+import { APIRememberCaller, SDKRequestGenerator } from './_sdk_utils.ts'
+import Cache from '../../cache.js'
 
 /**
  * Get DJ' Detail
  * @param {string} rid DJ ID
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getDJDetail = (rid, realIP) => {
+export const getDJDetail = (rid: string, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.dj_detail, {
     rid,
     realIP,
@@ -21,12 +21,16 @@ exports.getDJDetail = (rid, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache NoCache
  */
-exports.getDJDetailWithCache = (rid, realIP, nocache = false) => {
+export const getDJDetailWithCache = (
+  rid: string,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:dj:detail:' + rid,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getDJDetail, [rid, realIP]],
+    [getDJDetail, [rid, realIP]],
     true,
     {
       nocache,
@@ -39,7 +43,7 @@ exports.getDJDetailWithCache = (rid, realIP, nocache = false) => {
  * @param {number} id DJ Program ID
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getDJProgramDetail = (id, realIP) => {
+export const getDJProgramDetail = (id: number, realIP: string | undefined) => {
   return SDKRequestGenerator(sdk.dj_program_detail, { id, realIP })
 }
 
@@ -49,12 +53,16 @@ exports.getDJProgramDetail = (id, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache NoCache
  */
-exports.getDJProgramDetailWithCache = (id, realIP, nocache = false) => {
+export const getDJProgramDetailWithCache = (
+  id: number,
+  realIP: string | undefined,
+  nocache: boolean = false,
+) => {
   return Cache.remember(
     'nm:dj:program:info:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getDJProgramDetail, [id, realIP]],
+    [getDJProgramDetail, [id, realIP]],
     true,
     {
       nocache,
@@ -70,7 +78,13 @@ exports.getDJProgramDetailWithCache = (id, realIP, nocache = false) => {
  * @param {boolean} asc (optional) order type
  * @param {string|undefined} realIP Client RealIP
  */
-exports.getDJProgram = (rid, limit, offset, asc, realIP) => {
+export const getDJProgram = (
+  rid: number,
+  limit: number,
+  offset: number,
+  asc: boolean,
+  realIP: string | undefined,
+) => {
   return SDKRequestGenerator(sdk.dj_program, {
     rid,
     limit,
@@ -89,22 +103,20 @@ exports.getDJProgram = (rid, limit, offset, asc, realIP) => {
  * @param {string|undefined} realIP Client RealIP
  * @param {boolean} nocache NoCache
  */
-exports.getDJProgramWithCache = (
-  rid,
-  limit,
-  offset,
-  asc,
-  realIP,
-  nocache = false,
+export const getDJProgramWithCache = (
+  rid: number,
+  limit: number,
+  offset: number,
+  asc: boolean,
+  realIP: string | undefined,
+  nocache: boolean = false,
 ) => {
   return Cache.remember(
     `nm:dj:program:${rid}:${offset}:${limit}:${asc}`,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
-    [exports.getDJProgram, [rid, limit, offset, asc, realIP]],
+    [getDJProgram, [rid, limit, offset, asc, realIP]],
     true,
     { nocache },
   )
 }
-
-module.exports = exports

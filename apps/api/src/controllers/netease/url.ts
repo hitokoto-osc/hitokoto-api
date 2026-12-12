@@ -1,17 +1,18 @@
 // This module is intended to get the play url of ncm songs
-const Joi = require('joi')
-const { getSongsURLs } = require('./_sdk_song_wrapper')
+import type { Context } from 'koa'
+import Joi from 'joi'
+import { getSongsURLs } from './_sdk_song_wrapper.ts'
 
 // validation schema
-const { ValidateParams } = require('../../utils/response.ts')
-const { recoverRequest } = require('./_sdk_utils')
+import { ValidateParams } from '../../utils/response.ts'
+import { recoverRequest } from './_sdk_utils.ts'
 const schema = Joi.object({
   id: Joi.string(),
   ids: Joi.array().items(Joi.number().min(1).max(1000000000000000)).required(),
   br: Joi.number().valid(999000, 320000, 128000).default(320000), // flac, 320k, 128k
 })
 
-module.exports = async (ctx) => {
+export default async (ctx: Context) => {
   // handle the ids
   ctx.params.ids = ctx.params.id.split(',')
   const params = Object.assign({}, ctx.params, ctx.query, ctx.request.body)
