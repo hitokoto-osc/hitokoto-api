@@ -16,7 +16,7 @@ jobs:
     name: Docker smoke
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Build image
         run: docker build -f docker/mainline/Dockerfile -t hitokoto-api:ci .
       - name: Start the service
