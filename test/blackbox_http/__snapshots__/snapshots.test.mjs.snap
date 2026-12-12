@@ -1,0 +1,161 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`response snapshots > GET /?c=k 1`] = `
+{
+  "body": "{"id":4850,"uuid":"0a97af92-1467-4fa5-897d-426fc94a7fcc","hitokoto":"一本书上每多一个公式，就会减少一半读者。","type":"k","from":"名人名言","from_who":"霍金","creator":"坐凳人","creator_uid":4832,"reviewer":1044,"commit_from":"web","created_at":"1581041131","length":20}",
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?c=k&callback=cb 1`] = `
+{
+  "body": ";cb("{\\"id\\":4850,\\"uuid\\":\\"0a97af92-1467-4fa5-897d-426fc94a7fcc\\",\\"hitokoto\\":\\"一本书上每多一个公式，就会减少一半读者。\\",\\"type\\":\\"k\\",\\"from\\":\\"名人名言\\",\\"from_who\\":\\"霍金\\",\\"creator\\":\\"坐凳人\\",\\"creator_uid\\":4832,\\"reviewer\\":1044,\\"commit_from\\":\\"web\\",\\"created_at\\":\\"1581041131\\",\\"length\\":20}");",
+  "status": 200,
+  "type": "text/javascript; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?c=k&callback=cb&encode=text 1`] = `
+{
+  "body": ";cb("一本书上每多一个公式，就会减少一半读者。");",
+  "status": 200,
+  "type": "text/javascript; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?c=k&charset=gbk 1`] = `
+{
+  "body": "{"id":4850,"uuid":"0a97af92-1467-4fa5-897d-426fc94a7fcc","hitokoto":"一本书上每多一个公式，就会减少一半读者。","type":"k","from":"名人名言","from_who":"霍金","creator":"坐凳人","creator_uid":4832,"reviewer":1044,"commit_from":"web","created_at":"1581041131","length":20}",
+  "status": 200,
+  "type": "application/json; charset=gbk",
+}
+`;
+
+exports[`response snapshots > GET /?c=k&encode=js 1`] = `
+{
+  "body": "(function hitokoto(){var hitokoto="一本书上每多一个公式，就会减少一半读者。";var dom=document.querySelector('.hitokoto');Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()",
+  "status": 200,
+  "type": "application/javascript; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?c=k&encode=js&select=%23hitokoto 1`] = `
+{
+  "body": "(function hitokoto(){var hitokoto="一本书上每多一个公式，就会减少一半读者。";var dom=document.querySelector('#hitokoto');Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()",
+  "status": 200,
+  "type": "application/javascript; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?c=k&encode=text 1`] = `
+{
+  "body": "一本书上每多一个公式，就会减少一半读者。",
+  "status": 200,
+  "type": "text/plain; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?c=zzz 1`] = `
+{
+  "body": {
+    "data": [],
+    "message": "很抱歉，没有分类有句子符合长度区间。",
+    "status": 400,
+    "ts": "<number>",
+  },
+  "status": 400,
+  "type": "application/json; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /?min_length=50&max_length=10 1`] = `
+{
+  "body": {
+    "data": [],
+    "message": "\`max_length\` 不能小于 \`min_length\`！",
+    "status": 400,
+    "ts": "<number>",
+  },
+  "status": 400,
+  "type": "application/json; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /nope 1`] = `
+{
+  "body": {
+    "message": "Not Found",
+    "name": "NotFoundError",
+    "status": 404,
+  },
+  "status": 404,
+  "type": "application/json; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /ping 1`] = `
+{
+  "body": {
+    "data": {},
+    "message": "ok",
+    "status": 200,
+    "ts": "<number>",
+  },
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+}
+`;
+
+exports[`response snapshots > GET /status (shape) 1`] = `
+{
+  "body": {
+    "copyright": "<string>",
+    "feedback": {
+      "Kuertianshi": "<string>",
+      "a632079": "<string>",
+      "ada": "<string>",
+      "freejishu": "<string>",
+    },
+    "message": "<string>",
+    "name": "<string>",
+    "now": "<string>",
+    "server_id": "<string>",
+    "server_status": {
+      "hitokoto": {
+        "category": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+          "k",
+          "l",
+        ],
+        "last_updated": 1796654643553,
+        "total": 46,
+      },
+      "load": [
+        "<number>",
+        "<number>",
+        "<number>",
+      ],
+      "memory": {
+        "free": "<number>",
+        "total": "<number>",
+        "usage": "<number>",
+      },
+    },
+    "ts": "<number>",
+    "version": "<string>",
+    "website": "<string>",
+  },
+  "status": 200,
+  "type": "application/json; charset=utf-8",
+}
+`;
