@@ -54,7 +54,7 @@
       "matchPackageNames": ["koa-helmet", "helmet"]
     },
     {
-      "description": "Our own packages: no release-age wait (pnpm exempts them too), never automerge",
+      "description": "Our own packages (the bundle parser is 0.x, pinned exactly; in no group, so each gets its own PR): no release-age wait (pnpm exempts them too), never automerge",
       "matchPackageNames": ["@hitokoto/*"],
       "minimumReleaseAge": null,
       "automerge": false

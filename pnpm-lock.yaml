@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@hitokoto/bundle-parser':
+        specifier: 0.1.0
+        version: 0.1.0
       '@hitokoto/koa-jsonp':
         specifier: 3.0.7
         version: 3.0.7
@@ -285,9 +288,6 @@ importers:
       '@commitlint/config-conventional':
         specifier: 17.8.1
         version: 17.8.1
-      '@hitokoto/bundle-parser':
-        specifier: 0.1.0
-        version: 0.1.0
       ajv:
         specifier: 8.20.0
         version: 8.20.0
