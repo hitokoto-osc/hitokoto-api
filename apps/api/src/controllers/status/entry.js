@@ -12,7 +12,7 @@ module.exports = async (ctx) => {
   const requests = getRequestsStats()
   const memoryUsage = getMemoryUsage()
   ctx.body = {
-    name: pkg.name,
+    name: 'hitokoto', // the package is @hitokoto/api; the API keeps its name
     version: pkg.version,
     message: 'Love us? donate at https://hitokoto.cn/donate',
     website: 'https://hitokoto.cn',

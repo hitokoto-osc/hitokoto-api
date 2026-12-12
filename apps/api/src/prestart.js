@@ -169,9 +169,7 @@ function printCopyright() {
   console.log(
     chalk.bgBlue(
       chalk.black(
-        ' ' +
-          pkg.name +
-          ' v' +
+        ' hitokoto v' +
           pkg.version +
           ' © ' +
           date.getFullYear() +

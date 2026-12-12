@@ -88,7 +88,7 @@ jobs:
       - name: Lint
         run: pnpm lint
       - name: Check generated manifests
-        run: node scripts/gen-manifest.js --check
+        run: node apps/api/scripts/gen-manifest.js --check
 
   audit:
     name: Audit (report only)

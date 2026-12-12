@@ -1,4 +1,5 @@
 node_modules
+**/node_modules
 npm-debug.log
 Dockerfile*
 docker-compose*
@@ -12,5 +13,8 @@ README.md
 LICENSE
 .vscode
 data
+**/data
 coverage
+**/coverage
 dist
+**/dist

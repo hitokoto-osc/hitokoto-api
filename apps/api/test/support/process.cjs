@@ -21,7 +21,12 @@ const STARTUP_TIMEOUT =
  */
 function resolveCommand() {
   if (process.env.HITOKOTO_TEST_BINARY) {
-    return { command: path.resolve(process.env.HITOKOTO_TEST_BINARY), args: [] }
+    // relative to where `pnpm test` was typed (pnpm -F runs in apps/api)
+    const base = process.env.INIT_CWD || process.cwd()
+    return {
+      command: path.resolve(base, process.env.HITOKOTO_TEST_BINARY),
+      args: [],
+    }
   }
   const runtime = process.env.HITOKOTO_TEST_RUNTIME || 'node'
   const command = runtime === 'node' ? process.execPath : runtime

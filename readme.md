@@ -41,12 +41,12 @@
 ## 日记
 
 * 调试日记，警告信息都会打印在 `Console`
-* 日记文件只保存 `error`，保存在 `./data/logs/hitokoto_error.log`
-* 请求计数由主进程汇总，定期保存到 `./data/requests.json`，重启后恢复（按秒的历史不保存，重启后 `/status` 中的 `past_*` 和统计图需要一段时间才会有值）
+* 日记文件只保存 `error`，保存在数据目录的 `logs/hitokoto_error.log`
+* 请求计数由主进程汇总，定期保存到数据目录的 `requests.json`，重启后恢复（按秒的历史不保存，重启后 `/status` 中的 `past_*` 和统计图需要一段时间才会有值）
 
 ## 句子数据
 
-* 句子保存在数据目录的 `sentences/` 下（默认 `./data/sentences`，可用 `HITOKOTO_DATA_DIR` 指定数据目录），每个版本一个快照目录，`current` 文件指向正在使用的版本。各 Worker 把句子读进内存，Redis 不再保存句子。
+* 句子保存在数据目录的 `sentences/` 下（数据目录默认是 `apps/api/data`，可用 `HITOKOTO_DATA_DIR` 指定），每个版本一个快照目录，`current` 文件指向正在使用的版本。各 Worker 把句子读进内存，Redis 不再保存句子。
 * 启动时如果已有快照，直接用它启动，随后在后台同步；只有第一次启动（没有任何快照）时才会先下载，失败则退出。
 * 默认每 30 分钟检查一次更新（`sentences.sync_cron`）。新版本先完整下载并校验，通过后才切换；失败时继续使用当前版本。
 * 离线部署：把 [sentences-bundle](https://github.com/hitokoto-osc/sentences-bundle) 检出到本地，配置 `sentences.local_dir` 指向它即可，不访问网络。
@@ -56,14 +56,16 @@
 
 ### 常规使用
 
-首先配置好 Node.js 环境（>=24.12，推荐当前 LTS），以及 [pnpm](https://pnpm.io/installation)（例如 `npm i -g pnpm`；pnpm 会自动切换到 `package.json` 中 `packageManager` 指定的版本）。也可以用 [Bun](https://bun.sh) 运行：`bun core.js`。  
+首先配置好 Node.js 环境（>=24.12，推荐当前 LTS），以及 [pnpm](https://pnpm.io/installation)（例如 `npm i -g pnpm`；pnpm 会自动切换到 `package.json` 中 `packageManager` 指定的版本）。也可以用 [Bun](https://bun.sh) 运行：`bun apps/api/core.js`。  
 **请注意：本项目使用 pnpm 管理依赖（锁文件为 `pnpm-lock.yaml`），不支持使用 npm、Yarn 安装依赖。**  
 
 1. 克隆仓库 `git clone https://github.com/hitokoto-osc/hitokoto-api.git your_workdir`
 2. 进入仓库 `cd your_workdir`
 3. 安装依赖 `pnpm install --prod --frozen-lockfile`
-4. 复制配置 `cp config.example.yml ./data/config.yml`，根据需要对其进行配置。
-5. 启动程序 `pnpm start`（或 `node core.js`）
+4. 复制配置 `cp apps/api/config.example.yml apps/api/data/config.yml`，根据需要对其进行配置。
+5. 启动程序 `pnpm start`（或 `node apps/api/core.js`）
+
+仓库是 pnpm workspace：服务本体在 `apps/api`（包名 `@hitokoto/api`），根目录的 `pnpm test`、`pnpm start` 等脚本会转给它。
 
 ### 单文件可执行程序
 

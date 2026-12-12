@@ -6,7 +6,7 @@
 
 - Node.js 要求 **>= 24.12**（`engines`）。也可以用 Bun，或者 Releases 中的单文件程序。
 - 包管理器换成 pnpm（`packageManager` 指定版本），依赖从 npm 官方源安装。
-- Docker 镜像基于 `node:26-alpine`，启动命令为 `node core.js`；不再发布 `alinode-*` 镜像。
+- Docker 镜像基于 `node:26-alpine`，工作目录为 `/usr/src/app/apps/api`，启动命令为 `node core.js`，数据目录仍是 `/usr/src/app/data`（`HITOKOTO_DATA_DIR`）；不再发布 `alinode-*` 镜像。
 
 ## 句子数据（破坏性变更）
 
