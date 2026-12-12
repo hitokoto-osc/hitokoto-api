@@ -303,8 +303,8 @@ importers:
         specifier: 0.3.0
         version: 0.3.0
       koa-router:
-        specifier: 12.0.0
-        version: 12.0.0
+        specifier: 14.0.0
+        version: 14.0.0(supports-color@5.5.0)
       lodash:
         specifier: 4.17.21
         version: 4.17.21
@@ -1674,6 +1674,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -2449,9 +2450,9 @@ packages:
   koa-query-pretty@0.3.0:
     resolution: {integrity: sha512-w9/oTLi+EPiEEYCzIOeDPOz7sXZEylYknBo4yRZ2l0nDvf1uoNZHr6Z4srHKWt3rNOF2dvjMrDVpwDQN0La3VQ==}
 
-  koa-router@12.0.0:
-    resolution: {integrity: sha512-zGrdiXygGYW8WvrzeGsHZvKnHs4DzyGoqJ9a8iHlRkiwuEAOAPyI27//OlhoWdgFAEIM3qbUgr0KCuRaP/TCag==}
-    engines: {node: '>= 12'}
+  koa-router@14.0.0:
+    resolution: {integrity: sha512-Ue8f/PRsLLNm6b7y+eS6xkqvsG2xH11d2VB1HPcfdfW6p5736kCHf2pXaq8q9XPQ01x0Dk7V/P5Il9pe+tGTxA==}
+    engines: {node: '>= 20'}
     deprecated: 'Please use @koa/router instead, starting from v9! '
 
   koa@2.14.2:
@@ -2950,8 +2951,8 @@ packages:
   path-to-regexp@0.1.7:
     resolution: {integrity: sha512-5DFkuoqlv1uYQKxy8omFBeJPQcdoE07Kv2sferDCrAq1ohOU+MSDswDIbnx3YAM60qIOnYa53wBhXW0EbMonrQ==}
 
-  path-to-regexp@6.2.1:
-    resolution: {integrity: sha512-JLyh7xT1kizaEvcaXOQwOc2/Yhw6KZOvPf1S8401UyLk86CU79LN3vl7ztXGm/pZ+YjoyAJ4rxmHwbkBXJX+yw==}
+  path-to-regexp@8.4.2:
+    resolution: {integrity: sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA==}
 
   path-type@4.0.0:
     resolution: {integrity: sha512-gDKb8aZMDeD/tZWs9P6+q0J9Mwkdl6xMV8TjnGP3qJVJ06bdMgkbBlLU8IdfOsIsFz2BW1rNVT3XuNEl8zPAvw==}
@@ -5881,12 +5882,14 @@ snapshots:
 
   koa-query-pretty@0.3.0: {}
 
-  koa-router@12.0.0:
+  koa-router@14.0.0(supports-color@5.5.0):
     dependencies:
+      debug: 4.4.3(supports-color@5.5.0)
       http-errors: 2.0.0
       koa-compose: 4.1.0
-      methods: 1.1.2
-      path-to-regexp: 6.2.1
+      path-to-regexp: 8.4.2
+    transitivePeerDependencies:
+      - supports-color
 
   koa@2.14.2(supports-color@5.5.0):
     dependencies:
@@ -6397,7 +6400,7 @@ snapshots:
 
   path-to-regexp@0.1.7: {}
 
-  path-to-regexp@6.2.1: {}
+  path-to-regexp@8.4.2: {}
 
   path-type@4.0.0: {}
 
