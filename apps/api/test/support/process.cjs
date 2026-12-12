@@ -64,12 +64,12 @@ const tempDataDir = () =>
  * Returns the child plus `exited`, a promise of { code, signal }, and
  * `dataDir`.
  */
-function spawnCore(env = {}) {
+function spawnCore(env = {}, options = []) {
   const dataDir = env.HITOKOTO_DATA_DIR ?? tempDataDir()
   const { command, args } = resolveCommand()
   console.log(`
 [process] starting: ${command} ${args.join(' ')}`)
-  const core = spawn(command, args, {
+  const core = spawn(command, [...args, ...options], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -77,7 +77,7 @@ function spawnCore(env = {}) {
       url: 'https://v1.hitokoto.cn',
       api_name: 'sh-01-X23Hwoc',
       workers: 1, // only setup 1 worker
-      'requests.hosts': "['127.0.0.1:8000']",
+      'requests.hosts': '["v1.hitokoto.cn"]',
       // no internet: sentences from the fixture server, no update check,
       // nothing sent to Sentry
       'sentences.index_url': `${bundleURL('v1.0.0')}version.json`,

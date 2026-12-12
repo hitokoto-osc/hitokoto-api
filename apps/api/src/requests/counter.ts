@@ -192,23 +192,66 @@ export function load(file: string): Totals | null {
   }
 }
 
-/** Write the totals atomically (tmp file, then rename). */
-export async function save(file: string, counter: RequestCounter) {
+// Serialize periodic writes per file. An exit save supersedes the queue,
+// including a write already in flight.
+interface SaveQueue {
+  next?: RequestCounter
+  done: Promise<void>
+}
+const pending = new Map<string, SaveQueue>()
+
+// Coalesce ticks while the disk is busy. There is at most one writer and
+// one pending set of totals per file, even on a very slow volume.
+export function save(file: string, counter: RequestCounter): Promise<void> {
+  const active = pending.get(file)
+  if (active) {
+    active.next = counter
+    return active.done
+  }
+
+  const queue: SaveQueue = {
+    next: counter,
+    done: Promise.resolve().then(drain),
+  }
+  const current = () => pending.get(file) === queue
+  async function drain() {
+    try {
+      while (queue.next && current()) {
+        const next = queue.next
+        delete queue.next
+        await savePeriodic(file, next, current)
+      }
+    } finally {
+      if (current()) pending.delete(file)
+    }
+  }
+  pending.set(file, queue)
+  return queue.done
+}
+
+async function savePeriodic(
+  file: string,
+  counter: RequestCounter,
+  current: () => boolean,
+) {
   await fsp.mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
   await fsp.writeFile(
     tmp,
     JSON.stringify({ ...counter.toJSON(), saved_at: new Date().toISOString() }),
   )
-  await fsp.rename(tmp, file)
+  // No await between checking for an exit save and committing the file.
+  if (current()) fs.renameSync(tmp, file)
+  else await fsp.rm(tmp, { force: true })
 }
 
 /** Same as save(), synchronously (on exit). */
 export function saveSync(file: string, counter: RequestCounter) {
+  pending.delete(file)
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(
-    `${file}.tmp`,
+    `${file}.exit.tmp`,
     JSON.stringify({ ...counter.toJSON(), saved_at: new Date().toISOString() }),
   )
-  fs.renameSync(`${file}.tmp`, file)
+  fs.renameSync(`${file}.exit.tmp`, file)
 }

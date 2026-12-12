@@ -82,6 +82,14 @@ describe('GET /?c=a', () => {
 })
 
 describe('GET /?encode=js', () => {
+  test('serializes the entire selector as one string', async () => {
+    const select = '[title="it\'s \\\\fine"]\n'
+    const res = await api().get('/').query({ encode: 'js', select }).expect(200)
+    expect(res.text).toContain(
+      `document.querySelector(${JSON.stringify(select)});`,
+    )
+  })
+
   test('check response', async () => {
     const response = await api()
       .get('/?encode=js')
@@ -92,7 +100,7 @@ describe('GET /?encode=js', () => {
     expect(response.text).toMatch(
       // `s`: the fixture text may contain U+2028, which `.` does not match
       // eslint-disable-next-line no-useless-escape
-      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\('\.hitokoto'\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/s,
+      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\("\.hitokoto"\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/s,
     )
   })
 })
@@ -108,7 +116,7 @@ describe('GET /?encode=js&select=%23hitokoto', () => {
     expect(response.text).toMatch(
       // `s`: the fixture text may contain U+2028, which `.` does not match
       // eslint-disable-next-line no-useless-escape
-      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\('#hitokoto'\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/s,
+      /\(function hitokoto\(\){var hitokoto="(.*)"\;var dom=document\.querySelector\("#hitokoto"\);Array\.isArray\(dom\)\?dom\[0\]\.innerText=hitokoto:dom.innerText=hitokoto;}\)\(\)/s,
     )
   })
 })

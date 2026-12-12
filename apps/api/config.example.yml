@@ -23,11 +23,11 @@ server: # 配置 HTTP 服务的信息
 sentences: # 句子库的同步（数据保存在数据目录的 sentences/ 下）
   index_url: https://sentences-bundle.hitokoto.cn/version.json # 句子包索引（version.json）的地址
   files_url: https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/ # 句子包文件的地址，{bundle_version} 会替换为索引中的版本；留空则与索引同目录
-  local_dir: '' # 非空时从这个本地句子包目录导入，不访问网络（离线部署）
+  local_dir: '' # 非空时从本地导入句子；关闭版本检查另设 HITOKOTO_NO_UPDATE_CHECK=1
   integrity: required # required：句子包的文件必须带 sha256/size（协议 1.0.1），否则拒绝；auto：带了就校验，不带只校验结构
   retain: 2 # 本地保留的快照数
   timeout_ms: 30000 # 每个请求的超时（毫秒）
-  max_file_bytes: 67108864 # 单个文件的大小上限（字节）
+  max_file_bytes: 67108864 # 镜像文件的单文件上限（字节），不含初始索引
   startup_retries: 3 # 没有本地快照时，启动同步的尝试次数
   reload_jitter_ms: 1000 # 句子更新后，各 Worker 重新加载前随机等待的上限（毫秒）
   sync_cron: '1 */30 * * * *' # 检查句子包更新的时间（cron 表达式，含秒）
@@ -38,7 +38,7 @@ workers: 0 # 启动 Worker 数目。0 表示启动和 CPU 核心数相同数量�
 extensions: # 控制扩展
   netease: true # 网易云音乐接口
 requests:
-  enabled: true # 是否启用请求数目统计
+  # 请求数始终统计，旧配置 requests.enabled 无效
   save_interval_ms: 10000 # 累计请求数写入数据目录 requests.json 的间隔（毫秒）
   hosts: # 需要单独统计的主机名
     - v1.hitokoto.cn

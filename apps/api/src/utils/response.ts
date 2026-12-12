@@ -6,12 +6,14 @@ import type { Schema, ValidationError } from 'joi'
  * return false.
  */
 export async function ValidateParams(
-  rawObject: unknown,
+  rawObject: Record<string, unknown>,
   schema: Schema,
   ctx: Context,
 ): Promise<boolean> {
   try {
-    await schema.validateAsync(rawObject)
+    // Callers pass a fresh object merged from route, query and body.
+    const value = await schema.validateAsync(rawObject)
+    Object.assign(rawObject, value)
     return true
   } catch (err) {
     const e = err as ValidationError

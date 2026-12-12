@@ -10,12 +10,9 @@ export interface LyricParams {
 }
 
 export const getLyric = async (id: number, params: LyricParams) => {
-  const { realIP } = params
-  const lyricCache = await Cache.get('nm:lyric:' + id)
-  const lyric =
-    lyricCache && lyricCache.code && lyricCache.code === 200
-      ? lyricCache
-      : await getSongLyricWithCache(id, realIP)
+  // Use the same versioned key as the lyric endpoint. Legacy entries can
+  // contain comments, including in the derived summary cache.
+  const lyric = await getSongLyricWithCache(id, params.realIP, params.nocache)
   if (!lyric || !lyric.code || lyric.code !== 200) {
     throw new ResponseValidationException('获取歌词错误，操作失败。', {
       statusCode: lyric ? lyric.code : -1,
@@ -37,7 +34,7 @@ export const getLyric = async (id: number, params: LyricParams) => {
 export const getLyricWithCache = (id: number, params: LyricParams) => {
   const { isSerious, nocache } = params
   return Cache.remember(
-    'nm:lyricSeries:' + id,
+    'nm:lyricSeries:v2:' + id,
     isSerious
       ? 60 * 60 * 24 * 7 // 7 Days
       : 60 * 60 * 2, // 2 Hours

@@ -39,6 +39,8 @@ const RecoverError: Middleware = async (ctx, next) => {
     await next()
     // future proof status
     if (shouldThrow404(ctx.status, ctx.body)) ctx.throw(404)
+    if (ctx.status >= 500)
+      logging.logger.error(`${ctx.method} ${ctx.path} returned ${ctx.status}`)
   } catch (err) {
     const e = err as HttpError
     // Format and set body

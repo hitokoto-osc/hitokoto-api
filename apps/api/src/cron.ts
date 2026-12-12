@@ -70,7 +70,7 @@ async function load() {
 
 const isDev = process.env?.dev === 'true'
 
-prestart.loadAsync(null, true, isDev).then(async () => {
+prestart.loadAsync(process.env.config_file, true, isDev).then(async () => {
   await load()
   // sync once right away (doc#79 Q26): the service may have started from
   // an older local snapshot

@@ -51,6 +51,8 @@ const handleData: Record<Encode, (hit: Hit, select: string) => string> = {
   js: (hit, select) =>
     `(function hitokoto(){var hitokoto=${JSON.stringify(
       hit.text,
-    )};var dom=document.querySelector('${select}');Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()`,
+    )};var dom=document.querySelector(${JSON.stringify(
+      select,
+    )});Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;})()`,
   text: (hit) => hit.text,
 }

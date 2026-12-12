@@ -7,7 +7,7 @@ const nconf = require('nconf')
 
 describe('tracing', () => {
   beforeAll(() => {
-    // Telemetry off: Sentry.init gets no DSN and never sends anything.
+    // Telemetry off: no Sentry client is initialized.
     nconf.overrides({
       telemetry: { error: false, performance: false, debug: false },
       version: 'test',

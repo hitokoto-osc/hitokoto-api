@@ -13,7 +13,8 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import fsp from 'node:fs/promises'
+import { describe, expect, test, vi } from 'vitest'
 import {
   FIXTURES_DIR as FIXTURES,
   BASE_URL,
@@ -311,6 +312,63 @@ describe('startup (Q26)', () => {
       logger: quiet,
     })
     expect(ready).toEqual({ pointer, synced: false })
+  })
+
+  test('a corrupt sole snapshot is rebuilt even at the same version', async () => {
+    const options = { root: tempRoot(), ...http('v1.0.1'), startupRetries: 1 }
+    const { pointer } = await snapshot.sync(options)
+    writeFileSync(join(options.root, pointer.dir, 'sentences/a.json'), '[]')
+    expect((await snapshot.prepareStartup(options)).synced).toBe(true)
+    expect(await snapshot.resolveStartup(options)).toMatchObject({
+      dir: pointer.dir,
+    })
+  })
+
+  test('tightening auto to required rejects the same unsigned version', async () => {
+    const root = tempRoot()
+    await snapshot.sync({ root, ...http('v1.0.0') })
+    await expect(
+      snapshot.prepareStartup({
+        root,
+        ...http('v1.0.0'),
+        integrity: 'required',
+        startupRetries: 1,
+      }),
+    ).rejects.toMatchObject({ code: 'MissingIntegrity' })
+  })
+
+  test('a broken sole snapshot still prevents rollback', async () => {
+    const root = tempRoot()
+    const { pointer } = await snapshot.sync({ root, ...http('v1.0.1') })
+    writeFileSync(join(root, pointer.dir, 'categories.json'), '[')
+    await expect(
+      snapshot.prepareStartup({ root, ...http('v1.0.0'), startupRetries: 1 }),
+    ).rejects.toMatchObject({ code: 'SourceOlder' })
+    expect(snapshot.readPointer(root)).toEqual(pointer)
+  })
+
+  test('failed GC warns but still returns the committed update for IPC', async () => {
+    const root = tempRoot()
+    const { pointer } = await snapshot.sync({ root, ...http('v1.0.0') })
+    const log = recorder()
+    const rm = fsp.rm
+    const spy = vi.spyOn(fsp, 'rm').mockImplementation(async (p, opts) => {
+      if (p === join(root, pointer.dir)) throw new Error('busy')
+      return rm(p, opts)
+    })
+    try {
+      const result = await snapshot.sync({
+        root,
+        ...http('v1.0.1'),
+        logger: log.logger,
+        retain: 1,
+      })
+      expect(result.status).toBe('updated')
+      expect(snapshot.readPointer(root)).toEqual(result.pointer)
+      expect(log.lines.join(' ')).toContain('cleanup failed: busy')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   test('a broken current snapshot falls back to the previous one', async () => {

@@ -88,6 +88,7 @@ async function startSentences() {
   const config = sentencesConfig((key) => nconf.get(key), paths.DATA_DIR)
   const store = new SentenceStore({
     root: config.root,
+    integrity: config.integrity,
     jitterMs: config.reloadJitterMs,
   })
   store.on('loaded', (data) => send({ key: messages.LOADED, data }))
@@ -143,8 +144,6 @@ process.on('message', ({ key, data }: { key?: string; data?: any }) => {
       .then(async () => {
         await startSentences()
         await StartWebServer(isDev, data.port, data.accept, data.hosts ?? [])
-      })
-      .finally(() => {
         logging.logger.verbose(
           '[http.Worker] server worker is started successfully.',
         )

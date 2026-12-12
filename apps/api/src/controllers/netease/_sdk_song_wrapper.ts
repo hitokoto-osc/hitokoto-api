@@ -81,7 +81,7 @@ export const getLyricWithCache = (
   nocache: boolean = false,
 ) => {
   return Cache.remember(
-    'nm:lyric:' + id,
+    'nm:lyric:v2:' + id,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
     [getLyric, [id, realIP]],
@@ -102,7 +102,7 @@ export const getSongComment = (
   id: number,
   limit: number,
   offset: number,
-  before: number,
+  before: number | undefined,
   realIP: string | undefined,
 ) => {
   return SDKRequestGenerator(sdk.comment_music, {
@@ -117,7 +117,6 @@ export const getSongComment = (
 /**
  * Get Song's comments with Cache
  * @param {number} id Song id
- * @param {number} id Song id
  * @param {number} limit (optional) body limit
  * @param {number} offset (optional) offset
  * @param {number} before (optional) refer to: 分页参数，取上一页最后一项的 time 获取下一页数据(获取超过5000条评论的时候需要用到)
@@ -128,12 +127,12 @@ export const getSongCommentWithCache = (
   id: number,
   limit: number,
   offset: number,
-  before: number,
+  before: number | undefined,
   realIP: string | undefined,
   nocache: boolean = false,
 ) => {
   return Cache.remember(
-    'nm:lyric:' + id,
+    `nm:comment:${id}:${limit}:${offset}:${before ?? ''}`,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
     [getSongComment, [id, limit, offset, before, realIP]],

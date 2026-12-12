@@ -29,7 +29,7 @@
 |---|---|
 | `remote_sentences_url`（已删除） | `sentences.index_url`（索引，默认 `https://sentences-bundle.hitokoto.cn/version.json`）和 `sentences.files_url`（文件，默认按版本固定的 jsDelivr 地址 `…/sentences-bundle@v{bundle_version}/`）。自建句子包：把两者指向自己的地址；`files_url` 留空表示与索引同目录 |
 | `sentences_ab_switcher`（已删除） | 无 |
-| — | `sentences.local_dir`：从本地句子包目录导入（离线部署） |
+| — | `sentences.local_dir`：从本地句子包目录导入。离线部署另设 `HITOKOTO_NO_UPDATE_CHECK=1` 关闭 GitHub 版本检查，并关闭遥测和网易云等联网功能 |
 | — | `sentences.integrity`：`required`（默认，文件必须带 sha256/size）或 `auto`（带了就校验） |
 | — | `sentences.retain`、`timeout_ms`、`max_file_bytes`、`startup_retries`、`reload_jitter_ms`、`sync_cron` |
 
@@ -40,14 +40,17 @@
 - Redis 配置了但连不上时，仍然会在多次失败后退出；没配置时不会尝试连接。
 - 请求计数改由主进程汇总，每 `requests.save_interval_ms`（默认 10 秒）保存到数据目录的 `requests.json`；升级后第一次启动会从旧的 Redis 键导入一次累计值（仅在配置了 Redis 时）。
   - 计数是**每个实例各自统计**。以前多个实例共用一个 Redis 时，实际上是后写的覆盖先写的，并不是合计。
-  - 按秒的历史不再保存，重启后 `/status` 的 `past_minute`、`past_hour`、`past_day` 和统计图在对应时间过去之前为 `null`。
+  - 按秒的历史不再保存，重启后 `/status` 的 `past_minute`、`past_hour`、`past_day` 在历史不足时为 `null`。统计图返回数组，缺少历史的点为 `null`，但 `requests.hosts[主机名].day_map` 的首点在缺少历史时为 `0`。
   - 不再每秒向 Redis 写两个键（稳态约 18 万个 `cache:requests:count:*` 键），旧键会按 TTL 自行过期。
 - `docker-compose.yml` 中的 `redis` 服务放进了 `redis` profile，默认不启动。
 
 ## 接口行为
 
 - `GET /` 不再出现“伪 400”：以前按分类抽取时，可能抽到一个长度范围有重叠、但区间内实际没有句子的分类，返回 400；现在只在区间内确实有句子的分类中抽取。抽取分布（先在分类间均匀，再在分类内均匀）不变。
+- `GET /?encode=js` 输出的 `querySelector` 参数改用 JSON 双引号字符串，选择器中的引号、反斜杠和换行会转义。按文本匹配旧单引号格式的客户端需同步调整。
 - 网易云接口修复：
+  - 请求参数使用校验转换后的值。数字和布尔值按类型传递，例如 `nocache=false` 可读取缓存，`quick=false` 不启用快速查询。搜索类型统一转为大写，省略参数时采用各接口的默认值。
+  - 歌词和评论使用独立缓存。评论按 `limit`、`offset`、`before` 区分页，歌单按 `s` 区分。曾混用的旧缓存键不再读取，无需清空 Redis。
   - `/nm/album/:id` 以前返回的是歌手信息（调用错了上游接口），现在返回专辑信息（`album`、`songs`）。
   - `/nm/mv/:mvid` 在缓存未命中时会一直调用自己，请求得不到响应；现在正常返回。
   - `/nm/url/mv/:mvid` 以前跳转到错误的地址（`Location: 301`），现在以 301 跳转到 `/nm/mv/:mvid`。

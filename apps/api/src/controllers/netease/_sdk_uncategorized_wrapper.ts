@@ -105,7 +105,7 @@ export const getPlaylistDetailWithCache = (
   nocache: boolean = false,
 ) => {
   return Cache.remember(
-    'nm:playlist:' + id,
+    `nm:playlist:${id}:${s}`,
     60 * 60 * 2, // 2 Hours
     APIRememberCaller,
     [getPlaylistDetail, [id, s, realIP]],
