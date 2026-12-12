@@ -1,0 +1,58 @@
+[
+  {
+    "id": 313,
+    "uuid": "305b213a-d90b-4405-b557-d34912d4000d",
+    "hitokoto": "但是，这一次你将不再孤独。",
+    "type": "d",
+    "from": "魔法禁书目录",
+    "from_who": null,
+    "creator": "liyulong729",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1468949195",
+    "length": 13
+  },
+  {
+    "id": 311,
+    "uuid": "a0a3bf4d-3f48-4a31-b3f7-486c0b5788df",
+    "hitokoto": "控兄是我的个性的同时，也是勋章！",
+    "type": "d",
+    "from": "就算是哥只要有爱就没问题吧",
+    "from_who": null,
+    "creator": "萧",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1468949194",
+    "length": 16
+  },
+  {
+    "id": 312,
+    "uuid": "6565dfd9-63a7-47a1-9ccd-049906426fcf",
+    "hitokoto": "想要成为无论多么悲伤的时候，也能够漂亮微笑的人吧。",
+    "type": "d",
+    "from": "文学少女",
+    "from_who": null,
+    "creator": "砕月",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1468949194",
+    "length": 25
+  },
+  {
+    "id": 1068,
+    "uuid": "4cb45bec-1e14-44b3-982c-ea02df3159f7",
+    "hitokoto": "友情其实和爱情一样，很多的时候，距离才可以让彼此更懂得彼此。",
+    "type": "d",
+    "from": "左手倒影右手年华",
+    "from_who": "郭敬明",
+    "creator": "863885806",
+    "creator_uid": 0,
+    "reviewer": 0,
+    "commit_from": "web",
+    "created_at": "1481086547",
+    "length": 30
+  }
+]
