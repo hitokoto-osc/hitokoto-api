@@ -2,7 +2,7 @@
 const Joi = require('joi')
 const { getPictureURL } = require('./_sdk_wrapper')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const schema = Joi.object({
   id: Joi.string().required(),
   height: Joi.number().default(300),

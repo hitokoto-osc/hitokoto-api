@@ -1,4 +1,3 @@
-'use strict'
 // Request counters, kept by the primary (doc#79 Phase 4, Q17).
 //
 // Workers report their increments every second; the primary adds them up,
@@ -7,12 +6,12 @@
 // same arithmetic the Redis-based version did). The totals (not the
 // history) are saved to DATA_DIR/requests.json now and then and restored
 // at startup.
-const fs = require('fs')
-const fsp = require('fs/promises')
-const path = require('path')
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
 
 // hosts listed in /status (when they have requests)
-const LIMITED_HOSTS = [
+export const LIMITED_HOSTS = [
   // hitokoto.cn
   'v1.hitokoto.cn',
   'api.hitokoto.cn',
@@ -24,26 +23,58 @@ const LIMITED_HOSTS = [
 ]
 
 const HOUR = 3600
-const SLOTS = 25 * HOUR + 2 * 60 // 25 hours of seconds, plus a margin
+export const SLOTS = 25 * HOUR + 2 * 60 // 25 hours of seconds, plus a margin
 
-const seconds = (ms) => Math.floor(ms / 1000)
+type Count = number | null
+
+/** The `requests` block of /status. */
+export interface Summary {
+  all: {
+    total: number
+    past_minute: Count
+    past_hour: Count
+    past_day: Count
+    day_map: Count[]
+    five_minutes_map: Count[]
+  }
+  hosts: Record<
+    string,
+    {
+      total: number
+      past_minute: Count
+      past_hour: Count
+      past_day: Count
+      day_map: Count[]
+    }
+  >
+}
+
+/** One worker report, or the saved totals. */
+export interface Totals {
+  all?: number
+  hosts?: Record<string, number>
+}
+
+const seconds = (ms: number) => Math.floor(ms / 1000)
 // a - b, or null when either is unknown (what parseInt(undefined) gave)
-const diff = (a, b) =>
+const diff = (a: Count | undefined, b: Count | undefined): Count =>
   a == null || b == null || Number.isNaN(a) || Number.isNaN(b) ? null : a - b
 
-class RequestCounter {
-  constructor({ now = Date.now } = {}) {
+export class RequestCounter {
+  readonly now: () => number
+  total = 0
+  hosts: Record<string, number> = {} // host -> total
+  readonly stamps = new Float64Array(SLOTS).fill(-1) // second of each slot
+  readonly ring = new Float64Array(SLOTS) // total at that second
+  readonly hostRings = new Map<string, Float64Array>() // NaN: no record
+  lastTick: number | null = null
+
+  constructor({ now = Date.now }: { now?: () => number } = {}) {
     this.now = now
-    this.total = 0
-    this.hosts = {} // host -> total
-    this.stamps = new Float64Array(SLOTS).fill(-1) // second of each slot
-    this.ring = new Float64Array(SLOTS) // total at that second
-    this.hostRings = new Map() // host -> Float64Array (NaN: no record)
-    this.lastTick = null
   }
 
   /** Add one worker report: { all, hosts: { host: n } }. */
-  add({ all = 0, hosts = {} } = {}) {
+  add({ all = 0, hosts = {} }: Totals = {}): void {
     if (Number.isFinite(all)) this.total += all
     for (const [host, n] of Object.entries(hosts)) {
       if (!Number.isFinite(n)) continue
@@ -52,14 +83,14 @@ class RequestCounter {
   }
 
   /** Record the totals for every second up to now. */
-  tick(at = seconds(this.now())) {
+  tick(at = seconds(this.now())): void {
     const from =
       this.lastTick === null ? at : Math.max(this.lastTick + 1, at - SLOTS + 1)
     for (let s = from; s <= at; s++) this.#record(s)
     this.lastTick = at
   }
 
-  #record(s) {
+  #record(s: number) {
     const i = s % SLOTS
     this.stamps[i] = s
     this.ring[i] = this.total
@@ -74,20 +105,20 @@ class RequestCounter {
   }
 
   /** Total at second `s`, or null if not recorded. */
-  totalAt(s) {
+  totalAt(s: number): Count {
     const i = s % SLOTS
     return this.stamps[i] === s ? this.ring[i] : null
   }
 
   /** Host totals at second `s` (host -> total, NaN if unknown), or null. */
-  hostsAt(s) {
+  hostsAt(s: number): ((host: string) => number) | null {
     const i = s % SLOTS
     if (this.stamps[i] !== s) return null
-    return (host) => this.hostRings.get(host)?.[i] ?? NaN
+    return (host: string) => this.hostRings.get(host)?.[i] ?? NaN
   }
 
   /** The `requests` block of /status. */
-  summary(at = seconds(this.now())) {
+  summary(at = seconds(this.now())): Summary {
     const now = this.total
     const all = {
       total: now,
@@ -97,7 +128,7 @@ class RequestCounter {
       day_map: changes(now, (k) => this.totalAt(at - k * HOUR), 25),
       five_minutes_map: changes(now, (k) => this.totalAt(at - k * 60), 6),
     }
-    const hosts = {}
+    const hosts: Summary['hosts'] = {}
     const pastMinute = this.hostsAt(at - 60)
     const pastHour = this.hostsAt(at - HOUR)
     const pastDay = this.hostsAt(at - 24 * HOUR)
@@ -107,11 +138,11 @@ class RequestCounter {
     for (const host of LIMITED_HOSTS) {
       const total = this.hosts[host]
       if (!total) continue
-      const dayMap = [hourly[0] ? diff(total, hourly[0](host)) : 0]
+      const dayMap: Count[] = [hourly[0] ? diff(total, hourly[0](host)) : 0]
       for (let k = 0; k < hourly.length - 2; k++) {
         dayMap.push(
           hourly[k] && hourly[k + 1]
-            ? diff(hourly[k](host), hourly[k + 1](host))
+            ? diff(hourly[k]!(host), hourly[k + 1]!(host))
             : null,
         )
       }
@@ -126,12 +157,12 @@ class RequestCounter {
     return { all, hosts }
   }
 
-  toJSON() {
+  toJSON(): Totals {
     return { all: this.total, hosts: this.hosts }
   }
 
   /** Set the totals from a saved { all, hosts }. */
-  restore({ all, hosts } = {}) {
+  restore({ all, hosts }: { all?: unknown; hosts?: unknown } = {}): void {
     this.total = Number.isFinite(Number(all)) ? Number(all) : 0
     this.hosts = {}
     for (const [host, n] of Object.entries(hosts ?? {})) {
@@ -141,7 +172,11 @@ class RequestCounter {
 }
 
 // [now - v(1), v(1) - v(2), ..., v(count - 2) - v(count - 1)]
-function changes(now, valueAgo, count) {
+function changes(
+  now: number,
+  valueAgo: (k: number) => Count,
+  count: number,
+): Count[] {
   const values = Array.from({ length: count }, (_, k) => valueAgo(k + 1))
   const out = [diff(now, values[0])]
   for (let k = 0; k < count - 2; k++) out.push(diff(values[k], values[k + 1]))
@@ -149,7 +184,7 @@ function changes(now, valueAgo, count) {
 }
 
 /** Read DATA_DIR/requests.json; null when missing or unreadable. */
-function load(file) {
+export function load(file: string): Totals | null {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'))
   } catch {
@@ -158,7 +193,7 @@ function load(file) {
 }
 
 /** Write the totals atomically (tmp file, then rename). */
-async function save(file, counter) {
+export async function save(file: string, counter: RequestCounter) {
   await fsp.mkdir(path.dirname(file), { recursive: true })
   const tmp = `${file}.tmp`
   await fsp.writeFile(
@@ -169,20 +204,11 @@ async function save(file, counter) {
 }
 
 /** Same as save(), synchronously (on exit). */
-function saveSync(file, counter) {
+export function saveSync(file: string, counter: RequestCounter) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(
     `${file}.tmp`,
     JSON.stringify({ ...counter.toJSON(), saved_at: new Date().toISOString() }),
   )
   fs.renameSync(`${file}.tmp`, file)
-}
-
-module.exports = {
-  RequestCounter,
-  LIMITED_HOSTS,
-  SLOTS,
-  load,
-  save,
-  saveSync,
 }

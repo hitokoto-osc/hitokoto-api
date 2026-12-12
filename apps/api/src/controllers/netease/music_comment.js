@@ -3,7 +3,7 @@ const Joi = require('joi')
 const { getSongCommentWithCache } = require('./_sdk_song_wrapper')
 const { recoverRequest } = require('./_sdk_utils')
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const schema = Joi.object({
   id: Joi.number().min(1).max(1000000000000).required(),
   limit: Joi.number().min(1).max(10000).default(20),

@@ -3,7 +3,7 @@ const Joi = require('joi')
 const { getSongsURLs } = require('./_sdk_song_wrapper')
 
 // validation schema
-const { ValidateParams } = require('../../utils/response')
+const { ValidateParams } = require('../../utils/response.ts')
 const { recoverRequest } = require('./_sdk_utils')
 const schema = Joi.object({
   id: Joi.string(),

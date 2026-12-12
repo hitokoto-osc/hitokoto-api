@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 const require = createRequire(import.meta.url)
-const counting = require('../../src/requests/counter.js')
+const counting = require('../../src/requests/counter.ts')
 const { RequestCounter, SLOTS } = counting
 
 const T0 = 1_800_000_000 // a second

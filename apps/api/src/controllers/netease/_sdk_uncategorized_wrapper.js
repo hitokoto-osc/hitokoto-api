@@ -1,7 +1,7 @@
-const sdk = require('../../extensions/netease_sdk')
+const sdk = require('../../extensions/netease_sdk.ts').sdk
 const Cache = require('../../cache')
 const { SDKRequestGenerator, APIRememberCaller } = require('./_sdk_utils')
-const { md5 } = require('../../utils/crypto')
+const { md5 } = require('../../utils/crypto.ts')
 
 /**
  * Get Album Info

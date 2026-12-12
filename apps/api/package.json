@@ -62,6 +62,8 @@
   },
   "devDependencies": {
     "@hitokoto/test-fixtures": "workspace:*",
+    "@types/koa": "2.15.0",
+    "@types/nconf": "0.10.7",
     "@types/node": "24.19.4",
     "ajv": "8.20.0",
     "jest-extended": "7.0.0",
