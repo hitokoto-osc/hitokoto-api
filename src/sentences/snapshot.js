@@ -43,7 +43,7 @@ const DEFAULTS = {
   indexUrl: undefined,
   filesUrl: '',
   localDir: '',
-  integrity: 'auto', // 'required' once the published bundle is protocol 1.0.1 (Q22)
+  integrity: 'required', // Q22: 2.0 accepts only bundles with digests
   retain: 2,
   timeoutMs: 30000,
   maxFileBytes: 64 * 1024 * 1024,
@@ -286,7 +286,7 @@ function checkIntegrity(version, o) {
   if (o.integrity === 'required') {
     throw new SyncError(
       'MissingIntegrity',
-      `bundle ${version.bundle_version} (protocol ${version.protocol_version}) has records without sha256/size`,
+      `bundle ${version.bundle_version} (protocol ${version.protocol_version}) has files without sha256/size, and sentences.integrity is "required". Use a source that publishes protocol 1.0.1 bundles, or set sentences.integrity to "auto" to accept bundles without digests (structure checks only).`,
     )
   }
   if (integrity === 'partial') {
