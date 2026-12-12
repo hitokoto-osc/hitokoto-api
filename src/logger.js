@@ -62,28 +62,49 @@ function getCurrentLevel() {
     : 'verbose'
 }
 
+/**
+ * Factory: a logger writing to the console and, when `logFile` is given,
+ * errors to that file. Options default to the current config.
+ */
+exports.createLogger = ({
+  level = getCurrentLevel(),
+  logFile,
+  console = true,
+} = {}) => {
+  const logger = winston.createLogger({ level })
+  if (console) {
+    logger.add(
+      new winston.transports.Console({
+        format: getConsoleFormatter(),
+        handleExceptions: false,
+        stderrLevels: ['error'],
+      }),
+    )
+  }
+  if (logFile) {
+    logger.add(
+      new winston.transports.File({
+        filename: logFile,
+        level: 'error', // strict log level
+        handleExceptions: false,
+        maxsize: 5242880,
+        maxFiles: 10,
+      }),
+    )
+  }
+  return logger
+}
+
+/**
+ * Injection point: replace the shared logger. Modules read `logger` when
+ * they are required, so call this before requiring the code under test.
+ */
+exports.setLogger = (logger) => {
+  exports.logger = logger
+  return logger
+}
+
 // SetupLogger is intended to init logger
 exports.SetupLogger = async () => {
-  const logFile = getLogFilePath()
-  exports.logger = winston.createLogger({
-    level: getCurrentLevel(),
-  })
-  exports.logger.remove(winston.transports.Console)
-  exports.logger.remove(winston.transports.File)
-  exports.logger.add(
-    new winston.transports.Console({
-      format: getConsoleFormatter(),
-      handleExceptions: false,
-      stderrLevels: ['error'],
-    }),
-  )
-  exports.logger.add(
-    new winston.transports.File({
-      filename: logFile,
-      level: 'error', // strict log level
-      handleExceptions: false,
-      maxsize: 5242880,
-      maxFiles: 10,
-    }),
-  )
+  exports.setLogger(exports.createLogger({ logFile: getLogFilePath() }))
 }
