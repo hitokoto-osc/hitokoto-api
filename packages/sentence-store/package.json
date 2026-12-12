@@ -16,11 +16,11 @@
   },
   "dependencies": {
     "@hitokoto/bundle-parser": "0.1.0",
-    "semver": "7.5.4"
+    "semver": "7.8.6"
   },
   "devDependencies": {
     "@hitokoto/test-fixtures": "workspace:*",
-    "@types/node": "24.19.4",
+    "@types/node": "24.19.5",
     "@types/semver": "7.8.0",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
