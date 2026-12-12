@@ -49,7 +49,7 @@
 * 句子保存在数据目录的 `sentences/` 下（数据目录默认是 `apps/api/data`，可用 `HITOKOTO_DATA_DIR` 指定），每个版本一个快照目录，`current` 文件指向正在使用的版本。各 Worker 把句子读进内存，Redis 不再保存句子。
 * 启动时如果已有快照，直接用它启动，随后在后台同步；只有第一次启动（没有任何快照）时才会先下载，失败则退出。
 * 默认每 30 分钟检查一次更新（`sentences.sync_cron`）。新版本先完整下载并校验，通过后才切换；失败时继续使用当前版本。
-* 离线部署：把 [sentences-bundle](https://github.com/hitokoto-osc/sentences-bundle) 检出到本地，配置 `sentences.local_dir` 指向它即可，不访问网络。
+* 离线部署：把 [sentences-bundle](https://github.com/hitokoto-osc/sentences-bundle) 检出到本地，配置 `sentences.local_dir` 指向它，句子同步就只读取本地文件。另设环境变量 `HITOKOTO_NO_UPDATE_CHECK=1` 关闭 GitHub 版本检查，并关闭遥测和网易云等联网功能。
 * Docker 部署时请把数据目录挂载出来（见下文），否则重建容器后需要重新下载句子。
 
 ## 开始使用

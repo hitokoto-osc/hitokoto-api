@@ -209,7 +209,10 @@ export function save(file: string, counter: RequestCounter): Promise<void> {
     return active.done
   }
 
-  const queue: SaveQueue = { next: counter, done: Promise.resolve() }
+  const queue: SaveQueue = {
+    next: counter,
+    done: Promise.resolve().then(drain),
+  }
   const current = () => pending.get(file) === queue
   async function drain() {
     try {
@@ -223,7 +226,6 @@ export function save(file: string, counter: RequestCounter): Promise<void> {
     }
   }
   pending.set(file, queue)
-  queue.done = drain()
   return queue.done
 }
 
