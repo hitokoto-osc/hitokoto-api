@@ -9,7 +9,7 @@
     "start": "pnpm -F @hitokoto/api start",
     "dev": "pnpm -F @hitokoto/api dev",
     "build": "pnpm -F @hitokoto/api build",
-    "test": "pnpm -F @hitokoto/api test",
+    "test": "pnpm -r test",
     "test:upstream": "pnpm -F @hitokoto/api test:upstream",
     "build:manifest": "pnpm -F @hitokoto/api build:manifest",
     "build:bin": "pnpm -F @hitokoto/api build:bin",

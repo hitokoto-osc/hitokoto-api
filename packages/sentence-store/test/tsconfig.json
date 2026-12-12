@@ -1,0 +1,9 @@
+{
+  // the tests are type-checked, less strictly than the sources
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noImplicitAny": false,
+    "strictNullChecks": false
+  },
+  "include": ["."]
+}

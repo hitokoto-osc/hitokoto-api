@@ -1,4 +1,3 @@
-'use strict'
 // Local sentence snapshots and the transactional sync (doc#79 §5.2–§5.5,
 // §5.7).
 //
@@ -13,68 +12,131 @@
 // every field and, for protocol 1.0.1, every digest), then renames it into
 // snapshots/ and replaces the pointer. Any failure removes the staging
 // directory and leaves the pointer as it was.
-const fs = require('fs')
-const fsp = require('fs/promises')
-const path = require('path')
-const semver = require('semver')
-const { openBundle, ParseError } = require('@hitokoto/bundle-parser')
-const { readBundle, integrityOf } = require('./read')
+import fs from 'node:fs'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import semver from 'semver'
+import { openBundle, ParseError } from '@hitokoto/bundle-parser'
+import type { Source, VersionData } from '@hitokoto/bundle-parser'
+import { readBundle, integrityOf } from './read.ts'
+import type { ReadResult } from './read.ts'
+import type { Integrity } from './sentence-index.ts'
 
 const POINTER = 'current'
 const SNAPSHOTS = 'snapshots'
 const STAGING = '.staging-'
 const STAGING_MAX_AGE = 60 * 60 * 1000
 
+export type SyncErrorCode =
+  | 'MissingIntegrity'
+  | 'EmptyBundle'
+  | 'FileTooLarge'
+  | 'PathEscape'
+
 /** A sync failure that is not a parser error; `code` is stable. */
-class SyncError extends Error {
-  /**
-   * @param {'MissingIntegrity'|'EmptyBundle'|'FileTooLarge'|'PathEscape'} code
-   */
-  constructor(code, message, detail = {}) {
+export class SyncError extends Error {
+  readonly code: SyncErrorCode
+  readonly location?: string
+
+  constructor(
+    code: SyncErrorCode,
+    message: string,
+    detail: { location?: string } = {},
+  ) {
     super(`${code}: ${message}`)
     this.name = 'SyncError'
     this.code = code
-    Object.assign(this, detail)
+    this.location = detail.location
   }
 }
 
-const DEFAULTS = {
-  root: undefined, // required
-  indexUrl: undefined,
+/** What the sync logs: warnings and errors. */
+export interface Logger {
+  warn(message: string): unknown
+  error(message: string): unknown
+}
+
+export type IntegrityMode = 'auto' | 'required'
+
+export interface SnapshotOptions {
+  /** DATA_DIR/sentences */
+  root: string
+  indexUrl?: string
+  filesUrl?: string
+  localDir?: string
+  /** Q22: 2.0 accepts only bundles with digests unless this is 'auto' */
+  integrity?: IntegrityMode
+  retain?: number
+  timeoutMs?: number
+  maxFileBytes?: number
+  startupRetries?: number
+  startupDelayMs?: number
+  logger?: Logger
+}
+
+type Options = Required<SnapshotOptions>
+
+const DEFAULTS: Omit<Options, 'root'> = {
+  indexUrl: '',
   filesUrl: '',
   localDir: '',
-  integrity: 'required', // Q22: 2.0 accepts only bundles with digests
+  integrity: 'required',
   retain: 2,
   timeoutMs: 30000,
   maxFileBytes: 64 * 1024 * 1024,
   startupRetries: 3,
   startupDelayMs: 1000,
-  logger: undefined,
+  logger: console,
 }
 
-function normalize(options) {
-  const o = { ...DEFAULTS, ...options }
+function normalize(options: SnapshotOptions): Options {
+  const o: Options = { ...DEFAULTS, ...dropUndefined(options) }
   if (!o.root) throw new TypeError('sentences: `root` is required')
   if (!o.localDir && !o.indexUrl) {
     throw new TypeError('sentences: set `index_url` or `local_dir`')
   }
-  if (!['auto', 'required'].includes(o.integrity)) {
+  if (o.integrity !== 'auto' && o.integrity !== 'required') {
     throw new TypeError(
       `sentences.integrity must be "auto" or "required", got "${o.integrity}"`,
     )
   }
-  o.logger ??= require('../logger').logger
   return o
+}
+
+function dropUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, v]) => v !== undefined),
+  ) as T
 }
 
 // ---------------------------------------------------------------------------
 // Pointer and snapshot directories
 
-const snapshotName = (version) =>
+/** The `current` file: which snapshot is served. */
+export interface Pointer {
+  /** snapshots/<name>, relative to the root */
+  dir: string
+  bundle_version: string
+  updated_at: number
+  protocol_version?: string
+  integrity?: Integrity
+  committed_at?: string
+}
+
+export interface Snapshot {
+  name: string
+  dir: string
+  bundle_version: string
+  updated_at: number
+}
+
+type Versioned = Pick<VersionData, 'bundle_version' | 'updated_at'>
+
+const snapshotName = (version: Versioned) =>
   `${version.bundle_version}-${version.updated_at}`
 
 /** Order two {bundle_version, updated_at}: < 0 when a is older than b. */
-function compareVersions(a, b) {
+export function compareVersions(a: Versioned, b: Versioned): number {
   return (
     semver.compare(a.bundle_version, b.bundle_version) ||
     Math.sign(a.updated_at - b.updated_at)
@@ -82,24 +144,27 @@ function compareVersions(a, b) {
 }
 
 /** The pointer, or null when it is missing or not a valid pointer. */
-function readPointer(root) {
-  let pointer
+export function readPointer(root: string): Pointer | null {
+  let pointer: Partial<Pointer> | null
   try {
     pointer = JSON.parse(fs.readFileSync(path.join(root, POINTER), 'utf8'))
   } catch {
     return null
   }
   const valid =
-    pointer &&
+    pointer != null &&
     typeof pointer.dir === 'string' &&
     /^snapshots\/[^/\\]+$/.test(pointer.dir) &&
     !pointer.dir.endsWith('/..') &&
-    semver.valid(pointer.bundle_version) &&
+    semver.valid(pointer.bundle_version) != null &&
     Number.isSafeInteger(pointer.updated_at)
-  return valid ? pointer : null
+  return valid ? (pointer as Pointer) : null
 }
 
-async function writePointer(root, pointer) {
+export async function writePointer(
+  root: string,
+  pointer: Pointer,
+): Promise<void> {
   const tmp = path.join(root, POINTER + '.tmp')
   const file = await fsp.open(tmp, 'w')
   try {
@@ -111,7 +176,7 @@ async function writePointer(root, pointer) {
   await fsp.rename(tmp, path.join(root, POINTER))
 }
 
-function pointerFor(name, version) {
+function pointerFor(name: string, version: VersionData): Pointer {
   return {
     dir: `${SNAPSHOTS}/${name}`,
     bundle_version: version.bundle_version,
@@ -123,14 +188,14 @@ function pointerFor(name, version) {
 }
 
 /** Snapshots on disk, newest first. */
-function listSnapshots(root) {
-  let names
+export function listSnapshots(root: string): Snapshot[] {
+  let names: string[]
   try {
     names = fs.readdirSync(path.join(root, SNAPSHOTS))
   } catch {
     return []
   }
-  const snapshots = []
+  const snapshots: Snapshot[] = []
   for (const name of names) {
     const at = name.lastIndexOf('-')
     const version = {
@@ -147,8 +212,12 @@ function listSnapshots(root) {
 }
 
 /** Remove snapshots beyond the newest `retain`, never the current one. */
-async function gc(root, retain, current = readPointer(root)) {
-  const removed = []
+export async function gc(
+  root: string,
+  retain: number,
+  current: Pointer | null = readPointer(root),
+): Promise<string[]> {
+  const removed: string[] = []
   const snapshots = listSnapshots(root)
   for (const [i, snapshot] of snapshots.entries()) {
     if (i < retain || snapshot.dir === current?.dir) continue
@@ -162,8 +231,11 @@ async function gc(root, retain, current = readPointer(root)) {
 }
 
 /** Remove staging directories left by a sync that died over an hour ago. */
-async function cleanStaging(root, maxAge = STAGING_MAX_AGE) {
-  let names
+export async function cleanStaging(
+  root: string,
+  maxAge = STAGING_MAX_AGE,
+): Promise<void> {
+  let names: string[]
   try {
     names = await fsp.readdir(root)
   } catch {
@@ -184,11 +256,11 @@ async function cleanStaging(root, maxAge = STAGING_MAX_AGE) {
 
 // The record path as path segments; the parser has already rejected empty,
 // `.`, `..` and `:`/`\` segments when it read the index.
-const segments = (recordPath) =>
+const segments = (recordPath: string) =>
   (recordPath.startsWith('./') ? recordPath.slice(2) : recordPath).split('/')
 
 /** Base URL of the files, built the way the parser builds it. */
-function filesBase(o, version) {
+function filesBase(o: Options, version: VersionData): URL {
   const base = o.filesUrl
     ? new URL(o.filesUrl.replaceAll('{bundle_version}', version.bundle_version))
     : new URL('./', o.indexUrl)
@@ -196,22 +268,22 @@ function filesBase(o, version) {
   return base
 }
 
-function fileURL(base, parts) {
+function fileURL(base: URL, parts: string[]): URL {
   const url = new URL(base)
   url.pathname += parts.map(encodeURIComponent).join('/')
   return url
 }
 
-const label = (url) => {
+const label = (url: URL) => {
   const safe = new URL(url)
   safe.search = ''
   safe.hash = ''
   return safe.href
 }
 
-async function download(url, target, o) {
+async function download(url: URL, target: string, o: Options): Promise<void> {
   const location = label(url)
-  let response
+  let response: Response
   try {
     response = await fetch(url, {
       headers: { 'Accept-Encoding': 'gzip' },
@@ -239,15 +311,17 @@ async function download(url, target, o) {
     await file.sync()
   } catch (err) {
     if (err instanceof SyncError) throw err
-    if (err?.syscall) throw new ParseError('Io', { location: target })
+    if ((err as NodeJS.ErrnoException)?.syscall) {
+      throw new ParseError('Io', { location: target })
+    }
     throw new ParseError('Http', { location })
   } finally {
     await file.close()
   }
 }
 
-async function copy(source, target, o) {
-  let size
+async function copy(source: string, target: string, o: Options) {
+  let size: number
   try {
     size = (await fsp.stat(source)).size
   } catch {
@@ -261,7 +335,7 @@ async function copy(source, target, o) {
   await fsp.copyFile(source, target)
 }
 
-async function mirror(version, staging, o) {
+async function mirror(version: VersionData, staging: string, o: Options) {
   const base = o.localDir ? null : filesBase(o, version)
   const records = [version.categories, ...version.sentences]
   for (const record of records) {
@@ -280,7 +354,7 @@ async function mirror(version, staging, o) {
 // ---------------------------------------------------------------------------
 // Sync
 
-function checkIntegrity(version, o) {
+function checkIntegrity(version: VersionData, o: Options) {
   const integrity = integrityOf(version)
   if (integrity === 'sha256') return
   if (o.integrity === 'required') {
@@ -296,7 +370,7 @@ function checkIntegrity(version, o) {
   }
 }
 
-function checkContent({ version, categories, index }, o) {
+function checkContent({ version, categories, index }: ReadResult, o: Options) {
   if (index.total === 0) {
     throw new SyncError(
       'EmptyBundle',
@@ -314,21 +388,28 @@ function checkContent({ version, categories, index }, o) {
   }
 }
 
+export type SyncResult =
+  | { status: 'unchanged' | 'older'; pointer: Pointer }
+  | {
+      status: 'updated'
+      pointer: Pointer
+      previous: Pointer | null
+      total: number
+    }
+
 /**
  * Bring the local snapshot up to date with the source.
  *
- * @returns {Promise<{status: 'updated'|'unchanged'|'older', pointer: object,
- *   previous?: object, total?: number}>}
- * @throws {ParseError|SyncError} the pointer is unchanged and no staging
- *   directory is left behind
+ * Throws ParseError or SyncError; then the pointer is unchanged and no
+ * staging directory is left behind.
  */
-async function sync(options) {
+export async function sync(options: SnapshotOptions): Promise<SyncResult> {
   const o = normalize(options)
   await fsp.mkdir(path.join(o.root, SNAPSHOTS), { recursive: true })
   await cleanStaging(o.root)
 
   // 1. read and check the index only
-  const source = o.localDir
+  const source: Source = o.localDir
     ? { dir: o.localDir }
     : { index: o.indexUrl, ...(o.filesUrl ? { files: o.filesUrl } : {}) }
   const { version } = await openBundle(source, { timeoutMs: o.timeoutMs })
@@ -382,21 +463,26 @@ async function sync(options) {
 // ---------------------------------------------------------------------------
 // Startup (Q26)
 
+const errorCode = (err: unknown) =>
+  (err as { code?: string })?.code ?? (err as Error)?.message
+
 /**
  * A snapshot the service can start from: the current one if it reads to
  * EOF, else the newest other snapshot that does (the pointer is rewritten
  * to it). Null when there is none.
  */
-async function resolveStartup(options) {
+export async function resolveStartup(
+  options: SnapshotOptions,
+): Promise<Pointer | null> {
   const o = normalize(options)
   const pointer = readPointer(o.root)
   const dirs = [pointer?.dir, ...listSnapshots(o.root).map((s) => s.dir)]
-  for (const dir of new Set(dirs.filter(Boolean))) {
+  for (const dir of new Set(dirs.filter((d) => d !== undefined))) {
     try {
       const staged = await readBundle({ dir: path.join(o.root, dir) }, o)
       checkContent(staged, o)
       checkIntegrity(staged.version, o)
-      if (dir === pointer?.dir) return pointer
+      if (pointer && dir === pointer.dir) return pointer
       const fallback = pointerFor(
         dir.slice(SNAPSHOTS.length + 1),
         staged.version,
@@ -406,21 +492,24 @@ async function resolveStartup(options) {
       return fallback
     } catch (err) {
       o.logger.error(
-        `[sentences] snapshot ${dir} is unusable: ${err.code ?? err.message}`,
+        `[sentences] snapshot ${dir} is unusable: ${errorCode(err)}`,
       )
     }
   }
   return null
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /**
  * Start from a local snapshot when there is one; otherwise sync, retrying
  * `startupRetries` times with exponential backoff. Throws when there is
  * nothing to serve.
  */
-async function prepareStartup(options) {
+export async function prepareStartup(
+  options: SnapshotOptions,
+): Promise<{ pointer: Pointer; synced: boolean }> {
   const o = normalize(options)
   const ready = await resolveStartup(o)
   if (ready) return { pointer: ready, synced: false }
@@ -434,22 +523,11 @@ async function prepareStartup(options) {
       o.logger.warn(
         `[sentences] startup sync failed (attempt ${attempt}/${
           o.startupRetries
-        }): ${err.code ?? ''} ${err.message}; retrying in ${wait}ms`,
+        }): ${(err as { code?: string }).code ?? ''} ${
+          (err as Error).message
+        }; retrying in ${wait}ms`,
       )
       await sleep(wait)
     }
   }
-}
-
-module.exports = {
-  SyncError,
-  sync,
-  resolveStartup,
-  prepareStartup,
-  readPointer,
-  writePointer,
-  listSnapshots,
-  gc,
-  cleanStaging,
-  compareVersions,
 }

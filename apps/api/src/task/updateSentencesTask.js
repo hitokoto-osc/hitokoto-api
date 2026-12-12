@@ -7,9 +7,9 @@ const nconf = require('nconf')
 const chalk = require('chalk')
 const { logger } = require('../logger')
 const { DATA_DIR } = require('../paths')
-const { sync } = require('../sentences/snapshot')
-const { sentencesConfig } = require('../sentences/config')
-const messages = require('../sentences/messages')
+const { sync } = require('@hitokoto/sentence-store')
+const { sentencesConfig } = require('@hitokoto/sentence-store')
+const { messages } = require('@hitokoto/sentence-store')
 
 async function Task() {
   const config = sentencesConfig((key) => nconf.get(key), DATA_DIR)

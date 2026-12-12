@@ -1,8 +1,8 @@
-'use strict'
 // `sentences.*` configuration (doc#79 §5.1).
-const path = require('path')
+import path from 'node:path'
+import type { IntegrityMode } from './snapshot.ts'
 
-const DEFAULTS = {
+export const DEFAULTS = {
   // fresh index (GitHub Pages, max-age=600)
   index_url: 'https://sentences-bundle.hitokoto.cn/version.json',
   // files pinned to the index's bundle_version (immutable on jsDelivr)
@@ -21,17 +21,18 @@ const DEFAULTS = {
   sync_cron: '1 */30 * * * *', // when the cron child checks for a new bundle
 }
 
-class ConfigError extends Error {
-  constructor(key, message) {
+export class ConfigError extends Error {
+  readonly code = 'ConfigError'
+
+  constructor(key: string, message: string) {
     super(`config sentences.${key}: ${message}`)
     this.name = 'ConfigError'
-    this.code = 'ConfigError'
   }
 }
 
-function httpURL(key, value, { optional = false } = {}) {
+function httpURL(key: string, value: unknown, { optional = false } = {}) {
   if (optional && value === '') return ''
-  let url
+  let url: URL
   try {
     url = new URL(String(value).replaceAll('{bundle_version}', '0.0.0'))
   } catch {
@@ -46,7 +47,12 @@ function httpURL(key, value, { optional = false } = {}) {
   return String(value)
 }
 
-function integer(key, value, min, max = Number.MAX_SAFE_INTEGER) {
+function integer(
+  key: string,
+  value: unknown,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+) {
   const n = Number(value)
   if (!Number.isSafeInteger(n) || n < min || n > max) {
     throw new ConfigError(key, `must be an integer in [${min}, ${max}]`)
@@ -54,17 +60,32 @@ function integer(key, value, min, max = Number.MAX_SAFE_INTEGER) {
   return n
 }
 
+export interface SentencesConfig {
+  root: string
+  indexUrl: string
+  filesUrl: string
+  localDir: string
+  integrity: IntegrityMode
+  retain: number
+  timeoutMs: number
+  maxFileBytes: number
+  startupRetries: number
+  reloadJitterMs: number
+}
+
 /**
- * Read and check `sentences.*` (an nconf-like `get`), returning the options
- * of src/sentences/snapshot.js and store.js. Throws ConfigError.
- *
- * @param {(key: string) => any} get e.g. (k) => nconf.get(k)
- * @param {string} dataDir
+ * Read and check `sentences.*` through an nconf-like `get`, e.g.
+ * `(k) => nconf.get(k)`, returning the options of snapshot.ts and
+ * store.ts. Throws ConfigError.
  */
-function sentencesConfig(get, dataDir) {
-  const value = (key) => get(`sentences:${key}`) ?? DEFAULTS[key]
+export function sentencesConfig(
+  get: (key: string) => unknown,
+  dataDir: string,
+): SentencesConfig {
+  const value = (key: keyof typeof DEFAULTS): unknown =>
+    get(`sentences:${key}`) ?? DEFAULTS[key]
   const integrity = value('integrity')
-  if (!['auto', 'required'].includes(integrity)) {
+  if (integrity !== 'auto' && integrity !== 'required') {
     throw new ConfigError('integrity', `must be "auto" or "required"`)
   }
   const localDir = String(value('local_dir') ?? '')
@@ -84,5 +105,3 @@ function sentencesConfig(get, dataDir) {
     reloadJitterMs: integer('reload_jitter_ms', value('reload_jitter_ms'), 0),
   }
 }
-
-module.exports = { DEFAULTS, ConfigError, sentencesConfig }

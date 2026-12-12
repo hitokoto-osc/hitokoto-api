@@ -51,9 +51,11 @@ async function startSentences() {
   const nconf = require('nconf')
   const { send } = require('../bridge').clusterWorker
   const { DATA_DIR } = require('../paths')
-  const { sentencesConfig } = require('../sentences/config')
-  const { SentenceStore } = require('../sentences/store')
-  const messages = require('../sentences/messages')
+  const {
+    sentencesConfig,
+    SentenceStore,
+    messages,
+  } = require('@hitokoto/sentence-store')
   const config = sentencesConfig((key) => nconf.get(key), DATA_DIR)
   const store = new SentenceStore({
     root: config.root,
@@ -102,7 +104,7 @@ process.on('uncaughtException', function (err, origin) {
 require('../requests/status').listen()
 // a new snapshot was committed: load it in the background
 require('../bridge').clusterWorker.onMessage(
-  require('../sentences/messages').UPDATED,
+  require('@hitokoto/sentence-store').messages.UPDATED,
   (pointer) => require('../sentences/serving').get()?.update(pointer),
 )
 
