@@ -29,6 +29,7 @@ extensions: # 控制扩展
   netease: true # 网易云音乐接口
 requests:
   enabled: true # 是否启用请求数目统计
+  save_interval_ms: 10000 # 累计请求数写入数据目录 requests.json 的间隔（毫秒）
   hosts: # 需要单独统计的主机名
     - v1.hitokoto.cn
     - international.v1.hitokoto.cn

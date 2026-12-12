@@ -2,38 +2,14 @@ const pkg = require('../../../package.json')
 const os = require('os')
 const nconf = require('nconf')
 const {
-  fetchData,
-  genHostsWithValidHostList,
   genHitokotoStats,
+  getRequestsStats,
   getMemoryUsage,
-  fetchDayMap,
 } = require('./_util')
 
 module.exports = async (ctx) => {
-  const data = await fetchData()
-  // All
-  const all = {}
-  all.now = data[0] || 0
-  all.past_minute = data[1]
-  all.past_hour = data[2]
-  all.past_day = data[3]
-  // Hosts
-  const [[hosts, limitedHosts], hitokoto] = await Promise.all([
-    genHostsWithValidHostList(data),
-    genHitokotoStats(),
-  ])
-  // DayMap
-  const dayMap = await fetchDayMap({
-    now: all.now,
-    fetchData: data,
-    limitedHosts,
-  })
-  all.day_map = dayMap[0]
-  all.five_minutes_map = dayMap[2]
-  for (const host of limitedHosts) {
-    Object.assign(hosts[host], dayMap[1][host])
-  }
-
+  const hitokoto = genHitokotoStats()
+  const requests = getRequestsStats()
   const memoryUsage = getMemoryUsage()
   ctx.body = {
     name: pkg.name,
@@ -51,17 +27,7 @@ module.exports = async (ctx) => {
       load: os.loadavg(),
       hitokoto,
     },
-    requests: {
-      all: {
-        total: parseInt(all.now),
-        past_minute: parseInt(all.now) - parseInt(all.past_minute),
-        past_hour: parseInt(all.now) - parseInt(all.past_hour),
-        past_day: parseInt(all.now) - parseInt(all.past_day),
-        day_map: all.day_map,
-        five_minutes_map: all.five_minutes_map,
-      },
-      hosts,
-    },
+    requests,
     feedback: {
       Kuertianshi: 'i@loli.online',
       freejishu: 'i@freejishu.com',

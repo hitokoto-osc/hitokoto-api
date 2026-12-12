@@ -44,7 +44,7 @@ async function StartWebServer(isDev, port) {
 // every later (re)load to the primary.
 async function startSentences() {
   const nconf = require('nconf')
-  const { send } = require('../utils/worker/ipc')
+  const { send } = require('../bridge').clusterWorker
   const { DATA_DIR } = require('../paths')
   const { sentencesConfig } = require('../sentences/config')
   const { SentenceStore } = require('../sentences/store')
@@ -93,6 +93,14 @@ process.on('uncaughtException', function (err, origin) {
   }
 })
 
+// the /status request counters pushed by the primary
+require('../requests/status').listen()
+// a new snapshot was committed: load it in the background
+require('../bridge').clusterWorker.onMessage(
+  require('../sentences/messages').UPDATED,
+  (pointer) => require('../sentences/serving').get()?.update(pointer),
+)
+
 process.on('message', ({ key, data }) => {
   if (key === 'start_server') {
     loadAsync(configFile, true, isDev)
@@ -112,8 +120,5 @@ process.on('message', ({ key, data }) => {
         )
         process.exit(1)
       })
-  } else if (key === require('../sentences/messages').UPDATED) {
-    // a new snapshot was committed: load it in the background
-    require('../sentences/serving').get()?.update(data)
   }
 })
