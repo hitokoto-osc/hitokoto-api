@@ -47,7 +47,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   // Run Task
   // TODO: create a task tree file
   const {
-    Task: updateSentencesTask,
+    StartupTask: updateSentencesTask,
   } = require('./src/task/updateSentencesTask')
 
   // Web Server Master

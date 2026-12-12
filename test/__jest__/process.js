@@ -22,9 +22,9 @@ function resolveCommand() {
   return { command, args: [path.join(ROOT, 'core.js')] }
 }
 
-function ping() {
+function ping(baseURL = BASE_URL) {
   return new Promise((resolve) => {
-    const req = http.get(BASE_URL, { timeout: 2000 }, (res) => {
+    const req = http.get(baseURL, { timeout: 2000 }, (res) => {
       res.resume()
       resolve(res.statusCode === 200)
     })
@@ -35,56 +35,83 @@ function ping() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/**
+ * Spawn a core process. `env` is merged over the default test environment.
+ * Returns the child plus `exited`, a promise of { code, signal }.
+ */
+function spawnCore(env = {}) {
+  const { command, args } = resolveCommand()
+  console.log(`
+[process] starting: ${command} ${args.join(' ')}`)
+  const core = spawn(command, args, {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      url: 'https://v1.hitokoto.cn',
+      api_name: 'sh-01-X23Hwoc',
+      workers: 1, // only setup 1 worker
+      'requests.hosts': "['127.0.0.1:8000']",
+      'redis.host': '127.0.0.1',
+      'redis.port': 6379,
+      ...env,
+    },
+    stdio: [
+      'ignore',
+      process.env.HITOKOTO_TEST_VERBOSE ? 'inherit' : 'ignore',
+      'inherit',
+    ],
+  })
+  core.exited = new Promise((resolve) => {
+    core.on('exit', (code, signal) => {
+      console.log(`[process] core exited (code: ${code}, signal: ${signal})`)
+      resolve({ code, signal })
+    })
+  })
+  return core
+}
+
+/** Wait until `baseURL` answers 200; reject if the core exits first. */
+async function waitReady(core, baseURL = BASE_URL, timeout = STARTUP_TIMEOUT) {
+  const spawnError = new Promise((resolve, reject) => core.on('error', reject))
+  const deadline = Date.now() + timeout
+  const poll = (async () => {
+    while (Date.now() < deadline) {
+      if (core.exitCode !== null || core.signalCode !== null) {
+        throw new Error(
+          `[process] core exited before ready (code: ${core.exitCode}, signal: ${core.signalCode})`,
+        )
+      }
+      if (await ping(baseURL)) {
+        console.log('[process] core process started.')
+        return
+      }
+      await sleep(500)
+    }
+    throw new Error(`[process] core not ready after ${timeout}ms`)
+  })()
+  await Promise.race([poll, spawnError])
+}
+
+async function stopCore(core) {
+  if (!core || core.exitCode !== null || core.signalCode !== null) return
+  if (process.platform === 'win32') {
+    // Windows has no POSIX signals: kill the whole tree (cron child + cluster workers)
+    spawnSync('taskkill', ['/pid', String(core.pid), '/T', '/F'])
+  } else {
+    core.kill('SIGTERM') // core.js notifies its children and exits
+  }
+  const timer = setTimeout(() => core.kill('SIGKILL'), 15000)
+  await core.exited
+  clearTimeout(timer)
+}
+
 module.exports = class Process {
   static async setup() {
-    const { command, args } = resolveCommand()
-    console.log(`\n[process] starting: ${command} ${args.join(' ')}`)
-    const core = spawn(command, args, {
-      cwd: ROOT,
-      env: {
-        ...process.env,
-        NODE_ENV: 'test',
-        url: 'https://v1.hitokoto.cn',
-        api_name: 'sh-01-X23Hwoc',
-        workers: 1, // only setup 1 worker
-        'requests.hosts': "['127.0.0.1:8000']",
-        'redis.host': '127.0.0.1',
-        'redis.port': 6379,
-      },
-      stdio: [
-        'ignore',
-        process.env.HITOKOTO_TEST_VERBOSE ? 'inherit' : 'ignore',
-        'inherit',
-      ],
-    })
+    const core = spawnCore()
     globalThis.__HITOKOTO_CORE__ = core
-    let exited = null
-    core.on('exit', (code, signal) => {
-      exited = { code, signal }
-      console.log(`[process] core exited (code: ${code}, signal: ${signal})`)
-    })
-    const spawnError = new Promise((resolve, reject) =>
-      core.on('error', reject),
-    )
-
-    const deadline = Date.now() + STARTUP_TIMEOUT
-    const waitReady = (async () => {
-      while (Date.now() < deadline) {
-        if (exited) {
-          throw new Error(
-            `[process] core exited before ready (code: ${exited.code}, signal: ${exited.signal})`,
-          )
-        }
-        if (await ping()) {
-          console.log('[process] core process started.')
-          return
-        }
-        await sleep(500)
-      }
-      throw new Error(`[process] core not ready after ${STARTUP_TIMEOUT}ms`)
-    })()
     try {
-      await Promise.race([waitReady, spawnError])
+      await waitReady(core)
     } catch (e) {
       await Process.teardown()
       throw e
@@ -92,17 +119,10 @@ module.exports = class Process {
   }
 
   static async teardown() {
-    const core = globalThis.__HITOKOTO_CORE__
-    if (!core || core.exitCode !== null || core.signalCode !== null) return
-    const exited = new Promise((resolve) => core.once('exit', resolve))
-    if (process.platform === 'win32') {
-      // Windows has no POSIX signals: kill the whole tree (cron child + cluster workers)
-      spawnSync('taskkill', ['/pid', String(core.pid), '/T', '/F'])
-    } else {
-      core.kill('SIGTERM') // core.js notifies its children and exits
-    }
-    const timer = setTimeout(() => core.kill('SIGKILL'), 15000)
-    await exited
-    clearTimeout(timer)
+    await stopCore(globalThis.__HITOKOTO_CORE__)
   }
 }
+
+module.exports.spawnCore = spawnCore
+module.exports.waitReady = waitReady
+module.exports.stopCore = stopCore
