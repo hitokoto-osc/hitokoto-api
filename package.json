@@ -37,17 +37,17 @@
   "devDependencies": {
     "@commitlint/cli": "17.8.1",
     "@commitlint/config-conventional": "17.8.1",
-    "commitizen": "4.3.0",
+    "commitizen": "4.3.2",
     "conventional-changelog-conventionalcommits": "7.0.2",
     "cz-conventional-changelog": "3.3.0",
     "eslint": "10.16.0",
-    "eslint-config-prettier": "10.1.9",
+    "eslint-config-prettier": "10.2.0",
     "eslint-plugin-prettier": "5.5.7",
     "globals": "17.15.0",
     "husky": "8.0.3",
     "lint-staged": "14.0.1",
     "neostandard": "0.14.2",
-    "prettier": "3.1.1",
+    "prettier": "3.10.2",
     "typescript": "6.0.3"
   },
   "packageManager": "pnpm@12.26.0"
