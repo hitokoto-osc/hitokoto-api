@@ -1,10 +1,10 @@
 FROM node:26-alpine
-ENV NODE_ENV production
+ENV NODE_ENV=production
 WORKDIR /usr/src/app
-# Node >= 25 no longer ships corepack; yarn comes from .yarn/releases via corepack
-RUN npm install -g --force corepack@latest && corepack enable
+# Node >= 25 ships no corepack; install the pnpm pinned in package.json
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN npm install -g "$(node -p "require('./package.json').packageManager")"   && pnpm install --prod --frozen-lockfile --ignore-scripts
 COPY . .
-RUN yarn workspaces focus --production
 # VOLUME [ "./data" ]
 EXPOSE 8000
-CMD yarn start
+CMD ["node", "core.js"]

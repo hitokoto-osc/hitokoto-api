@@ -5,8 +5,6 @@ module.exports = {
       script: './core.js',
       watch: false,
       ignore_watch: ['./data/logs'],
-      interpreter: 'yarn', // absolute path to yarn ; default is node
-      interpreter_args: 'start',
       exec_mode: 'fork',
       cwd: '', // the directory from which your app will be launched
       args: '', // string containing all arguments passed via CLI to script

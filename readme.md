@@ -47,14 +47,14 @@
 
 ### 常规使用
 
-首先配置好 Node.js 环境（>=20.x，推荐当前 LTS），以及 `yarn`（Node.js 25 起不再自带 corepack，可先 `npm i -g corepack && corepack enable`）。也可以用 [Bun](https://bun.sh) 运行：`bun core.js`。  
-**请注意：本项目使用 Yarn v4，因此使用前请将你的 Yarn 版本更新至 v1.22.4 或更高版本。此外，项目目前不支持使用 NPM，CNPM，PNPM管理包依赖。**  
+首先配置好 Node.js 环境（>=20.x，推荐当前 LTS），以及 [pnpm](https://pnpm.io/installation)（例如 `npm i -g pnpm`；pnpm 会自动切换到 `package.json` 中 `packageManager` 指定的版本）。也可以用 [Bun](https://bun.sh) 运行：`bun core.js`。  
+**请注意：本项目使用 pnpm 管理依赖（锁文件为 `pnpm-lock.yaml`），不支持使用 npm、Yarn 安装依赖。**  
 
 1. 克隆仓库 `git clone https://github.com/hitokoto-osc/hitokoto-api.git your_workdir`
 2. 进入仓库 `cd your_workdir`
-3. 安装依赖 `yarn workspaces focus --production`
+3. 安装依赖 `pnpm install --prod --frozen-lockfile`
 4. 复制配置 `cp config.example.yml ./data/config.yml`，根据需要对其进行配置。
-5. 启动程序 `yarn start`
+5. 启动程序 `pnpm start`（或 `node core.js`）
 
 ### 单文件可执行程序
 
@@ -66,7 +66,7 @@
 HITOKOTO_DATA_DIR=/var/lib/hitokoto ./hitokoto-linux-x64   # 指定数据目录
 ```
 
-自行构建：`yarn build:bin`（需要 Bun），产物在 `dist/`。新增或删除 `src/controllers`、`src/crons` 下的文件后，请运行 `yarn build:manifest` 更新静态清单（CI 会检查）。
+自行构建：`pnpm build:bin`（需要 Bun），产物在 `dist/`。新增或删除 `src/controllers`、`src/crons` 下的文件后，请运行 `pnpm build:manifest` 更新静态清单（CI 会检查）。
 
 ### 容器使用
 

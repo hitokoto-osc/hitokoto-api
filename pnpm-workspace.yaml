@@ -1,0 +1,12 @@
+# Single-package repo: pnpm >= 11 reads its settings from this file.
+# Registry, auth and proxy settings would go in .npmrc (the default npm registry is used).
+
+# Only install versions that have been public for at least a day (minutes).
+minimumReleaseAge: 1440
+# Our own packages are exempt so a fresh @hitokoto/* release can be used at once.
+minimumReleaseAgeExclude:
+  - '@hitokoto/*'
+
+# No dependency needs an install script today. A new one fails the install
+# (strictDepBuilds) until it is reviewed and allowed here.
+allowBuilds: {}
