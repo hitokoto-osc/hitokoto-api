@@ -39,9 +39,6 @@ class Cache {
   }
 
   static connectOrSkip() {
-    if (this.isABSwitcher) {
-      return
-    }
     return this.redis ? true : this.connect()
   }
 

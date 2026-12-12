@@ -1,0 +1,38 @@
+# hitokoto-api 2.0.0 发行说明（草稿）
+
+> 草稿，随 stacked PR 逐步补充；发布前整理。
+
+## 运行环境
+
+- Node.js 要求 **>= 24.12**（`engines`）。也可以用 Bun，或者 Releases 中的单文件程序。
+- 包管理器换成 pnpm（`packageManager` 指定版本），依赖从 npm 官方源安装。
+- Docker 镜像基于 `node:26-alpine`，启动命令为 `node core.js`；不再发布 `alinode-*` 镜像。
+
+## 句子数据（破坏性变更）
+
+- 句子不再保存在 Redis 中，而是以快照形式保存在数据目录的 `sentences/` 下，由各 Worker 读入内存。
+  - 升级后第一次启动没有快照，会先下载一次句子包；之后启动直接使用本地快照。
+  - 旧版本使用的 Redis 1、2 号库（`sentences_ab_switcher`）不再使用，可以 `FLUSHDB` 清空。
+  - Docker / compose 部署请挂载数据目录（`/usr/src/app/data`），否则每次重建容器都要重新下载。
+- 同步改为事务式：先完整下载到暂存目录并用 `@hitokoto/bundle-parser` 校验，成功后才切换；失败时继续使用当前版本，不再因为同步失败而退出（#628）。
+- 遇到不支持的句子包协议（例如 1.1.x）时只记录错误并保留当前句子，提示升级程序。
+- 远端版本低于本地版本时不会回滚。
+
+### 配置变更
+
+| 旧配置 | 新配置 |
+|---|---|
+| `remote_sentences_url`（已删除） | `sentences.index_url`（索引，默认 `https://sentences-bundle.hitokoto.cn/version.json`）和 `sentences.files_url`（文件，默认按版本固定的 jsDelivr 地址 `…/sentences-bundle@v{bundle_version}/`）。自建句子包：把两者指向自己的地址；`files_url` 留空表示与索引同目录 |
+| `sentences_ab_switcher`（已删除） | 无 |
+| — | `sentences.local_dir`：从本地句子包目录导入（离线部署） |
+| — | `sentences.integrity`：`auto`（默认，有 sha256/size 就校验）或 `required` |
+| — | `sentences.retain`、`timeout_ms`、`max_file_bytes`、`startup_retries`、`reload_jitter_ms`、`sync_cron` |
+
+## 接口行为
+
+- `GET /` 不再出现“伪 400”：以前按分类抽取时，可能抽到一个长度范围有重叠、但区间内实际没有句子的分类，返回 400；现在只在区间内确实有句子的分类中抽取。抽取分布（先在分类间均匀，再在分类内均匀）不变。
+- 其余路由的响应与 1.8.0 相同（由响应快照测试保证）。
+
+## 其他
+
+- 测试框架换成 vitest；ESLint 换成 flat config。

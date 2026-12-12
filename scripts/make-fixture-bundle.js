@@ -96,8 +96,7 @@ function selectSentences(key, rows) {
     if (!s) throw new Error(`category ${key}: an extra sentence is missing`)
     if (!picked.includes(s)) picked.push(s)
   }
-  // Ascending length (ties by id) keeps the min/max scan in
-  // update_sentences_utils/base.js correct for every category but `k`.
+  // ascending length, ties by id: a stable order
   return picked.sort((x, y) => x.length - y.length || x.id - y.id)
 }
 
