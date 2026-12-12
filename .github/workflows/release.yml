@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build and release, e.g. v1.8.0
+        description: Existing tag to build and release, e.g. v2.0.0
         required: true
   pull_request:
     paths:

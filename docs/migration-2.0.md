@@ -6,7 +6,7 @@
 
 1. **运行环境**：Node.js >= 24.12，或者 Bun，或者 Releases 中的单文件程序（不需要 Node.js）。
 2. **句子包的协议版本**：2.0 默认只接受带摘要的句子包（协议 1.0.1，`sentences.integrity: required`）。
-   - 官方句子包还没有切换到 1.0.1 之前，或者你用的是自建的 1.0.0 句子包，请在配置中写 `sentences.integrity: auto`。否则同步会被拒绝（错误码 `MissingIntegrity`），第一次启动会失败。
+   - 官方句子包已切换到 1.0.1，使用默认配置即可。如果自建句子包仍是 1.0.0，请先升级句子包，或临时设置 `sentences.integrity: auto`。否则同步会被拒绝（错误码 `MissingIntegrity`），第一次启动会失败。
 3. **Redis**：2.0 不再默认连接 `127.0.0.1:6379`。
    - 旧示例显式配置了 Redis 并开启了两项遥测。复用旧配置时，停用 Redis 前请先删除配置和环境变量中的 `redis.host`，否则连接失败可能导致进程退出。要关闭遥测，请将 `telemetry.error` 和 `telemetry.performance` 都设为 `false`。
    - 如果想继续用 Redis 作为网易云接口的共享缓存（多个 Worker、多个实例共用），必须显式配置 `redis.host`。
