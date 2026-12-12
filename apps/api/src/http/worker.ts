@@ -48,6 +48,7 @@ async function StartWebServer(
   isDev: boolean,
   port: number,
   accept: AcceptMode,
+  hosts: string[],
 ) {
   const middleware = await import('../middleware.ts')
   await middleware.register(app, isDev) // Register middlewares
@@ -66,11 +67,18 @@ async function StartWebServer(
       })
     })
   }
-  // resolve once listening; a bind error fails the worker's start
-  await new Promise<void>((resolve, reject) => {
-    const server = app.listen(listenOptions(accept, port), resolve)
-    server.once('error', reject)
-  })
+  // resolve once listening on every address; a bind error fails the
+  // worker's start
+  const targets = hosts.length ? hosts : [undefined]
+  await Promise.all(
+    targets.map(
+      (host) =>
+        new Promise<void>((resolve, reject) => {
+          const server = app.listen(listenOptions(accept, port, host), resolve)
+          server.once('error', reject)
+        }),
+    ),
+  )
 }
 
 // Load the snapshot named by the pointer file before listening, and report
@@ -134,7 +142,7 @@ process.on('message', ({ key, data }: { key?: string; data?: any }) => {
       .loadAsync(configFile, true, isDev)
       .then(async () => {
         await startSentences()
-        await StartWebServer(isDev, data.port, data.accept)
+        await StartWebServer(isDev, data.port, data.accept, data.hosts ?? [])
       })
       .finally(() => {
         logging.logger.verbose(

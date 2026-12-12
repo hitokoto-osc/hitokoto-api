@@ -114,7 +114,6 @@ function loadConfig(
       url: 'https://v1.hitokoto.cn',
       api_name: 'undefined',
       server: {
-        host: '127.0.0.1',
         port: 8000,
         compress_body: true,
         accept: 'primary',
