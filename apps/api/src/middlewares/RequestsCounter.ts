@@ -3,8 +3,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import nconf from 'nconf'
 import type { Middleware } from 'koa'
-import bridge from '../bridge.js'
-import logging from '../logger.js'
+import * as bridge from '../bridge.ts'
+import logging from '../logger.ts'
 
 const dumpInterval = parseInt(nconf.get('requests:dump_interval')) || 1000
 const allowedHost = new Set<string>(nconf.get('requests:hosts') || [])

@@ -1,5 +1,5 @@
 import { sdk } from '../../extensions/netease_sdk.ts'
-import Cache from '../../cache.js'
+import Cache from '../../cache.ts'
 import { SDKRequestGenerator, APIRememberCaller } from './_sdk_utils.ts'
 import { md5 } from '../../utils/crypto.ts'
 
@@ -75,12 +75,12 @@ export const getArtistsWitchCache = (
 
 /**
  * Get Playlist Detail
- * @param {number} id Playlist ID
+ * @param {string|number} id Playlist ID
  * @param {string|number} s recent star users' record
  * @param {string|undefined} realIP Client RealIP
  */
 export const getPlaylistDetail = (
-  id: number,
+  id: string | number,
   s: string | number,
   realIP: string | undefined,
 ) => {

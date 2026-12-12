@@ -1,5 +1,5 @@
 import type { Middleware } from 'koa'
-import tracing from '../tracing.js'
+import * as tracing from '../tracing.ts'
 
 // this tracing middleware creates a transaction per request
 const tracingMiddleWare: Middleware = async (ctx, next) => {

@@ -1,28 +1,39 @@
-'use strict'
+// The primary process: loads the config, starts the cron child and the
+// HTTP workers. Modules that read the config when they are evaluated are
+// imported after it is loaded.
+import type { ChildProcess } from 'node:child_process'
+import chalk from 'chalk'
+import nconf from 'nconf'
+import {
+  messages,
+  prepareStartup,
+  sentencesConfig,
+} from '@hitokoto/sentence-store'
+import Cache from '#src/cache.ts'
+import { parse } from '#src/commander.ts'
+import logging from '#src/logger.ts'
+import { DATA_DIR } from '#src/paths.ts'
+import * as preStart from '#src/prestart.ts'
+import { ProcessInteract, staticProcess } from '#src/process.ts'
 
-// Import Packages
-const chalk = require('chalk')
-const preStart = require('./src/prestart')
 preStart.check() // Check Env
 // Read Command
-const commander = require('./src/commander')
-const { opts } = commander.process()
+const { opts } = parse()
 // PreStart
-preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
-  const { logger } = require('./src/logger')
+preStart.loadAsync(opts.config_file || null, false, opts.dev).then(async () => {
+  const { logger } = logging
   if (opts.dev) {
     logger.verbose(
       chalk.yellowBright('[debug] you are running at Development mode.'),
     )
   }
   // Load childProcesses
-  let childProcessList = []
+  let childProcessList: Array<{ instance: ChildProcess; name: string }> = []
   async function registerProcesses() {
-    const {
-      processes: processesMap,
-      receivers,
-    } = require('./adapter/processes')
-    const processesToStart = []
+    const { processes: processesMap, receivers } = await import(
+      './adapter/processes.ts'
+    )
+    const processesToStart: typeof processesMap = []
     const isDev = opts.dev
     processesMap.forEach((process) => {
       if (
@@ -33,7 +44,6 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
         processesToStart.push(process)
       }
     })
-    const { staticProcess, ProcessInteract } = require('./src/process')
     processesToStart.forEach((v) =>
       staticProcess().spawnProcess(v.path, v.name, v.messageListener),
     )
@@ -47,12 +57,6 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   // Sentences (doc#79 Q26): start from a local snapshot when there is one;
   // only without any, sync first (with retries) and fail if that fails
   async function prepareSentences() {
-    const nconf = require('nconf')
-    const { DATA_DIR } = require('./src/paths')
-    const {
-      sentencesConfig,
-      prepareStartup,
-    } = require('@hitokoto/sentence-store')
     const config = sentencesConfig((key) => nconf.get(key), DATA_DIR)
     const { pointer, synced } = await prepareStartup({ ...config, logger })
     logger.info(
@@ -62,10 +66,10 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   }
 
   // Web Server Master
-  const { startWorkersPool, WorkersBridge } = require('./src/http/primary.ts')
+  const primary = await import('#src/http/primary.ts')
+  const { startWorkersPool, WorkersBridge } = primary
 
   function reportSentenceLoads() {
-    const { messages } = require('@hitokoto/sentence-store')
     const bridge = WorkersBridge.messages
     bridge.onMessage(messages.LOADED, (data, from) => {
       logger.verbose(
@@ -81,7 +85,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
 
   function notifyChildProcessesExit() {
     try {
-      require('./src/http/primary.ts').saveRequestsSync()
+      primary.saveRequestsSync()
     } catch (err) {
       logger.error(`[requests] could not save the totals: ${err}`)
     }
@@ -93,7 +97,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
     }
   }
   // handle the process exit event
-  function handleProcessExitSignal(signal) {
+  function handleProcessExitSignal(signal: NodeJS.Signals) {
     logger.verbose(
       '[core] received signal: ' +
         chalk.yellow(signal) +
@@ -105,11 +109,12 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
   }
   process.on('uncaughtException', function (err) {
     logger.error(`uncaughtException: ${err.stack}`)
-    const { Sentry, CaptureUncaughtException } = require('./src/tracing')
-    const nconf = require('nconf')
     if (nconf.get('telemetry:error') && !nconf.get('dev')) {
-      CaptureUncaughtException(err)
-      Sentry.close()
+      import('#src/tracing.ts')
+        .then(({ Sentry, CaptureUncaughtException }) => {
+          CaptureUncaughtException(err)
+          return Sentry.close()
+        })
         .then(notifyChildProcessesExit)
         .then(() => {
           process.exit(1)
@@ -142,7 +147,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
       }
       await prepareSentences()
       logger.info(
-        require('./src/cache').redisConfigured()
+        Cache.redisConfigured()
           ? '[cache] NetEase responses are cached in Redis'
           : '[cache] no Redis configured: NetEase responses are cached in each worker',
       )
@@ -151,7 +156,7 @@ preStart.loadAsync(opts.config_file || null, false, opts.dev).then(() => {
       await startWorkersPool()
       logger.verbose('[init] All init steps are exceeded.')
     } catch (e) {
-      logger.error(chalk.red(e.stack))
+      logger.error(chalk.red((e as Error).stack))
       logger.error(
         '[init] error was thrown while initializing, processes exiting.',
       )

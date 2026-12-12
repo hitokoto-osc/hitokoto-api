@@ -1,5 +1,5 @@
 import chalk from 'chalk'
-import logging from '../../logger.js'
+import logging from '../../logger.ts'
 
 /** Send a message to the primary; throws when there is no IPC channel. */
 export function send(message: unknown, tag: string): void {

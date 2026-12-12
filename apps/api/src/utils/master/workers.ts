@@ -4,8 +4,8 @@ import { EventEmitter } from 'node:events'
 import path from 'node:path'
 import chalk from 'chalk'
 import nconf from 'nconf'
-import logging from '../../logger.js'
-import paths from '../../paths.js'
+import logging from '../../logger.ts'
+import * as paths from '../../paths.ts'
 
 /** A message between the primary and a worker; `from` is the worker pid. */
 export interface WorkerMessage {
@@ -123,14 +123,21 @@ export class Workers {
       throw err
     })
     worker.on('exit', this.handleExitEvent(worker.process.pid!))
-    // start server
-    worker.send({
-      key: 'start_server',
-      data: {
-        port: this.listeningPort,
-        accept: this.accept,
-      },
-    })
+    // start the server once the worker listens for messages: it loads its
+    // code asynchronously (entry.ts imports the role's module), and a
+    // message sent before would be lost on Bun
+    const onReady = (message: WorkerMessage) => {
+      if (message?.key !== 'worker_ready') return
+      worker.off('message', onReady)
+      worker.send({
+        key: 'start_server',
+        data: {
+          port: this.listeningPort,
+          accept: this.accept,
+        },
+      })
+    }
+    worker.on('message', onReady)
   }
 
   notify(message: WorkerMessage) {

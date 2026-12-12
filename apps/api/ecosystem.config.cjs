@@ -2,7 +2,7 @@ module.exports = {
   apps: [
     {
       name: '@hitokoto/api.v1',
-      script: './core.js',
+      script: './entry.ts',
       watch: false,
       ignore_watch: ['./data/logs'],
       exec_mode: 'fork',

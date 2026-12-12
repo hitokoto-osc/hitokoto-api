@@ -1,19 +1,46 @@
-// This module is intended to provide a helper of generating child processes
-const path = require('path')
-const childProcess = require('child_process')
-const { EventEmitter } = require('events')
-const { logger } = require('./logger')
-const nconf = require('nconf')
-const chalk = require('chalk')
-const _ = require('lodash')
+// Child processes of the primary (the cron job), and the routing of their
+// messages to receivers (adapter/processes.ts).
+import childProcess from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import path from 'node:path'
+import chalk from 'chalk'
+import _ from 'lodash'
+import nconf from 'nconf'
+import logging from './logger.ts'
+
+/** A message from a child process. */
+export interface ProcessMessage {
+  key?: string
+  to?: string
+  from?: string
+  matchFrom?: boolean
+  data?: unknown
+}
+
+export interface Receiver {
+  key: string
+  to: string
+  from: string
+  // the receiver knows the shape of the messages for its key
+  listener: (data: any) => void
+}
+
+export type MessageListener = (
+  message: ProcessMessage,
+  context: { event: EventEmitter; moduleName: string },
+) => void
 
 const event = new EventEmitter()
-class ProcessInteract {
-  constructor(list) {
+export class ProcessInteract {
+  routeMap: Receiver[]
+
+  constructor(list: Receiver[]) {
     this.routeMap = Array.isArray(list) ? list : []
   }
 
   register() {
+    const { logger } = logging
     logger.verbose('[processInteract] prepare to register receivers.')
     // DEV only
     this.routeMap.forEach((v) => {
@@ -26,7 +53,7 @@ class ProcessInteract {
           chalk.green(v.from),
       )
     })
-    event.on('message', (msg, moduleName) => {
+    event.on('message', (msg: ProcessMessage) => {
       logger.verbose(
         '[processInteract] received a message, detail: ',
         chalk.grey(JSON.stringify(msg)),
@@ -37,7 +64,7 @@ class ProcessInteract {
           msg.from && msg.matchFrom
             ? { key: msg.key, to: msg.to, from: msg.from }
             : { key: msg.key, to: msg.to }
-        const matches = _.find(this.routeMap, matchRule)
+        const matches = _.find(this.routeMap, matchRule) as Receiver | undefined
         if (matches) {
           matches.listener(msg.data)
         } else {
@@ -51,7 +78,9 @@ class ProcessInteract {
   }
 }
 
-class Process {
+export class Process {
+  childProcessList: Array<{ instance: ChildProcess; name: string }>
+
   constructor() {
     /**
      * The childProcessList is a processes' instances collection
@@ -71,11 +100,15 @@ class Process {
     return this.childProcessList
   }
 
-  spawnProcess(execFileAbsolutePath, moduleName, messageListener = null) {
+  spawnProcess(
+    execFileAbsolutePath: string,
+    moduleName: string,
+    messageListener: MessageListener | null = null,
+  ) {
     const child = childProcess.fork(path.join(execFileAbsolutePath), {
       env: Object.assign({}, process.env, {
         HITOKOTO_ROLE: moduleName,
-        dev: !!nconf.get('dev'),
+        dev: String(!!nconf.get('dev')),
         config_file: nconf.get('config_file'),
       }),
     })
@@ -83,7 +116,7 @@ class Process {
       instance: child,
       name: moduleName,
     })
-    const ml =
+    const ml: MessageListener =
       typeof messageListener === 'function'
         ? messageListener
         : (message, { event, moduleName }) => {
@@ -93,15 +126,22 @@ class Process {
               event.emit('message', message.data, moduleName)
             }
           }
-    child.on('message', (message) => ml(message, { event, moduleName })) // compact event
+    child.on('message', (message: ProcessMessage) =>
+      ml(message, { event, moduleName }),
+    ) // compact event
     child.on(
       'exit',
       this.handleChildProcessExitEvent(moduleName, execFileAbsolutePath, ml),
     )
   }
 
-  handleChildProcessExitEvent(moduleName, path, messageListener) {
-    return (code, signal) => {
+  handleChildProcessExitEvent(
+    moduleName: string,
+    path: string,
+    messageListener: MessageListener,
+  ) {
+    return (code: number | null, signal: NodeJS.Signals | null) => {
+      const { logger } = logging
       if (code === null && !signal) {
         logger.warn(
           '[' +
@@ -111,7 +151,7 @@ class Process {
         // rm invalid process
         _.remove(this.childProcessList, { name: moduleName })
         this.spawnProcess(path, moduleName, messageListener)
-      } else if (code > 0) {
+      } else if (code !== null && code > 0) {
         // errors might be thrown
         logger.error(
           '[' +
@@ -134,16 +174,10 @@ class Process {
   }
 }
 
-let processes = null
-function staticProcess() {
+let processes: Process | null = null
+export function staticProcess() {
   if (!processes) {
     processes = new Process()
   }
   return processes
-}
-
-module.exports = {
-  Process,
-  ProcessInteract,
-  staticProcess,
 }

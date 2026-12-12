@@ -1,6 +1,14 @@
-const nconf = require('nconf')
+import os from 'node:os'
+import type { Context, DefaultContext, DefaultState, Middleware } from 'koa'
+import type Router from 'koa-router'
+import nconf from 'nconf'
+import type { Controllers } from '#src/controller.ts'
 
-module.exports = (router, middleware, controller) => {
+export default (
+  router: Router<DefaultState, DefaultContext>,
+  middleware: Record<string, Middleware>,
+  controller: Controllers,
+) => {
   // Route Map
   /* router.get('/', async (ctx, next) => {
     ctx.body = {
@@ -9,7 +17,7 @@ module.exports = (router, middleware, controller) => {
     }
   })
   */
-  router.get('/ping', (ctx) => {
+  router.get('/ping', (ctx: Context) => {
     ctx.status = 200
     ctx.body = {
       status: 200,
@@ -19,15 +27,13 @@ module.exports = (router, middleware, controller) => {
     }
   })
   if (nconf.get('dev')) {
-    router.get('/crash', async (ctx) => {
+    router.get('/crash', async (ctx: Context) => {
       throw new Error('崩溃测试')
     })
-    router.get('/test', async (ctx) => {
-      const nconf = require('nconf')
-      const os = require('os')
+    router.get('/test', async (ctx: Context) => {
       let memoryUsage = 0
       Object.values(process.memoryUsage()).forEach((v) => {
-        memoryUsage += parseInt(v)
+        memoryUsage += v
       })
       memoryUsage = memoryUsage / (1024 * 1024)
       ctx.body = {
@@ -71,7 +77,7 @@ module.exports = (router, middleware, controller) => {
     router.get('/nm/detail/:id', controller.netease.detail)
     router.get('/nm/summary/:id', controller.netease.summary)
     router.get('/nm/redirect/music/:id', controller.netease.redirect)
-    router.get('/nm/record/:uid', (ctx) => {
+    router.get('/nm/record/:uid', (ctx: Context) => {
       ctx.status = 503
       ctx.body = {
         status: 503,
@@ -81,14 +87,15 @@ module.exports = (router, middleware, controller) => {
       }
     })
     router.get('/nm/comment/music/:id', controller.netease.music_comment)
-    router.get('/nm/url/mv/:mvid', async (ctx) => {
-      ctx.redirect(301, `/nm/mv/${ctx.params.mvid}`)
+    router.get('/nm/url/mv/:mvid', async (ctx: Context) => {
+      ctx.status = 301
+      ctx.redirect(`/nm/mv/${ctx.params.mvid}`)
     })
     router.get('/nm/mv/:mvid', controller.netease.mv)
     router.get('/nm/mv/url/:mvid', controller.netease.mv_url)
     router.get('/nm/dj/:rid', controller.netease.dj_program)
     router.get('/nm/dj/program/detail/:id', controller.netease.dj_program_info)
-    router.get('/nm/user/dj/:uid', (ctx) => {
+    router.get('/nm/user/dj/:uid', (ctx: Context) => {
       ctx.status = 503
       ctx.body = {
         status: 503,
