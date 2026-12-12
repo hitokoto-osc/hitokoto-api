@@ -140,9 +140,8 @@ function loadConfig(
         ],
       },
       telemetry: {
-        performance: true,
-        error: true,
-        usage: true,
+        performance: false,
+        error: false,
         debug: false,
       },
     })

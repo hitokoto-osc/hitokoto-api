@@ -13,17 +13,18 @@ import nconf from 'nconf'
 export { Sentry, Tracing }
 const isTelemetryErrorEnabled = nconf.get('telemetry:error')
 const isTelemetryPerformanceEnabled = nconf.get('telemetry:performance')
-// Init Sentry Server
+// Off unless telemetry.error or telemetry.performance is turned on (both
+// are off by default since 2.0, doc#79 Q10). Without a DSN Sentry sends
+// nothing.
 Sentry.init({
   debug: !!nconf.get('telemetry:debug') || false,
-  // no DSN: Sentry stays disabled
   dsn:
-    isTelemetryErrorEnabled && isTelemetryPerformanceEnabled
+    isTelemetryErrorEnabled || isTelemetryPerformanceEnabled
       ? 'https://9e3019aa154c45ba8affa9a34c7fe162@o673612.ingest.sentry.io/5768310'
       : undefined,
   release: 'hitokoto-api@v' + nconf.get('version'),
   tracesSampler() {
-    return 0.0001 // default rate
+    return isTelemetryPerformanceEnabled ? 0.0001 : 0
   },
   attachStacktrace: true,
   integrations: function (integrations) {

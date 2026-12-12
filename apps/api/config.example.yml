@@ -44,8 +44,7 @@ requests:
     - api.a632079.me
     - api.hitokoto.cn
     - sslapi.hitokoto.cn
-telemetry: # 遥测服务
-  performance: true # 性能监控
-  error: true # 错误报告
-  usage: true # 使用报告
+telemetry: # 遥测（Sentry），默认全部关闭；开启后数据发送到一言项目的 Sentry
+  performance: false # 性能监控（抽样万分之一的请求）
+  error: false # 错误报告：5xx 错误和进程崩溃
   debug: false # 是否启用调试模式（该模式会让遥测服务打印调试信息）
