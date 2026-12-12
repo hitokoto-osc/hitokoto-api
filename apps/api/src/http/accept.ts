@@ -1,4 +1,3 @@
-'use strict'
 // How the workers accept connections: `server.accept` (doc#79 Q27).
 //
 //   primary    Node's default cluster scheduling: on Linux and macOS the
@@ -12,22 +11,26 @@
 // nothing there; `reuseport` is refused so that it is not mistaken for
 // working.
 
-const MODES = ['primary', 'shared', 'reuseport']
+export const MODES = ['primary', 'shared', 'reuseport'] as const
+export type AcceptMode = (typeof MODES)[number]
 
-class AcceptConfigError extends Error {
-  constructor(message) {
+export class AcceptConfigError extends Error {
+  constructor(message: string) {
     super(message)
     this.name = 'AcceptConfigError'
   }
 }
 
 /** The configured mode; throws AcceptConfigError when it cannot be used. */
-function acceptMode(
-  value,
-  { platform = process.platform, bun = !!process.versions.bun } = {},
-) {
+export function acceptMode(
+  value: unknown,
+  {
+    platform = process.platform as string,
+    bun = !!process.versions.bun,
+  }: { platform?: string; bun?: boolean } = {},
+): AcceptMode {
   const mode = value === undefined || value === '' ? 'primary' : value
-  if (!MODES.includes(mode)) {
+  if (!(MODES as readonly unknown[]).includes(mode)) {
     throw new AcceptConfigError(
       `server.accept must be one of ${MODES.join(', ')}; got ${JSON.stringify(
         value,
@@ -41,11 +44,14 @@ function acceptMode(
       } on ${platform}); use "primary" or "shared"`,
     )
   }
-  return mode
+  return mode as AcceptMode
 }
 
 /** Set the cluster scheduling policy; call before the first fork. */
-function applySchedulingPolicy(mode, cluster) {
+export function applySchedulingPolicy(
+  mode: AcceptMode,
+  cluster: { schedulingPolicy: number; SCHED_NONE: number },
+) {
   if (mode === 'shared' || mode === 'reuseport') {
     // reuseport: workers listen on their own sockets, so the primary must
     // not accept for them
@@ -54,16 +60,8 @@ function applySchedulingPolicy(mode, cluster) {
 }
 
 /** Arguments for server.listen() in a worker. */
-function listenOptions(mode, port) {
+export function listenOptions(mode: AcceptMode, port: number) {
   return mode === 'reuseport'
     ? { port, exclusive: true, reusePort: true }
     : { port }
-}
-
-module.exports = {
-  MODES,
-  AcceptConfigError,
-  acceptMode,
-  applySchedulingPolicy,
-  listenOptions,
 }

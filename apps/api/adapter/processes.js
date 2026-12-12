@@ -3,7 +3,7 @@ const path = require('path')
 const chalk = require('chalk')
 const { messages } = require('@hitokoto/sentence-store')
 const { logger } = require('../src/logger')
-const { WorkersBridge } = require('../src/http/primary')
+const { WorkersBridge } = require('../src/http/primary.ts')
 module.exports = {
   processes: [
     {

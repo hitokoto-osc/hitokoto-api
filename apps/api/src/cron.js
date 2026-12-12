@@ -82,7 +82,7 @@ class Cron {
     try {
       // Load Crons
       const crons = {}
-      const manifest = require('./crons/_manifest')
+      const manifest = require('./crons/_manifest.ts').default
       Object.keys(manifest).forEach((name, index) => {
         crons[isArray ? index : name] = manifest[name]
       })
@@ -107,7 +107,7 @@ require('./prestart')
     Cron.load()
     // sync once right away (doc#79 Q26): the service may have started from
     // an older local snapshot
-    require('./task/updateSentencesTask').RunTask()
+    require('./task/updateSentencesTask.ts').RunTask()
     const { logger } = require('./logger')
     logger.verbose('[cronJob] cronJob process is started.')
   })

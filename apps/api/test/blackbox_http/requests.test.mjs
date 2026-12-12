@@ -44,6 +44,10 @@ describe('request counters', () => {
     await stopCore(core) // a hard kill on Windows: only the periodic save counts
     core = spawnCore({ ...env, HITOKOTO_DATA_DIR: core.dataDir })
     await waitReady(core, `${URL}/`, 120000)
+    // a worker may answer before the primary's first push reaches it (its
+    // total is 0 until then); without the restore the first pushed total
+    // would only count the few requests since the restart
+    await until(async () => (await total()) > 0)
     expect(await total()).toBeGreaterThanOrEqual(before)
   }, 300000)
 })
