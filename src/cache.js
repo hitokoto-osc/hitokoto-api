@@ -1,6 +1,5 @@
 'use strict'
-// Key-value cache (NetEase responses, and the request counters until they
-// move to the primary). The static API (get / set / remember) works on a
+// Key-value cache for the NetEase extension. The static API (get / set / remember) works on a
 // store with two methods:
 //
 //   get(key)             -> string | null
@@ -60,13 +59,25 @@ class Cache {
     return this.useStore(new RedisStore(client))
   }
 
-  /** The store, created on first use. */
+  /** Whether a Redis server is configured (redis.host). */
+  static redisConfigured() {
+    return !!require('nconf').get('redis:host')
+  }
+
+  /**
+   * The store, created on first use: Redis when it is configured, else an
+   * in-process LRU (doc#79 Q16, Q18).
+   */
   static getStore() {
     if (!this.store) {
-      const { watchConnection } = require('./utils/cache')
-      const client = this.createClient()
-      watchConnection(client)
-      this.store = new RedisStore(client)
+      if (this.redisConfigured()) {
+        const { watchConnection } = require('./utils/cache')
+        const client = this.createClient()
+        watchConnection(client)
+        this.store = new RedisStore(client)
+      } else {
+        this.store = this.createMemoryStore()
+      }
     }
     return this.store
   }

@@ -78,15 +78,18 @@ describe('Cache', () => {
     ])
   })
 
-  test('createClient() connects with config overrides', async () => {
-    // database 13 is reserved for tests (test/support/process.cjs)
-    const client = Cache.createClient({ db: 13, lazyConnect: true })
-    try {
-      await client.connect()
-      expect(client.options.db).toBe(13)
-      expect(await client.ping()).toBe('PONG')
-    } finally {
-      client.disconnect()
-    }
-  })
+  test.skipIf(process.env.HITOKOTO_TEST_REDIS !== '1')(
+    'createClient() connects with config overrides (needs Redis)',
+    async () => {
+      // database 10 is the tests' own (test/support/process.cjs)
+      const client = Cache.createClient({ db: 10, lazyConnect: true })
+      try {
+        await client.connect()
+        expect(client.options.db).toBe(10)
+        expect(await client.ping()).toBe('PONG')
+      } finally {
+        client.disconnect()
+      }
+    },
+  )
 })

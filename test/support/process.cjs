@@ -7,6 +7,9 @@ const { bundleURL } = require('./fixture-server.cjs')
 
 const ROOT = path.join(__dirname, '../../')
 const BASE_URL = 'http://127.0.0.1:8000/'
+// HITOKOTO_TEST_REDIS=1: the cores use the Redis server on 127.0.0.1:6379
+// (database 10); otherwise they run without Redis, the default setup.
+const USE_REDIS = process.env.HITOKOTO_TEST_REDIS === '1'
 const STARTUP_TIMEOUT =
   Number(process.env.HITOKOTO_TEST_STARTUP_TIMEOUT) || 180000
 
@@ -62,8 +65,6 @@ function spawnCore(env = {}) {
       api_name: 'sh-01-X23Hwoc',
       workers: 1, // only setup 1 worker
       'requests.hosts': "['127.0.0.1:8000']",
-      'redis.host': '127.0.0.1',
-      'redis.port': 6379,
       // no internet: sentences from the fixture server, no update check,
       // nothing sent to Sentry
       'sentences.index_url': `${bundleURL('v1.0.0')}version.json`,
@@ -71,8 +72,14 @@ function spawnCore(env = {}) {
       'sentences.reload_jitter_ms': 0,
       // fixture v1.0.0 has no digests (protocol 1.0.0)
       'sentences.integrity': 'auto',
-      // a Redis database of its own, emptied before every run (TEST_DATABASES)
-      'redis.database': 10,
+      ...(USE_REDIS
+        ? {
+            // a Redis database of its own, emptied before every run
+            'redis.host': '127.0.0.1',
+            'redis.port': 6379,
+            'redis.database': 10,
+          }
+        : {}),
       HITOKOTO_NO_UPDATE_CHECK: '1',
       'telemetry.error': false,
       'telemetry.performance': false,
@@ -150,7 +157,7 @@ async function flushTestDatabases() {
 
 module.exports = class Process {
   static async setup() {
-    await flushTestDatabases()
+    if (USE_REDIS) await flushTestDatabases()
     const core = spawnCore()
     globalThis.__HITOKOTO_CORE__ = core
     try {
@@ -166,6 +173,7 @@ module.exports = class Process {
   }
 }
 
+module.exports.USE_REDIS = USE_REDIS
 module.exports.spawnCore = spawnCore
 module.exports.waitReady = waitReady
 module.exports.stopCore = stopCore

@@ -5,11 +5,13 @@ server: # 配置 HTTP 服务的信息
   host: 127.0.0.1 # 监听的地址
   port: 8000 # 监听的端口
   compress_body: true # 是否使用 GZIP 压缩
-redis: # 配置 Redis
-  host: 127.0.0.1 # Redis 主机名
-  port: 6379 # Redis 端口
-  password: '' # Redis 密码
-  database: 0 # Redis 数据库
+# Redis 是可选的：配置了 redis.host 才会使用，只用作网易云接口的共享缓存（多个 Worker、多个实例共用）。
+# 不配置时，缓存保存在每个 Worker 的内存中（见下面的 cache）。
+# redis:
+#   host: 127.0.0.1 # Redis 主机名
+#   port: 6379 # Redis 端口
+#   password: '' # Redis 密码
+#   database: 0 # Redis 数据库
 sentences: # 句子库的同步（数据保存在数据目录的 sentences/ 下）
   index_url: https://sentences-bundle.hitokoto.cn/version.json # 句子包索引（version.json）的地址
   files_url: https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/ # 句子包文件的地址，{bundle_version} 会替换为索引中的版本；留空则与索引同目录
