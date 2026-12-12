@@ -13,7 +13,8 @@
     "build:manifest": "node scripts/gen-manifest.js",
     "build:bin": "bun build --compile --minify --loader .yml:file --loader .ico:file entry.js --outfile dist/hitokoto",
     "test": "vitest run",
-    "test:upstream": "vitest run --config vitest.upstream.config.mjs"
+    "test:upstream": "vitest run --config vitest.upstream.config.mjs",
+    "typecheck": "tsc -p ."
   },
   "repository": "https://github.com/hitokoto-osc/hitokoto-api",
   "author": "a632079 <a632079@qq.com>",
@@ -53,10 +54,12 @@
     "winston": "3.9.0"
   },
   "devDependencies": {
+    "@types/node": "24.19.4",
     "ajv": "8.20.0",
     "jest-extended": "7.0.0",
     "nodemon": "3.0.1",
     "supertest": "7.3.2",
+    "typescript": "7.0.2",
     "vitest": "5.1.2"
   }
 }
