@@ -194,22 +194,37 @@ export function load(file: string): Totals | null {
 
 // Serialize periodic writes per file. An exit save supersedes the queue,
 // including a write already in flight.
-const pending = new Map<string, { tail: Promise<void> }>()
+interface SaveQueue {
+  next?: RequestCounter
+  done: Promise<void>
+}
+const pending = new Map<string, SaveQueue>()
 
-export async function save(file: string, counter: RequestCounter) {
-  const queue = pending.get(file) ?? { tail: Promise.resolve() }
+// Coalesce ticks while the disk is busy. There is at most one writer and
+// one pending set of totals per file, even on a very slow volume.
+export function save(file: string, counter: RequestCounter): Promise<void> {
+  const active = pending.get(file)
+  if (active) {
+    active.next = counter
+    return active.done
+  }
+
+  const queue: SaveQueue = { next: counter, done: Promise.resolve() }
+  const current = () => pending.get(file) === queue
+  async function drain() {
+    try {
+      while (queue.next && current()) {
+        const next = queue.next
+        delete queue.next
+        await savePeriodic(file, next, current)
+      }
+    } finally {
+      if (current()) pending.delete(file)
+    }
+  }
   pending.set(file, queue)
-  const write = async () => {
-    if (pending.get(file) !== queue) return
-    await savePeriodic(file, counter, () => pending.get(file) === queue)
-  }
-  const task = queue.tail.then(write, write)
-  queue.tail = task
-  try {
-    await task
-  } finally {
-    if (queue.tail === task && pending.get(file) === queue) pending.delete(file)
-  }
+  queue.done = drain()
+  return queue.done
 }
 
 async function savePeriodic(

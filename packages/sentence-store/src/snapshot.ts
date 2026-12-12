@@ -464,14 +464,14 @@ async function syncFrom(
   const floor = local ?? readPointer(o.root)
   if (floor) {
     const order = compareVersions(version, floor)
-    if (order < 0 && !local) {
-      throw new SyncError(
-        'SourceOlder',
-        `source ${version.bundle_version} predates unusable snapshot ${floor.bundle_version}`,
-      )
-    }
     if (local && order === 0) return { status: 'unchanged', pointer: local }
-    if (local && order < 0) {
+    if (order < 0) {
+      if (!local) {
+        throw new SyncError(
+          'SourceOlder',
+          `source ${version.bundle_version} (${version.updated_at}) predates unusable snapshot ${floor.bundle_version} (${floor.updated_at})`,
+        )
+      }
       o.logger.warn(
         `[sentences] the source offers ${version.bundle_version} (${version.updated_at}), older than the local ${local.bundle_version} (${local.updated_at}); keeping the local one`,
       )
@@ -484,7 +484,8 @@ async function syncFrom(
   const staging = await fsp.mkdtemp(
     path.join(o.root, `${STAGING}${process.pid}-`),
   )
-  let moved = false
+  const name = snapshotName(version)
+  let total: number
   try {
     await fsp.writeFile(
       path.join(staging, 'version.json'),
@@ -494,28 +495,23 @@ async function syncFrom(
     const staged = await retryTransient(() => readBundle({ dir: staging }, o))
     checkContent(staged, o)
 
-    const name = snapshotName(version)
+    total = staged.index.total
     const target = path.join(o.root, SNAPSHOTS, name)
-    // left over from a sync whose pointer write was lost
+    // A lost pointer write or a rejected same-version snapshot.
     await fsp.rm(target, RM)
     await retryTransient(() => fsp.rename(staging, target))
-    const pointer = pointerFor(name, version)
-    moved = true
-    await writePointer(o.root, pointer)
-    try {
-      await gc(o.root, o.retain, pointer)
-    } catch (err) {
-      o.logger.warn(`[sentences] snapshot cleanup failed: ${errorCode(err)}`)
-    }
-    return {
-      status: 'updated',
-      pointer,
-      previous: local,
-      total: staged.index.total,
-    }
-  } finally {
-    if (!moved) await fsp.rm(staging, RM)
+  } catch (err) {
+    await fsp.rm(staging, RM)
+    throw err
   }
+  const pointer = pointerFor(name, version)
+  await writePointer(o.root, pointer)
+  try {
+    await gc(o.root, o.retain, pointer)
+  } catch (err) {
+    o.logger.warn(`[sentences] snapshot cleanup failed: ${errorCode(err)}`)
+  }
+  return { status: 'updated', pointer, previous: local, total }
 }
 
 // ---------------------------------------------------------------------------
