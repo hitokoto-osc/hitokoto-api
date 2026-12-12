@@ -6,15 +6,17 @@ import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import {
+  FIXTURES_DIR as FIXTURES,
+  latestURL,
+  setLatest,
+} from '@hitokoto/test-fixtures'
 import request from 'supertest'
 
 const require = createRequire(import.meta.url)
 const { spawnCore, waitReady, stopCore } = require('../support/process.cjs')
-const { latestURL, setLatest } = require('../support/fixture-server.cjs')
 
-const FIXTURES = fileURLToPath(new URL('../fixtures/bundle/', import.meta.url))
 const PORT = 8004
 const CHANNEL = 'hot-update'
 const api = () => request(`http://127.0.0.1:${PORT}`)

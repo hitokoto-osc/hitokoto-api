@@ -1,15 +1,15 @@
 // The fixture bundles are what the parser and the schemas say a bundle is,
 // and each broken one fails with its own ParseError code.
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { fixtureDir } from '@hitokoto/test-fixtures'
 import { openBundle, ParseError } from '@hitokoto/bundle-parser'
 import { schema } from '../support/schema.mjs'
 
-const dir = (name) =>
-  fileURLToPath(new URL(`../fixtures/bundle/${name}/`, import.meta.url))
+const dir = (name) => fixtureDir(name)
 const readJSON = (name, file) =>
-  JSON.parse(readFileSync(dir(name) + file, 'utf8'))
+  JSON.parse(readFileSync(join(dir(name), file), 'utf8'))
 
 async function readAll(name) {
   const bundle = await openBundle({ dir: dir(name) })

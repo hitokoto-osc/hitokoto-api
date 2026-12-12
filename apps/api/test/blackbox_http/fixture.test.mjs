@@ -2,15 +2,12 @@
 // from jsDelivr: check that it serves exactly the fixture bundle.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import { join } from 'node:path'
+import { fixtureDir } from '@hitokoto/test-fixtures'
 import request from 'supertest'
 
 const fixture = (file) =>
-  JSON.parse(
-    readFileSync(
-      new URL(`../fixtures/bundle/v1.0.0/${file}`, import.meta.url),
-      'utf8',
-    ),
-  )
+  JSON.parse(readFileSync(join(fixtureDir('v1.0.0'), file), 'utf8'))
 const api = () => request('http://127.0.0.1:8000')
 
 describe('sentences come from the fixture bundle', () => {

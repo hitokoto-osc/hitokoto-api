@@ -3,15 +3,12 @@
 // exactly one sentence of length 30.
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import { join } from 'node:path'
+import { fixtureDir } from '@hitokoto/test-fixtures'
 import request from 'supertest'
 
 const fixture = (file) =>
-  JSON.parse(
-    readFileSync(
-      new URL(`../fixtures/bundle/v1.0.0/${file}`, import.meta.url),
-      'utf8',
-    ),
-  )
+  JSON.parse(readFileSync(join(fixtureDir('v1.0.0'), file), 'utf8'))
 const [K] = fixture('sentences/k.json')
 const D30 = fixture('sentences/d.json').find((s) => s.length === 30)
 const api = () => request('http://127.0.0.1:8000')

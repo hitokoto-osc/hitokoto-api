@@ -14,14 +14,16 @@ import {
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, test } from 'vitest'
+import {
+  FIXTURES_DIR as FIXTURES,
+  BASE_URL,
+  bundleURL,
+} from '@hitokoto/test-fixtures'
 
 const require = createRequire(import.meta.url)
 const snapshot = require('../../src/sentences/snapshot.js')
-const { BASE_URL, bundleURL } = require('../support/fixture-server.cjs')
 
-const FIXTURES = fileURLToPath(new URL('../fixtures/bundle/', import.meta.url))
 const quiet = { warn() {}, error() {}, info() {}, verbose() {} }
 
 function recorder() {

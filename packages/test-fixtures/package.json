@@ -1,0 +1,21 @@
+{
+  "name": "@hitokoto/test-fixtures",
+  "version": "0.0.0",
+  "description": "Fixed sentence bundles and the static server the tests sync from.",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "make": "node scripts/make-bundle.ts",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}
