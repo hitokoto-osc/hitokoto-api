@@ -2,7 +2,7 @@
 # sources and no devDependencies in the final stage.
 
 # --- build: install the workspace, bundle apps/api, deploy it to /out -----
-FROM node:26-alpine AS build
+FROM node:26.15.0-alpine AS build
 WORKDIR /usr/src/app
 # Node >= 25 ships no corepack; install the pnpm pinned in package.json
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -17,7 +17,7 @@ RUN pnpm --filter @hitokoto/api build \
   && pnpm --filter @hitokoto/api deploy --prod /out
 
 # --- runtime ---------------------------------------------------------------
-FROM node:26-alpine
+FROM node:26.15.0-alpine
 ENV NODE_ENV=production
 # config, logs, sentence snapshots and request totals; mount it to keep them
 # across container rebuilds
