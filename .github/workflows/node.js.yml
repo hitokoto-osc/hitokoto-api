@@ -28,17 +28,17 @@ jobs:
             version: 26.x
             redis: true
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Use Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.runtime == 'node' && matrix.version || '26.x' }}
       - name: Use Bun
         if: matrix.runtime == 'bun'
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version-file: .bun-version
-      - uses: pnpm/action-setup@v6 # version from packageManager
+      - uses: pnpm/action-setup@v6.1.1 # version from packageManager
         with:
           cache: true
       - name: Install dependencies
@@ -64,11 +64,11 @@ jobs:
       matrix:
         version: [24.x, 26.x]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.version }}
-      - uses: pnpm/action-setup@v6 # version from packageManager
+      - uses: pnpm/action-setup@v6.1.1 # version from packageManager
         with:
           cache: true
       - name: Install dependencies
@@ -93,11 +93,11 @@ jobs:
     name: Upstream smoke (NetEase)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6
+          node-version: 26.15.0
+      - uses: pnpm/action-setup@v6.1.1
         with:
           cache: true
       - name: Install dependencies
@@ -109,11 +109,11 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6 # version from packageManager
+          node-version: 26.15.0
+      - uses: pnpm/action-setup@v6.1.1 # version from packageManager
         with:
           cache: true
       - name: Install dependencies
@@ -127,11 +127,11 @@ jobs:
     name: Typecheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6 # version from packageManager
+          node-version: 26.15.0
+      - uses: pnpm/action-setup@v6.1.1 # version from packageManager
         with:
           cache: true
       - name: Install dependencies
@@ -143,11 +143,11 @@ jobs:
     name: Audit (report only)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6
+          node-version: 26.15.0
+      - uses: pnpm/action-setup@v6.1.1
       - name: Audit production dependencies
         # Report only (the job stays green) until the open Renovate security
         # PRs are merged.

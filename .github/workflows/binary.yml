@@ -32,16 +32,16 @@ jobs:
           - { target: darwin-arm64, os: macos-latest }
           - { target: windows-x64, os: windows-latest, ext: .exe }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.x
-      - uses: oven-sh/setup-bun@v2
+          node-version: 26.15.0
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version-file: .bun-version
-      - uses: pnpm/action-setup@v6 # version from packageManager
+      - uses: pnpm/action-setup@v6.1.1 # version from packageManager
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Check generated manifests
@@ -59,12 +59,12 @@ jobs:
           bun build --compile --minify
           --target=bun-${{ matrix.target }}
           apps/api/scripts/parser-smoke.ts --outfile dist/parser-smoke-${{ matrix.target }}${{ matrix.ext }}
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: hitokoto-${{ matrix.target }}
           path: dist/hitokoto-${{ matrix.target }}${{ matrix.ext }}
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           # not hitokoto-*: release.yml publishes every hitokoto-* artifact
           name: parser-smoke-${{ matrix.target }}
@@ -95,14 +95,14 @@ jobs:
         # depend on source paths baked in at build time.
         working-directory: binary-test
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.ref }}
           path: binary-test
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6
+          node-version: 26.15.0
+      - uses: pnpm/action-setup@v6.1.1
         with:
           package_json_file: binary-test/package.json
       - name: Install test dependencies
@@ -112,11 +112,11 @@ jobs:
         run: |
           docker run -d -p 6379:6379 redis:7-alpine
           node -e "const n=require('net');let t=0;(function f(){const s=n.connect(6379,'127.0.0.1',()=>{s.end();console.log('redis is up')});s.on('error',()=>{if(++t>60)process.exit(1);setTimeout(f,1000)})})()"
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: hitokoto-${{ matrix.target }}
           path: ${{ runner.temp }}/bin
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: parser-smoke-${{ matrix.target }}
           path: ${{ runner.temp }}/bin
