@@ -4,12 +4,14 @@ const nconf = require('nconf')
 module.exports = [
   ['respond', require('@hitokoto/koa-respond')()],
   // MiddleWares
-  ['requestId', require('../src/middlewares/requestId')()],
-  ['RequestsCounter', require('../src/middlewares/RequestsCounter')()],
-  ['responseHandler', require('../src/middlewares/responseHandler')()],
+  ['requestId', require('../src/middlewares/requestId.ts').default()],
+  [
+    'RequestsCounter',
+    require('../src/middlewares/RequestsCounter.ts').default(),
+  ],
 
   // Recover Error
-  ['RecoverError', require('../src/middlewares/recoverError')()],
+  ['RecoverError', require('../src/middlewares/recoverError.ts').default()],
 
   // Basic Plugins
   [
@@ -58,10 +60,10 @@ module.exports = [
       },
     }),
   ],
-  ['logger', require('../src/middlewares/logger')()],
+  ['logger', require('../src/middlewares/logger.ts').default()],
   !nconf.get('telemetry:performance') ||
     nconf.get('dev') || [
       'performanceTracing',
-      require('../src/middlewares/performanceTracing'),
+      require('../src/middlewares/performanceTracing.ts').default,
     ],
 ]
