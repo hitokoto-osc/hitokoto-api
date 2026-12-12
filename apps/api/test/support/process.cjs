@@ -17,7 +17,8 @@ const STARTUP_TIMEOUT =
  * Resolve which program serves the black-box tests:
  * - HITOKOTO_TEST_BINARY=<path>  a compiled single executable (bun build --compile)
  * - HITOKOTO_TEST_RUNTIME=bun    run core.js with Bun
- * - default                     run core.js with the Node.js running jest
+ * - HITOKOTO_TEST_ENTRY=<file>   run that file instead of core.js
+ * - default                     run core.js with the Node.js running vitest
  */
 function resolveCommand() {
   if (process.env.HITOKOTO_TEST_BINARY) {
@@ -30,7 +31,14 @@ function resolveCommand() {
   }
   const runtime = process.env.HITOKOTO_TEST_RUNTIME || 'node'
   const command = runtime === 'node' ? process.execPath : runtime
-  return { command, args: [path.join(ROOT, 'core.js')] }
+  // HITOKOTO_TEST_ENTRY=<file>: another entry, e.g. the tsdown build
+  const entry = process.env.HITOKOTO_TEST_ENTRY
+    ? path.resolve(
+        process.env.INIT_CWD || process.cwd(),
+        process.env.HITOKOTO_TEST_ENTRY,
+      )
+    : path.join(ROOT, 'core.js')
+  return { command, args: [entry] }
 }
 
 function ping(baseURL = BASE_URL) {

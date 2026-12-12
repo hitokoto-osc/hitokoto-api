@@ -4,6 +4,11 @@
   "description": "Fast & Powerful Hitokoto API Framework.",
   "private": true,
   "main": "core.js",
+  "files": [
+    "dist",
+    "config.example.yml",
+    "public"
+  ],
   "engines": {
     "node": ">=24.12.0"
   },
@@ -14,7 +19,8 @@
     "build:bin": "bun build --compile --minify --loader .yml:file --loader .ico:file entry.js --outfile dist/hitokoto",
     "test": "vitest run",
     "test:upstream": "vitest run --config vitest.upstream.config.mjs",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "build": "tsdown"
   },
   "repository": "https://github.com/hitokoto-osc/hitokoto-api",
   "author": "a632079 <a632079@qq.com>",
@@ -59,6 +65,7 @@
     "jest-extended": "7.0.0",
     "nodemon": "3.0.1",
     "supertest": "7.3.2",
+    "tsdown": "0.23.8",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

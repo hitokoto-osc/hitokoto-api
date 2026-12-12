@@ -28,4 +28,13 @@ function asset(name) {
   throw new Error('unknown asset: ' + name)
 }
 
-module.exports = { isCompiled, ROOT, DATA_DIR, asset }
+/**
+ * The file a child process starts from: the common entry when the program
+ * was started through it (entry.js, a tsdown bundle), else `source`, the
+ * child's own source file (`node core.js`).
+ */
+function entryFile(source) {
+  return process.env.HITOKOTO_ENTRY || source
+}
+
+module.exports = { isCompiled, ROOT, DATA_DIR, asset, entryFile }
