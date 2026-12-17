@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@hitokoto/bundle-parser": "0.1.0",
-    "semver": "7.5.4"
+    "semver": "7.8.6"
   },
   "devDependencies": {
     "@hitokoto/test-fixtures": "workspace:*",

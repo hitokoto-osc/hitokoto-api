@@ -57,7 +57,7 @@
     "nconf": "0.12.1",
     "nconf-yaml": "1.0.2",
     "passthrough-counter": "1.0.0",
-    "semver": "7.5.4",
+    "semver": "7.8.6",
     "uuid": "9.0.0",
     "winston": "3.9.0"
   },

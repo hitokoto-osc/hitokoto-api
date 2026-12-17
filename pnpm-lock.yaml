@@ -315,8 +315,8 @@ importers:
         specifier: 1.0.0
         version: 1.0.0
       semver:
-        specifier: 7.5.4
-        version: 7.5.4
+        specifier: 7.8.6
+        version: 7.8.6
       uuid:
         specifier: 9.0.0
         version: 9.0.0
@@ -388,8 +388,8 @@ importers:
         specifier: 0.1.0
         version: 0.1.0
       semver:
-        specifier: 7.5.4
-        version: 7.5.4
+        specifier: 7.8.6
+        version: 7.8.6
     devDependencies:
       '@hitokoto/test-fixtures':
         specifier: workspace:*
