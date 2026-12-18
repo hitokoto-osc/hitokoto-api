@@ -1,6 +1,6 @@
 // Startup with and without local snapshots (doc#79 Q26, #628). Each test
 // runs its own core next to the global one, with its own data directory.
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -51,6 +51,42 @@ describe('startup (Q26, #628)', () => {
     await stopCore(core)
     core = null
   })
+
+  it('the v2 reader can start offline from the server’s committed snapshot', async () => {
+    const { dataDir, root } = await dataDirWith()
+    try {
+      core = spawnCore({
+        'server.port': 8001,
+        HITOKOTO_DATA_DIR: dataDir,
+        'sentences.index_url': bundleURL('v1.0.1') + 'version.json',
+        'sentences.files_url': bundleURL('v1.0.1'),
+        'sentences.integrity': 'required',
+        'sentences.local_dir': '',
+      })
+      await waitReady(core, 'http://127.0.0.1:8001/', 120000)
+      const updated = await lastUpdated(8001)
+      await stopCore(core)
+      core = null
+      const pointer = snapshot.readPointer(root)
+      expect(pointer).toMatchObject({
+        bundle_version: '1.0.1401',
+        updated_at: updated,
+        integrity: 'sha256',
+      })
+      expect(
+        await snapshot.resolveStartup({
+          root,
+          indexUrl: UNREACHABLE['sentences.index_url'],
+          integrity: 'required',
+          logger: quiet,
+        }),
+      ).toEqual(pointer)
+    } finally {
+      await stopCore(core)
+      core = null
+      rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 })
+    }
+  }, 150000)
 
   it('serves the local snapshot when the source is unreachable', async () => {
     const { dataDir, pointers } = await dataDirWith('v1.0.1')

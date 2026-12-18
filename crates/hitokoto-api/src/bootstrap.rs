@@ -13,8 +13,7 @@ use tokio_util::sync::CancellationToken;
 use crate::config::{self, Config, ConfigError};
 use crate::http;
 use crate::logging::{self, LogError};
-use crate::sentence_bundle::LoadError;
-use crate::snapshot;
+use crate::snapshot::{Reader, SyncError, SyncService};
 
 /// Failure at the composition boundary. Display messages exclude configuration values.
 #[derive(Debug, Snafu)]
@@ -24,15 +23,15 @@ pub enum Error {
     #[snafu(display("logging: {source}"))]
     Logging { source: LogError },
     #[snafu(display("bundle: {source}"))]
-    Bundle { source: LoadError },
+    Bundle { source: SyncError },
     #[snafu(display("{operation} failed: {source}"))]
     Io {
         operation: &'static str,
         source: io::Error,
     },
-    #[snafu(display("listener task failed"))]
+    #[snafu(display("supervised task failed"))]
     Task { source: JoinError },
-    #[snafu(display("listener stopped before shutdown"))]
+    #[snafu(display("service stopped before shutdown"))]
     UnexpectedExit,
     #[snafu(display("HTTP shutdown exceeded its deadline"))]
     DrainTimeout,
@@ -92,11 +91,13 @@ pub fn run() -> Result<(), Error> {
 struct App {
     listeners: Vec<TcpListener>,
     router: Router,
+    sync: SyncService,
+    reader: Reader,
 }
 
 impl App {
     async fn bind(config: &Config, addresses: Vec<&str>) -> Result<Self, Error> {
-        let reader = snapshot::load(&config.sentences.local_dir, config.sentences.integrity)
+        let (sync, reader) = SyncService::start(config.sentences.clone())
             .await
             .context(BundleSnafu)?;
         let mut listeners = Vec::new();
@@ -108,8 +109,17 @@ impl App {
                 })?;
             listeners.push(listener);
         }
-        let router = http::router(reader, config.api_name.clone(), config.server.compress_body);
-        Ok(Self { listeners, router })
+        let router = http::router(
+            reader.clone(),
+            config.api_name.clone(),
+            config.server.compress_body,
+        );
+        Ok(Self {
+            listeners,
+            router,
+            sync,
+            reader,
+        })
     }
 
     async fn serve(self) -> Result<(), Error> {
@@ -124,8 +134,17 @@ impl App {
                     .await
             });
         }
+        let mut background = JoinSet::new();
+        background.spawn(self.sync.run(self.reader, stop.child_token()));
         tracing::info!(listeners = servers.len(), "HTTP ready");
-        supervise(servers, stop, shutdown_signal(), Duration::from_secs(10)).await
+        supervise(
+            servers,
+            background,
+            stop,
+            shutdown_signal(),
+            Duration::from_secs(10),
+        )
+        .await
     }
 }
 
@@ -136,15 +155,18 @@ fn listener_result(result: Result<io::Result<()>, JoinError>) -> Result<(), Erro
 }
 
 // The signal and failure paths always converge here, including task panics.
-// M2 owns only listeners. Drain HTTP before closing any future statistics input.
+// Only HTTP has a drain deadline. A sync already committing must finish.
 async fn supervise(
     mut servers: JoinSet<io::Result<()>>,
+    mut background: JoinSet<Result<(), SyncError>>,
     stop: CancellationToken,
     signal: impl Future<Output = io::Result<()>>,
     deadline: Duration,
 ) -> Result<(), Error> {
     let mut first = tokio::select! {
         result = signal => result.context(IoSnafu { operation: "wait for shutdown" }).err(),
+        Some(result) = background.join_next() => Some(result.context(TaskSnafu)
+            .and_then(|result|result.context(BundleSnafu)).err().unwrap_or(Error::UnexpectedExit)),
         Some(result) = servers.join_next() => Some(listener_result(result).err().unwrap_or(Error::UnexpectedExit)),
     };
     stop.cancel();
@@ -158,6 +180,14 @@ async fn supervise(
     if time::timeout(deadline, drain).await.is_err() {
         first.get_or_insert(Error::DrainTimeout);
         servers.shutdown().await;
+    }
+    while let Some(result) = background.join_next().await {
+        if let Err(error) = result
+            .context(TaskSnafu)
+            .and_then(|result| result.context(BundleSnafu))
+        {
+            first.get_or_insert(error);
+        }
     }
     first.map_or(Ok(()), Err)
 }
@@ -199,7 +229,14 @@ mod tests {
             tx.send(()).expect("supervisor still waiting");
             Err(std::io::Error::other("secondary failure"))
         });
-        let result = super::supervise(tasks, stop, future::pending(), Duration::from_secs(2)).await;
+        let result = super::supervise(
+            tasks,
+            JoinSet::new(),
+            stop,
+            future::pending(),
+            Duration::from_secs(2),
+        )
+        .await;
         assert!(matches!(result, Err(Error::UnexpectedExit)));
         rx.await.expect("peer stopped");
     }
@@ -209,8 +246,14 @@ mod tests {
         let stop = CancellationToken::new();
         let mut tasks = JoinSet::new();
         tasks.spawn(future::pending());
-        let result =
-            super::supervise(tasks, stop.clone(), future::ready(Ok(())), Duration::ZERO).await;
+        let result = super::supervise(
+            tasks,
+            JoinSet::new(),
+            stop.clone(),
+            future::ready(Ok(())),
+            Duration::ZERO,
+        )
+        .await;
         assert!(matches!(result, Err(Error::DrainTimeout)));
         assert!(stop.is_cancelled());
     }
@@ -222,6 +265,7 @@ mod tests {
         tasks.spawn(async { panic!("simulated task failure") });
         let result = super::supervise(
             tasks,
+            JoinSet::new(),
             stop.clone(),
             future::pending(),
             Duration::from_secs(2),

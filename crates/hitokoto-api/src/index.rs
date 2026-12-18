@@ -17,7 +17,8 @@ pub(crate) struct Lengths {
     pub(crate) max: usize,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Integrity {
     Sha256,
     Partial,

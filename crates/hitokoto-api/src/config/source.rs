@@ -34,8 +34,8 @@ pub enum ConfigError {
     Type { source: serde_json::Error },
     #[snafu(display("configuration value is not UTF-8"))]
     Encoding,
-    #[snafu(display("set sentences.local_dir to a local bundle directory"))]
-    MissingDirectory,
+    #[snafu(display("invalid sentence synchronization limits"))]
+    InvalidLimits,
     #[snafu(display("server.accept must be primary or shared"))]
     InvalidMode,
     #[snafu(display("invalid server.hosts list"))]
@@ -53,6 +53,13 @@ const KEYS: &[&str] = &[
     "server.accept",
     "server.compress_body",
     "sentences.local_dir",
+    "sentences.index_url",
+    "sentences.files_url",
+    "sentences.timeout_ms",
+    "sentences.max_file_bytes",
+    "sentences.sync_cron",
+    "sentences.startup_retries",
+    "sentences.retain",
     "sentences.integrity",
     "sentences.reload_jitter_ms",
 ];
@@ -216,9 +223,14 @@ fn resolve(
         matches!(config.server.accept.as_str(), "" | "primary" | "shared"),
         InvalidModeSnafu
     );
+    let sentences = &mut config.sentences;
+    sentences.root = dir.join("sentences");
     ensure!(
-        !config.sentences.local_dir.as_os_str().is_empty(),
-        MissingDirectorySnafu
+        (1..=i32::MAX as u32).contains(&sentences.timeout_ms)
+            && sentences.max_file_bytes > 0
+            && sentences.retain > 0
+            && sentences.startup_retries > 0,
+        InvalidLimitsSnafu
     );
     config
         .log_path

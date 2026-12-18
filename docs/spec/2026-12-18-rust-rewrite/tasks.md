@@ -1,6 +1,6 @@
 # Rust 重写实施与验收
 
-2026-12-18 · 配套[组件设计](design.md)与[项目架构](../../development/architecture.md)。M1–M2 已在 Windows x64 验证，生产迁移、压测和发布尚未执行。
+2026-12-18 · 配套[组件设计](design.md)与[项目架构](../../development/architecture.md)。M1–M3 已在 Windows x64 验证，生产迁移、压测和发布尚未执行。
 
 **先保留可运行的 v2.0.0 对照，再按功能切换。** M1 与 M2 共用一个 PR，评审后再进入 M3。每个 PR 记录所用提交、样本版本、命令、平台、通过范围、未覆盖项和差异归因。阶段内只宣称已通过的能力，正式替换前须覆盖全部契约。
 
@@ -68,11 +68,32 @@ HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline
 
 ## M3 · 同步与恢复
 
-- [ ] 启用 `http` 和 reqwest，验证私有连接池复用、每文件 30 秒总超时和解压后 64 MiB 限额。按[提交顺序](design.md)打通本地及 HTTP 镜像、定时更新、保留与恢复。通过现有 `/status` 句库字段观测切换。
-- [ ] 跑 [startup](../../../apps/api/test/blackbox_http/startup.test.mjs) 和 [hot-update](../../../apps/api/test/blackbox_http/hot-update.test.mjs)。`auto` 下从 1.0.1400（46 条）更新到 1.0.1401（43 条），切换后 `?c=l` 返回 400。坏版本后继续推进到 1.0.1402。默认 `required` 拒绝无摘要的 1.0.1400。
-- [ ] 覆盖 [bad 样本](../../../packages/test-fixtures/bundle/bad) 六类错误，另测 404、500、超时、降版、同版修复、文件超限、磁盘满和 Windows 临时占用。每次失败断言旧指针、旧响应及后续有效更新。
-- [ ] 用同步屏障暂停持有 V1 的读者，发布 V2，再恢复旧读者。两代请求各自一致，持续取句无意外失败。验证并发触发只有一个构建者。分别在目录安装、指针替换、内存切换处中断进程并离线重启。
-- [ ] 验证损坏当前版回到上一有效版并修复指针，无本地副本且源不可达时退出码为 1。用 Rust 读取 v2 快照，再让 v2 离线读取 Rust 生成的快照。
+- [x] 启用 `http` 和 reqwest，验证私有连接池复用、每文件 30 秒总超时和解压后 64 MiB 限额。按[提交顺序](design.md)打通本地及 HTTP 镜像、定时更新、保留与恢复。通过现有 `/status` 句库字段观测切换。
+- [x] 跑 [startup](../../../apps/api/test/blackbox_http/startup.test.mjs) 和 [hot-update](../../../apps/api/test/blackbox_http/hot-update.test.mjs)。`auto` 下从 1.0.1400（46 条）更新到 1.0.1401（43 条），切换后 `?c=l` 返回 400。坏版本后继续推进到 1.0.1402。默认 `required` 拒绝无摘要的 1.0.1400。
+- [x] 覆盖 [bad 样本](../../../packages/test-fixtures/bundle/bad) 六类错误，另测 404、500、超时、降版、同版修复、文件超限、磁盘满和 Windows 临时占用。每次失败断言旧指针、旧响应及后续有效更新。
+- [x] 用同步屏障暂停持有 V1 的读者，发布 V2，再恢复旧读者。两代请求各自一致，持续取句无意外失败。验证并发触发只有一个构建者。分别在目录安装、指针替换、内存切换处中断进程并离线重启。
+- [x] 验证损坏当前版回到上一有效版并修复指针，无本地副本且源不可达时退出码为 1。用 Rust 读取 v2 快照，再让 v2 离线读取 Rust 生成的快照。
+
+### M3 同步与恢复验收记录
+
+2026-12-18 在 Windows x64 使用 Rust 1.100.1 与锁定的解析器 `9f3ebc7`。先执行[格式、严格 Clippy 和单元测试](../../development/rust.md)及 `cargo build --locked`。离线套件按上节步骤运行。以下命令在仓库根目录运行，使用测试夹具的回环 HTTP 服务。Windows 请使用带 `.exe` 的绝对路径。
+
+```sh
+unset HITOKOTO_TEST_LOCAL HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY
+export HITOKOTO_TEST_REDIS=0
+export HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api"
+pnpm -F @hitokoto/api test blackbox_http/startup.test blackbox_http/hot-update.test --no-file-parallelism
+```
+
+| 检查 | Windows x64 结果 |
+| --- | --- |
+| Rust 检查 | fmt、严格 Clippy、构建通过。29 项单测和 1 项启动集成测试通过，含 Windows 专用的共享冲突测试。 |
+| 本地包 | 45 项通过，跳过 Linux Node 专属的 reuseport 成功场景。原始响应快照未改。 |
+| 回环 HTTP | 4 项启动、2 项热更新测试通过。v2 写入的指针可供 Rust 在断网时恢复或回退，Rust 写入的 1.0.1401 经 v2 的 `resolveStartup` 完整读取。另以 Node 源码复跑 4 项启动测试通过。 |
+| 同步故障 | 六类坏包均未提交。另测 404、500、超时、gzip 解压后超限、版本比较、降版保护与同版修复。延迟一次检查跨过多个调度点，只允许一个请求在途，取消后保留原版。 |
+| 提交与退出 | 子进程在目录安装后退出，断网恢复 46 条。替换指针后或内存发布后退出，均恢复 43 条。另测指针写到一半注入 `StorageFull`、替换失败后重试、写锁互斥、旧暂存清理和读者跨代屏障。 |
+
+以上故障测试使用临时目录、受控子进程和本地夹具。磁盘满通过注入 I/O 错误模拟，未执行真实断电、生产包压测或公网下载。Linux 和 Windows 的 [Rust CI](../../../.github/workflows/rust.yml) 分开运行本地与回环 HTTP 两组黑盒。
 
 ## M4 · 运行能力
 

@@ -19,13 +19,13 @@ HTTP → Tower → Axum
 网易云（延后） → CacheStore → 可选 Redis 或有界内存 LRU → 未命中时回源
 ```
 
-M2 从本地包初始化，只有进程内累计数。图中两条后台写入路径分别在 M3 维护句库、M4 保存统计，更新句库不会清空计数。一次 `/status` 的句库分类、总量、更新时间必须来自同一份快照，计数可以取上个采样周期的值。
+M3 已实现句库同步和恢复，计数仍只保存在进程内。图中两条后台写入路径分别在 M3 维护句库、M4 保存统计，更新句库不会清空计数。一次 `/status` 的句库分类、总量、更新时间必须来自同一份快照，计数可以取上个采样周期的值。
 
 例如 `GET /?c=a&c=b&c=a&c=c&min_length=35&max_length=40`。按固定样本，`a` 有一条长度 38 的句子，`b` 没有符合条件的句子，`c` 有一条长度 36 的句子。候选序列是 `[a, a, c]`，两个结果的概率为 2/3 和 1/3。此时即便新版本发布，已取到旧快照的请求仍从原来的窗口返回原来的内容。
 
 ## 代码放在哪里
 
-仓库根已建立 Cargo workspace，初期只有 `crates/hitokoto-api` 一个包，产出 `hitokoto-api` 单文件程序。`main.rs` 负责退出码与启动，`lib.rs` 暴露组装和集成测试入口。M2 已实现 `bootstrap`、`config`、`logging`、`http`、`sentence_bundle`、`index` 和本地 `snapshot`，临时状态页在 `http/status.rs`。下表为各阶段的目标分工。先用模块可见性限制依赖，有了独立消费者再提取 crate。
+仓库根已建立 Cargo workspace，初期只有 `crates/hitokoto-api` 一个包，产出 `hitokoto-api` 单文件程序。`main.rs` 负责退出码与启动，`lib.rs` 暴露组装和集成测试入口。M3 已实现 `bootstrap`、`config`、`logging`、`http`、`sentence_bundle`、`index` 和支持本地与 HTTP 的 `snapshot`，临时状态页在 `http/status.rs`。下表为各阶段的目标分工。先用模块可见性限制依赖，有了独立消费者再提取 crate。
 
 | 模块 | 职责与写权限 | v2.0.0 对照入口 |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ M2 从本地包初始化，只有进程内累计数。图中两条后台写入�
 | `http` | 路由、中间件、参数解析、响应与错误映射。只拿读句柄、计数入口和扩展服务 | [routes.ts](../../apps/api/adapter/routes.ts)、[plugins.ts](../../apps/api/adapter/plugins.ts) |
 | `sentence_bundle` | `SentenceBundle` 打开本地候选包，逐分类读到 EOF，核对摘要并转换记录 | [store.ts](../../packages/sentence-store/src/store.ts) |
 | `index` | `IndexedSentences` 拥有不可变元数据、分类和长度窗口。两次抽样接收可注入随机源 | [sentence-index.ts](../../packages/sentence-store/src/sentence-index.ts) |
-| `snapshot` | M2 初始化读端。M3 的 `SyncService` 独占发布权，负责恢复、版本比较、镜像、提交与回收 | [snapshot.ts](../../packages/sentence-store/src/snapshot.ts)、[store.ts](../../packages/sentence-store/src/store.ts) |
+| `snapshot` | `SyncService` 持有数据目录写锁和发布权，负责恢复、版本比较、镜像、提交与回收 | [snapshot.ts](../../packages/sentence-store/src/snapshot.ts)、[store.ts](../../packages/sentence-store/src/store.ts) |
 | `requests`、`status` | 汇总任务独占时间环，定义 `StatsStore` 检查点契约。状态处理器组合只读摘要与系统采样 | [counter.ts](../../apps/api/src/requests/counter.ts)、[状态输出](../../apps/api/src/controllers/status/entry.ts) |
 | `storage` | 实现 `StatsStore`，独占统计文件，处理组提交、恢复与迁移 | [旧计数导入](../../apps/api/src/http/primary.ts) |
 | `cache` | 实现 `CacheStore`，负责内存淘汰、可选 Redis 与故障切换 | [Redis 连接](../../apps/api/src/utils/cache.ts) |
@@ -46,7 +46,7 @@ M2 从本地包初始化，只有进程内累计数。图中两条后台写入�
 
 1. **启动**。先解析 `-c/--config_file`、`-D/--dev`、`-v/--version` 和帮助参数，确定 `HITOKOTO_DATA_DIR` 或可执行文件旁的 `data/`。按[配置加载与迁移规则](README.md)定位 YAML 和同目录 `.env`，按进程环境、CLI、`.env`、YAML、默认值从高到低覆盖。完成配置验证后安装日志。首次生成示例、嵌入式 favicon 留待后续。
 2. **就绪**。先恢复句库与计数，初始化非空快照，再绑定 `server.hosts` 去重后的全部地址。空列表沿用全接口监听，默认端口 8000。任一地址绑定失败就关闭已绑定的监听器并以 1 退出。全部成功后才启动服务循环，黑盒以 `/` 返回 200 为准。
-3. **运行**。每个监听器共享同一个路由状态，分别运行 `axum::serve`。`JoinSet` 监督长驻任务，收到信号、任务意外返回或 panic 都汇入同一个退出流程。后续加入同步与汇总任务，预期的单次同步错误留在同步循环，异常退出向组装层报告。限制同步构建并发和扩展外呼并发，避免上游阻塞拖住取句。
+3. **运行**。每个监听器共享同一个路由状态，分别运行 `axum::serve`。`JoinSet` 监督长驻任务，收到信号、任务意外返回或 panic 都汇入同一个退出流程。同步任务使用独立的 `JoinSet`，提交期间不会被 HTTP 的排空超时中止。后续接入统计汇总任务，预期的单次同步错误留在同步循环，异常退出向组装层报告。限制同步构建并发和扩展外呼并发，避免上游阻塞拖住取句。
 4. **退出**。`CancellationToken` 通知各监听器的子令牌。先撤就绪、停接入和调度，保护已进入提交段的操作，HTTP 最多排空 10 秒。超时中止剩余监听任务。M4 在排空后再关闭计数入口、补交并回收写线程。最后释放日志守卫。保留首错，异常退出码为 1。强制终止依靠下次磁盘恢复，不能假定一定执行了退出钩子。
 
 ## HTTP 中间件与日志
