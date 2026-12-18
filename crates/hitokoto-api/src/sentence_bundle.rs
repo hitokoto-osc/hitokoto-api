@@ -138,6 +138,11 @@ impl SentenceBundle {
             protocol_version: version.protocol_version.clone(),
             bundle_version: version.bundle_version.clone(),
             updated_at: version.updated_at,
+            synced_at: None,
+            category_names: categories
+                .iter()
+                .map(|c| (c.key.clone(), c.name.clone()))
+                .collect(),
             integrity,
             categories: categories.into_iter().map(|c| c.key).collect(),
         };

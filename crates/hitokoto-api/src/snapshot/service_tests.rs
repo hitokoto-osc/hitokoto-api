@@ -69,6 +69,7 @@ async fn failed_root_sync_defers_retain_one_until_an_unchanged_check_succeeds() 
     let root = temp.path();
     let (_, reader) = SyncService::start(config(root, "v1.0.0")).await.unwrap();
     let previous = reader.read(|i| Revision::from_meta(&i.meta)).unwrap();
+    assert!(reader.read(|i| i.meta.synced_at.is_some()));
     let mut settings = config(root, "v1.0.1");
     settings.retain = 1;
     let service = SyncService::new(settings).unwrap();
@@ -82,6 +83,7 @@ async fn failed_root_sync_defers_retain_one_until_an_unchanged_check_succeeds() 
     })
     .await
     .unwrap();
+    assert!(reader.read(|i| i.meta.synced_at.is_some()));
 
     let pointer = fs::read(root.join("current")).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&pointer).unwrap();
@@ -393,7 +395,8 @@ async fn overlapping_ticks_wait_for_the_only_writer_and_cancel_before_commit() {
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let (service, reader) = SyncService::start(settings).await.unwrap();
     let stop = CancellationToken::new();
-    let worker = tokio::spawn(service.run(reader.clone(), stop.clone()));
+    let due = service.first_due().unwrap();
+    let worker = tokio::spawn(service.run(reader.clone(), stop.clone(), due));
     let timeout = Duration::from_secs(5);
     tokio::time::timeout(timeout, rx.recv())
         .await

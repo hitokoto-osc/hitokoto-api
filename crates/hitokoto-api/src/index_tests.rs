@@ -12,6 +12,8 @@ fn metadata() -> Metadata {
         bundle_version: "1.0.0".into(),
         protocol_version: "1.0.0".into(),
         updated_at: 0,
+        synced_at: None,
+        category_names: HashMap::new(),
         integrity: Integrity::None,
         categories: vec![],
     }

@@ -398,8 +398,12 @@ pub(super) async fn commit_with(
         replace(&root, &pointer)?;
         #[cfg(test)]
         crash_at("pointer");
+        // Stamp only a committed generation. The recovery path leaves this unknown.
+        let mut index = stage.index;
+        index.meta.synced_at = Some(chrono::Utc::now().timestamp_millis());
+        let index: Arc<IndexedSentences> = Arc::from(index);
         if let Some(reader) = reader {
-            reader.current.store(Arc::clone(&stage.index));
+            reader.current.store(Arc::clone(&index));
         }
         #[cfg(test)]
         crash_at("publish");
@@ -410,7 +414,7 @@ pub(super) async fn commit_with(
             SystemTime::now(),
             sync_root,
         );
-        Ok(stage.index)
+        Ok(index)
     })
     .await
     .context(TaskSnafu)?
