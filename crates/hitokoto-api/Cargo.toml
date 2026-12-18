@@ -1,0 +1,27 @@
+[package]
+name = "hitokoto-api"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+
+[dependencies]
+arc-swap = "1"
+axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
+bytes = "1"
+chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
+encoding_rs = "0.8"
+form_urlencoded = "1"
+futures-util = { version = "0.3", default-features = false }
+hitokoto-bundle-parser = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false, features = ["fs"] }
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+serde_yaml_ng = "0.10"
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.6", features = ["compression-gzip", "compression-deflate", "compression-br"] }
+uuid = { version = "1", features = ["v4"] }

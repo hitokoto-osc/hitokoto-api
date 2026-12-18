@@ -25,13 +25,13 @@ HTTP → Tower → Axum
 
 ## 代码放在哪里
 
-建议在仓库根建立 Cargo workspace，初期只有 `crates/hitokoto-api` 一个包，产出 `hitokoto-api` 单文件程序。`main.rs` 负责退出码与启动，`lib.rs` 暴露组装和集成测试入口。下表是拟建的 `src/` 模块。先用模块可见性限制依赖，有了独立消费者再提取 crate。
+仓库根已建立 Cargo workspace，初期只有 `crates/hitokoto-api` 一个包，产出 `hitokoto-api` 单文件程序。`main.rs` 负责退出码与启动，`lib.rs` 暴露组装和集成测试入口。M2 已实现 `bootstrap`、`config`、`http`、`sentence_bundle` 和本地 `snapshot`，临时状态页在 `http/status.rs`。下表为各阶段的目标分工。先用模块可见性限制依赖，有了独立消费者再提取 crate。
 
 | 模块 | 职责与写权限 | v2.0.0 对照入口 |
 | --- | --- | --- |
 | `bootstrap`、`config` | 加载只读配置，创建运行时、网络客户端、监听器，监督任务与退出 | [core.ts](../../apps/api/core.ts)、[prestart.ts](../../apps/api/src/prestart.ts) |
 | `http` | 路由、中间件、参数解析、响应与错误映射。只拿读句柄、计数入口和扩展服务 | [routes.ts](../../apps/api/adapter/routes.ts)、[plugins.ts](../../apps/api/adapter/plugins.ts) |
-| `sentence` | 拥有 `SentenceBundle`、分类索引、长度窗口及两次抽样。输入是结构化记录与随机源 | [sentence-index.ts](../../packages/sentence-store/src/sentence-index.ts) |
+| `sentence_bundle` | 拥有 `SentenceBundle`、分类索引、长度窗口及两次抽样。输入是结构化记录与随机源 | [sentence-index.ts](../../packages/sentence-store/src/sentence-index.ts) |
 | `snapshot` | 持有唯一发布端，负责恢复、源选择、版本比较、镜像、建索引、提交与回收 | [snapshot.ts](../../packages/sentence-store/src/snapshot.ts)、[store.ts](../../packages/sentence-store/src/store.ts) |
 | `requests`、`status` | 汇总任务独占时间环，定义 `StatsStore` 检查点契约。状态处理器组合只读摘要与系统采样 | [counter.ts](../../apps/api/src/requests/counter.ts)、[状态输出](../../apps/api/src/controllers/status/entry.ts) |
 | `storage` | 实现 `StatsStore`，独占统计文件，处理组提交、恢复与迁移 | [旧计数导入](../../apps/api/src/http/primary.ts) |
@@ -39,7 +39,7 @@ HTTP → Tower → Axum
 | `netease` | 封装路由用例、上游协议与响应校验，定义并调用 `CacheStore` 的键、值与过期语义 | [扩展控制器](../../apps/api/src/controllers/netease)、[cache.ts](../../apps/api/src/cache.ts) |
 | `observability` | 请求 ID、本地日志、按配置启用的错误与性能遥测 | [requestId.ts](../../apps/api/src/middlewares/requestId.ts)、[tracing.ts](../../apps/api/src/tracing.ts) |
 
-`bootstrap` 负责装配。`http` 调用领域方法，`snapshot` 向 `sentence` 的构建器提供数据。`sentence` 不依赖 Axum、Tokio、文件、网络或 Redis。解析器类型在快照模块边界转换，HTTP 类型留在 HTTP 层。`AppState` 只携带可克隆的窄接口，禁止从处理器获取发布权限。旧 Redis 累计数只在升级时通过独立导入器读取。运行时统计不调用缓存接口。
+`bootstrap` 负责装配。`http` 调用领域方法，`snapshot` 向 `sentence_bundle` 的构建器提供数据。`sentence_bundle` 不依赖 Axum、Tokio、文件、网络或 Redis。解析器类型在快照模块边界转换，HTTP 类型留在 HTTP 层。`AppState` 只携带可克隆的窄接口，禁止从处理器获取发布权限。旧 Redis 累计数只在升级时通过独立导入器读取。运行时统计不调用缓存接口。
 
 ## 生命周期
 

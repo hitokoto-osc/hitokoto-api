@@ -27,4 +27,4 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-features --locked
 ```
 
-这些命令是拟接入 CI 的项目检查。修改可观察行为还需执行[对应阶段的黑盒与故障测试](../spec/2026-12-18-rust-rewrite/tasks.md)。架构与依赖方向见[项目架构](architecture.md)。
+这些命令已接入 [Rust CI](../../.github/workflows/rust.yml)。修改可观察行为还需执行[对应阶段的黑盒与故障测试](../spec/2026-12-18-rust-rewrite/tasks.md)。架构与依赖方向见[项目架构](architecture.md)。

@@ -1,6 +1,6 @@
 # Rust 重写实施与验收
 
-2026-12-18 · 配套[组件设计](design.md)与[项目架构](../../development/architecture.md)。以下均为计划，未执行迁移、压测或发布。
+2026-12-18 · 配套[组件设计](design.md)与[项目架构](../../development/architecture.md)。M1–M2 已在 Windows x64 验证，生产迁移、压测和发布尚未执行。
 
 **先保留可运行的 v2.0.0 对照，再按功能切换。** M1 与 M2 共用一个 PR，评审后再进入 M3。每个 PR 记录所用提交、样本版本、命令、平台、通过范围、未覆盖项和差异归因。阶段内只宣称已通过的能力，正式替换前须覆盖全部契约。
 
@@ -12,15 +12,16 @@ M1 固定对照 → M2 离线取句 → M3 同步与恢复 → M4 运行能力 �
 
 ## M1 · 建立可复现对照
 
-- [ ] 从 `cf5f717` 固定 TypeScript 源码、锁文件、[测试包](../../../packages/test-fixtures/bundle)及响应快照。用 Node 跑源码对照，另保存 [Bun 编译的 v2 单文件](../../../.github/workflows/binary.yml)。Rust 与旧单文件分别用 `HITOKOTO_TEST_BINARY` 指定绝对路径，串行跑同一套用例，隔离端口、临时目录与环境。
-- [ ] 检查 [进程夹具](../../../apps/api/test/support/process.cjs) 的 `-c` 透传、点分环境变量、`/` 就绪轮询、提前退出、超时与进程回收。修正 [accept 测试](../../../apps/api/test/blackbox_http/accept.test.mjs) 将所有单文件视为 Bun 的假设。Windows 强杀与 Unix SIGTERM 分开验证。
-- [ ] 默认禁公网、更新检查和遥测，用 [本地源](../../../packages/test-fixtures/src/server.ts) 模拟成功与断连。默认不启用 Redis。**`HITOKOTO_TEST_REDIS=1` 会清空 127.0.0.1:6379 的 10 号库**，仅在隔离的临时实例上运行这一组。以进程夹具为准。
-- [ ] 验收旧版可重复启动、退出、离线复跑。测试报告区分动态字段与静态字节，不通过重录快照消除差异。
+- [x] 从 `cf5f717` 固定 TypeScript 源码、锁文件、[测试包](../../../packages/test-fixtures/bundle)及响应快照。用 Node 跑源码对照，另保存 [Bun 编译的 v2 单文件](../../../.github/workflows/binary.yml)。Rust 与旧单文件分别用 `HITOKOTO_TEST_BINARY` 指定绝对路径，串行跑同一套用例，隔离端口、临时目录与环境。
+- [x] 检查 [进程夹具](../../../apps/api/test/support/process.cjs) 的 `-c` 透传、点分环境变量、`/` 就绪轮询、提前退出、超时与进程回收。修正 [accept 测试](../../../apps/api/test/blackbox_http/accept.test.mjs) 将所有单文件视为 Bun 的假设。已验证 Windows 强杀。
+- [ ] 在 Linux CI 验证 Unix SIGTERM 退出。
+- [x] 默认禁公网、更新检查和遥测，用 [本地源](../../../packages/test-fixtures/src/server.ts) 模拟成功与断连。默认不启用 Redis。**`HITOKOTO_TEST_REDIS=1` 会清空 127.0.0.1:6379 的 10 号库**，仅在隔离的临时实例上运行这一组。以进程夹具为准。
+- [x] 验收旧版可重复启动、退出、离线复跑。测试报告区分动态字段与静态字节，不通过重录快照消除差异。
 
 ## M2 · 离线取句
 
-- [ ] 建立 Cargo workspace、工具链和[风格检查](../../development/rust.md)。先启用锁定解析器的 `fs`，从 `local_dir` 加载固定包。显式覆盖默认指向 HTTP 的测试配置。实现首份非空快照、基础监听、`/`、`/ping` 和必要中间件。
-- [ ] 用 [routes](../../../apps/api/test/blackbox_http/routes.test.mjs) 和 [snapshots](../../../apps/api/test/blackbox_http/snapshots.test.mjs) 逐项验证下表。动态值仅归一化已列明的时间、系统采样和自动生成的 ID，固定输入的请求 ID 必须原样返回。
+- [x] 建立 Cargo workspace、工具链和[风格检查](../../development/rust.md)。先启用锁定解析器的 `fs`，从 `local_dir` 加载固定包。显式覆盖默认指向 HTTP 的测试配置。实现首份非空快照、基础监听、`/`、`/ping` 和必要中间件。
+- [x] 用 [routes](../../../apps/api/test/blackbox_http/routes.test.mjs) 和 [snapshots](../../../apps/api/test/blackbox_http/snapshots.test.mjs) 逐项验证下表。动态值仅归一化已列明的时间、系统采样和自动生成的 ID，固定输入的请求 ID 必须原样返回。
 
 | 测试输入 | 验收结果 |
 | --- | --- |
@@ -31,9 +32,40 @@ M1 固定对照 → M2 离线取句 → M3 同步与恢复 → M4 运行能力 �
 | 各分类候选数不等、一个分类为空、所有分类均空 | 非空分类等权，同分类内句子等权。空分类跳过，全空包禁止发布。 |
 | POST、HEAD、预检、404、无效请求体 | 比较状态、响应体、请求 ID、安全头与 CORS。压缩按配置、内容类型与 2048 字节阈值测上下界。 |
 
+### M1–M2 离线验收记录
+
+在仓库根目录先执行 `pnpm install --frozen-lockfile`、[三项 Cargo 检查](../../development/rust.md) 和 `cargo build --locked`。以下为 Linux 的复现命令，Windows 下给可执行文件加 `.exe`，也可直接参考 [CI](../../../.github/workflows/rust.yml)。
+
+```sh
+export HITOKOTO_TEST_LOCAL=1 HITOKOTO_TEST_REDIS=0
+offline() {
+  pnpm -F @hitokoto/api test blackbox_http/routes.test blackbox_http/snapshots.test \
+    blackbox_http/accept.test blackbox_http/offline.test --no-file-parallelism "$@"
+}
+unset HITOKOTO_TEST_BINARY HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY
+offline
+bun build --compile --minify --loader .yml:file --loader .ico:file \
+  apps/api/entry.ts --outfile dist/hitokoto-v2
+HITOKOTO_TEST_BINARY="$PWD/dist/hitokoto-v2" offline
+HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline -t '^(?!.*NetEase:)'
+```
+
+2026-12-18，Windows x64，基线 `cf5f717`，夹具 `35fe23d`。三者均使用本地包 1.0.1400（46 条，`auto`），未改写快照或 v2 服务代码。两个压缩用例在临时副本中写入特定字节数的句子。外部 HTTP、遥测、版本检查和 Redis 均未启用。
+
+| 对象 | 通过 | 未执行 |
+| --- | ---: | --- |
+| Node 26.12.1 源码 | 45 | Linux Node 的 `reuseport` 成功路径 |
+| Bun 1.4.5 单文件 | 45 | 同上 |
+| Rust 1.100.1 debug 单文件 | 43 | 同上，另排除 2 个网易云用例 |
+| Rust 单元测试 | 7 | 未测试跨平台和生产包 |
+
+- Rust 的 `primary` 和 `shared` 通过，拒绝 `reuseport`。另用 1.0.1401（43 条，`required`）验证双回环监听共享计数，第二地址被占用时退出码 1 且释放第一地址。进程夹具另验提前退出、就绪超时、可执行文件缺失。
+- 取句快照比较固定字节，错误和 `/ping` 忽略时间值。`/status` 校验结构和句库字段，`accept` 校验累计数。内存用进程 RSS，时间字符串和版权文案有差异。历史窗口暂为 `null`，分主机统计为空，M4 再接入 D5、D6。
+- 非对象或数组的 JSON 输入核对了完整 400 响应。畸形 JSON 的解析器提示取决于运行时，仅核对状态码。未测试远端同步、重启恢复或统计耐久性。
+
 ## M3 · 同步与恢复
 
-- [ ] 启用 `http`，按[提交顺序](design.md)打通本地及 HTTP 镜像、定时更新、保留与恢复。加入 `/status` 的句库字段供黑盒观测。
+- [ ] 启用 `http`，按[提交顺序](design.md)打通本地及 HTTP 镜像、定时更新、保留与恢复。通过现有 `/status` 句库字段观测切换。
 - [ ] 跑 [startup](../../../apps/api/test/blackbox_http/startup.test.mjs) 和 [hot-update](../../../apps/api/test/blackbox_http/hot-update.test.mjs)。`auto` 下从 1.0.1400（46 条）更新到 1.0.1401（43 条），切换后 `?c=l` 返回 400。坏版本后继续推进到 1.0.1402。默认 `required` 拒绝无摘要的 1.0.1400。
 - [ ] 覆盖 [bad 样本](../../../packages/test-fixtures/bundle/bad) 六类错误，另测 404、500、超时、降版、同版修复、文件超限、磁盘满和 Windows 临时占用。每次失败断言旧指针、旧响应及后续有效更新。
 - [ ] 用同步屏障暂停持有 V1 的读者，发布 V2，再恢复旧读者。两代请求各自一致，持续取句无意外失败。验证并发触发只有一个构建者。分别在目录安装、指针替换、内存切换处中断进程并离线重启。
