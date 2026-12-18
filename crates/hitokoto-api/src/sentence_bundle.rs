@@ -5,6 +5,7 @@ use std::path::Path;
 
 use futures_util::StreamExt;
 use hitokoto_bundle_parser::{Bundle, OpenOptions, ParseError, source::FsSource};
+use hitokoto_bundle_schema::v1::{RecordPath, VersionData};
 use serde::Deserialize;
 use snafu::{ResultExt as _, Snafu, ensure};
 use tokio::task::{self, JoinError};
@@ -28,6 +29,10 @@ pub enum LoadError {
     },
     #[snafu(display("required integrity expects a SHA-256 digest and size for every file"))]
     MissingIntegrity,
+    #[snafu(display("unsafe or duplicate bundle file"))]
+    InvalidPath,
+    #[snafu(display("cannot inspect bundle path"))]
+    Metadata { source: std::io::Error },
     #[snafu(display("incomplete category stream"))]
     Incomplete,
     #[snafu(display("cannot encode sentence"))]
@@ -38,6 +43,71 @@ pub enum LoadError {
     Index { source: IndexError },
 }
 
+pub(crate) fn integrity(
+    version: &VersionData,
+    mode: IntegrityMode,
+) -> Result<Integrity, LoadError> {
+    let index = &version.categories;
+    let fields = usize::from(index.sha256.is_some())
+        + usize::from(index.size.is_some())
+        + version
+            .sentences
+            .iter()
+            .map(|r| usize::from(r.sha256.is_some()) + usize::from(r.size.is_some()))
+            .sum::<usize>();
+    let integrity = if fields == 2 * (version.sentences.len() + 1) {
+        Integrity::Sha256
+    } else if matches!(mode, IntegrityMode::Required) {
+        return MissingIntegritySnafu.fail();
+    } else if fields == 0 {
+        Integrity::None
+    } else {
+        tracing::warn!("local bundle has partial integrity metadata");
+        Integrity::Partial
+    };
+    Ok(integrity)
+}
+
+/// Reserve the index name and reject aliases before opening any record.
+pub(crate) fn paths(version: &VersionData) -> Result<Vec<RecordPath<'_>>, LoadError> {
+    let mut seen = HashSet::from([String::from("version.json")]);
+    std::iter::once(&version.categories.path)
+        .chain(version.sentences.iter().map(|r| &r.path))
+        .map(|raw| {
+            let path = RecordPath::try_from(raw.as_str()).map_err(|_| LoadError::InvalidPath)?;
+            let relative = path.as_relative();
+            ensure!(
+                !relative.split('/').any(|part| part.ends_with(['.', ' ']))
+                    && seen.insert(relative.to_ascii_lowercase()),
+                InvalidPathSnafu
+            );
+            Ok(path)
+        })
+        .collect()
+}
+
+/// Snapshot directories are private to a single writer. Do not follow links in
+/// imported bundles, including a link in an intermediate directory.
+pub(crate) async fn check_file(root: &Path, relative: &str) -> Result<(), LoadError> {
+    let mut file = root.to_path_buf();
+    let mut parts = relative.split('/').peekable();
+    while let Some(part) = parts.next() {
+        file.push(part);
+        let meta = tokio::fs::symlink_metadata(&file)
+            .await
+            .context(MetadataSnafu)?;
+        ensure!(
+            if parts.peek().is_none() {
+                meta.is_file()
+            } else {
+                meta.is_dir()
+            },
+            InvalidPathSnafu
+        );
+    }
+    Ok(())
+}
+
 /// A manifest and its local source. Only one category is materialized at a time.
 pub(crate) struct SentenceBundle {
     source: Bundle<FsSource>,
@@ -46,28 +116,15 @@ pub(crate) struct SentenceBundle {
 
 impl SentenceBundle {
     pub(crate) async fn open(root: &Path, mode: IntegrityMode) -> Result<Self, LoadError> {
+        check_file(root, "version.json").await?;
         let source = Bundle::open(FsSource::new(root), OpenOptions::default())
             .await
             .context(ParseSnafu { stage: "manifest" })?;
         let version = source.version();
-        let index = &version.categories;
-        let fields = usize::from(index.sha256.is_some())
-            + usize::from(index.size.is_some())
-            + version
-                .sentences
-                .iter()
-                .map(|r| usize::from(r.sha256.is_some()) + usize::from(r.size.is_some()))
-                .sum::<usize>();
-        let integrity = if fields == 2 * (version.sentences.len() + 1) {
-            Integrity::Sha256
-        } else if matches!(mode, IntegrityMode::Required) {
-            return MissingIntegritySnafu.fail();
-        } else if fields == 0 {
-            Integrity::None
-        } else {
-            tracing::warn!("local bundle has partial integrity metadata");
-            Integrity::Partial
-        };
+        let integrity = integrity(version, mode)?;
+        for path in paths(version)? {
+            check_file(root, path.as_relative()).await?;
+        }
         let categories = source.categories().await.context(ParseSnafu {
             stage: "categories",
         })?;

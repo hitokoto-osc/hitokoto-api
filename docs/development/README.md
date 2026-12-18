@@ -2,7 +2,7 @@
 
 Rust 版的目标是用一个可独立运行的程序替换 v2.0.0。单进程内的 HTTP 线程共享同一份只读句子索引，每个请求只取一次快照。同步任务在后台构建候选版本，验证并提交成功后才发布。请求统计由独立存储层负责，默认每 10 秒批量提交到 redb。网易云扩展与缓存延后。
 
-**文档状态**为本期实施方案，基线是 `rewrite/rust` 分支起点 `cf5f71708622a12281c2e0178867dc654aee1b33`。Rust 离线服务位于 [crates/hitokoto-api](../../crates/hitokoto-api)，v2 对照仍在 `apps/api` 和 `packages/sentence-store`。部署旧版请看 [2.0 迁移说明](../migration-2.0.md) 和 [发布说明](../release-notes-2.0.0.md)。
+**文档状态**为本期实施方案，基线是 `rewrite/rust` 分支起点 `cf5f71708622a12281c2e0178867dc654aee1b33`。Rust 服务位于 [crates/hitokoto-api](../../crates/hitokoto-api)，v2 对照仍在 `apps/api` 和 `packages/sentence-store`。部署旧版请看 [2.0 迁移说明](../migration-2.0.md) 和 [发布说明](../release-notes-2.0.0.md)。
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
@@ -36,4 +36,12 @@ sentences:
   local_dir: packages/test-fixtures/bundle/v1.0.1
 ```
 
-访问 `http://127.0.0.1:8000/ping` 和 `http://127.0.0.1:8000/?c=k`。M2 只读取本地目录，启动后不会自动更新。当前 `/status` 提供句库信息、系统采样与进程累计数，尚无分主机统计、历史窗口和持久化。详见[离线验收记录](../spec/2026-12-18-rust-rewrite/tasks.md)。
+访问 `http://127.0.0.1:8000/ping` 和 `http://127.0.0.1:8000/?c=k`。使用独立的 `HITOKOTO_DATA_DIR` 测试不同来源。启动优先恢复数据目录下 `sentences/current` 指向的快照，其次扫描 `snapshots/`，本地无有效副本时才同步。单个数据目录仅供一个写入实例使用。
+
+## 同步与回退
+
+- 设置 `sentences.local_dir` 后所有镜像读取都走本地目录。留空时走 HTTP，`index_url` 指向清单，`files_url` 支持 `{bundle_version}`，留空沿用清单同目录。默认地址见 [v2 配置样例](../../apps/api/config.example.yml)。
+- 默认每半小时按上海时间检查一次，六段 `sync_cron` 为 `1 */30 * * * *`。`timeout_ms` 默认 30000，单个记录文件解压后上限 `max_file_bytes` 默认 67108864。`integrity: required` 要求全部记录声明 SHA-256 与大小，兼容无摘要旧包才使用 `auto`。
+- 首次同步默认共尝试 3 次。后台更新失败继续服务当前版本。`retain` 默认保留 2 份快照，含当前版本。可通过 `/status` 的 `server_status.hitokoto.last_updated` 观察切换。
+
+当前 `/status` 提供句库信息、系统采样与进程累计数，尚无分主机统计、历史窗口和持久化。详见[离线与同步验收记录](../spec/2026-12-18-rust-rewrite/tasks.md)。

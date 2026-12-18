@@ -75,10 +75,39 @@ impl Server {
     }
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Clone, Deserialize)]
 #[serde(default)]
 pub(crate) struct Sentences {
+    #[serde(skip)]
+    pub(crate) root: PathBuf,
+    pub(crate) index_url: String,
+    pub(crate) files_url: String,
+    pub(crate) sync_cron: String,
+    pub(crate) timeout_ms: u32,
+    pub(crate) max_file_bytes: u64,
+    pub(crate) retain: usize,
+    pub(crate) startup_retries: u32,
     pub(crate) local_dir: PathBuf,
     pub(crate) integrity: IntegrityMode,
     pub(crate) reload_jitter_ms: Option<u64>,
+}
+
+impl Default for Sentences {
+    fn default() -> Self {
+        Self {
+            root: PathBuf::new(),
+            index_url: "https://sentences-bundle.hitokoto.cn/version.json".into(),
+            files_url:
+                "https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/"
+                    .into(),
+            sync_cron: "1 */30 * * * *".into(),
+            timeout_ms: 30_000,
+            max_file_bytes: 64 * 1024 * 1024,
+            retain: 2,
+            startup_retries: 3,
+            local_dir: PathBuf::new(),
+            integrity: IntegrityMode::Required,
+            reload_jitter_ms: None,
+        }
+    }
 }

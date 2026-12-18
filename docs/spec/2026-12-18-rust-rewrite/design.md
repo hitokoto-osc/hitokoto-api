@@ -13,12 +13,12 @@
 | 快照 | `arc-swap` 的 `ArcSwap<IndexedSentences>` | 高频读取，低频整包替换。一次读取即可固定索引与元数据。磁盘事务和更新顺序仍由同步任务负责。 |
 | 包与版本 | `hitokoto-bundle-parser`、同提交的 `hitokoto-bundle-schema`、`semver` | 复用既有协议、字段和流校验。API 单独负责完整性策略、降版保护和镜像。 |
 | 序列化与编码 | Serde、serde_json、`bytes::Bytes`、encoding_rs | 预先生成字段顺序确定的紧凑 JSON 与原文。以单行独立缓冲区供响应共享，避免慢连接钉住整包。GBK 不可表示字符的替换规则用基线固定。 |
-| 配置与调度 | clap、Serde、yaml_serde 0.10.7、config 0.15.27、dotenvy 0.15.7 | 关闭 config 默认特性。后续用 croner、chrono-tz 验证六段 cron、时区、错误输入和下次触发时刻，调度只发送同步信号。 |
+| 配置与调度 | clap、Serde、yaml_serde 0.10.7、config 0.15.27、dotenvy 0.15.7 | 关闭 config 默认特性。用 croner、chrono-tz 验证六段 cron、时区、错误输入和下次触发时刻，调度只发送同步信号。 |
 | 统计存储层 | `StatsStore`、redb、定长环、`tokio::sync::watch`、sysinfo | 单写者合批持久化，单独按秒发布摘要。默认每 10 秒批量提交，响应无需等待。 |
 | 扩展缓存层 | `CacheStore`、lru、可选 redis-rs | Redis 健康时共享，未配置或故障时用有界内存 LRU，首版不写本地缓存文件。 |
-| 扩展与诊断 | snafu 0.9.2、tracing、tracing-subscriber、tracing-appender、rolling-file 0.2.0，后续接 reqwest + rustls、可选 Sentry | 网易云使用独立连接池和超时。结构化错误保留根因，在出口映射为稳定状态码与日志字段。 |
+| 扩展与诊断 | snafu 0.9.2、tracing、tracing-subscriber、tracing-appender、rolling-file 0.2.0，reqwest + rustls，后续可选 Sentry | 网易云使用独立连接池和超时。结构化错误保留根因，在出口映射为稳定状态码与日志字段。 |
 
-M2 的实际依赖以 [Cargo.lock](../../../Cargo.lock) 为准，远端同步、调度与持久化按后续阶段启用。[装配与中间件](../../development/architecture.md)约定了任务监督、退出顺序和日志生命周期。
+M3 的实际依赖以 [Cargo.lock](../../../Cargo.lock) 为准。统计持久化留待 M4。[装配与中间件](../../development/architecture.md)约定了任务监督、退出顺序和日志生命周期。
 
 配置先定位 `-c` 目标或默认 `data/config.yml`。`yaml_serde` 解码 YAML，`dotenvy::from_path_iter` 仅读同目录可选 `.env`，不向上查找或改写进程环境。自定义 `Source` 直接生成 `Map<String, config::Value>`，保留显式空数组。按默认值、YAML、`.env`、CLI、进程环境逐级覆盖。点分键按白名单转小写，值先解析 JSON，失败保留字符串，忽略 `undefined`，最终严格反序列化并校验。仅目标 YAML 缺失时迁移 `data/config.json`，在目标同目录写临时文件、同步、重读比对、无覆盖安装，保留原件。两者并存时告警并选 YAML。
 
@@ -79,7 +79,7 @@ M3 由 `SyncService::update_if_changed` 返回 `Result<Option<StagedBundle>, Syn
 
 ## 4. 提交、崩溃与恢复
 
-沿用 [磁盘格式](../../../packages/sentence-store/src/snapshot.ts)。`DATA_DIR/sentences/current` 是 JSON，`dir` 形如 `snapshots/1.0.1401-<updated_at>`，还带 `bundle_version`、`updated_at`、`protocol_version`、`integrity` 和 `committed_at`。一个数据目录只允许一个写入实例，迁移期间两版使用独立数据目录。
+沿用 [磁盘格式](../../../packages/sentence-store/src/snapshot.ts)。`DATA_DIR/sentences/current` 是 JSON，`dir` 形如 `snapshots/1.0.1401-<updated_at>`，还带 `bundle_version`、`updated_at`、`protocol_version`、`integrity` 和 `committed_at`。Rust 实例通过 `sentences/.writer.lock` 文件的操作系统独占锁限制并发写入。文件在退出后可保留，锁随文件句柄释放。一个数据目录只允许一个写入实例，迁移期间两版使用独立数据目录。
 
 ```text
 发现新版本 → 镜像到 .staging-* → 完整校验 → 构建不可变候选
@@ -90,9 +90,10 @@ M3 由 `SyncService::update_if_changed` 返回 `Result<Option<StagedBundle>, Syn
 `current` 是重启恢复的提交点，`store` 是本进程请求可见的切换点。两者之间的进程中断由重启恢复处理。
 
 - **串行调度**。按 `Asia/Shanghai` 和 `sentences.sync_cron` 调度，默认 `1 */30 * * * *`。一个任务独占更新权，重叠触发合并，下一轮重新读取源。一个更新只构建一份候选，避免 worker 各自重建。若只支持本进程写入，可移除 IPC、轮询与随机错峰。
-- **提交段**。预先构造好 `Arc<IndexedSentences>` 与指针内容。关闭并同步暂存文件，同卷重命名为快照目录。遇到同版本残留先验证，合法且内容一致时复用，损坏目录先隔离，禁止删除正在服务的有效目录。写入并同步 `current.tmp`，关闭后原子替换 `current`，随即 `store`。提交段不接受普通取消。按平台能力同步父目录，替换后的同步异常要报警并保持内存跟随已替换的指针。断电耐久性另做平台验证。
-- **启动**。验证 `current` 的路径、版本与实际包内容，失败则按版本从新到旧尝试其他快照，首个有效版本回写指针。全部失败才从源同步，`startup_retries` 默认共 3 次，退避 1、2 秒，耗尽以 1 退出。可用的本地旧版允许离线恢复，远端降版保护与本地回退分开测试。
-- **回收**。发布后按 `retain` 保留快照，默认 2 份，始终保护当前目录。只清理过期且不活跃的暂存目录，沿用一小时阈值。Windows 临时占用按有界指数退避重试。旧请求只持有内存，无需重新打开旧文件。
+- **提交段**。预先构造好 `Arc<IndexedSentences>` 与指针内容。关闭并同步暂存文件，同卷重命名为快照目录。遇到同版本残留先验证，合法且内容一致时复用，损坏目录先隔离，禁止删除正在服务的有效目录。写入并同步与 `current` 同目录的唯一临时文件，关闭后原子替换 `current`，随即 `store`。提交段不接受普通取消。替换后的根目录同步异常要报警并保持内存跟随已替换的指针。
+- **Unix 目录同步**。首次创建数据目录时，从新目录的直接父目录逐层同步到第一个已存在的父目录。暂存记录文件的所有祖先目录在暂存根内去重，从深到浅同步到暂存根。同卷改名后先同步 `snapshots/`，再替换指针。发布后同步数据根，成功后才能回收旧版。Windows 保留文件级 `sync_all` 和同卷改名，目录同步为空操作。真实断电耐久性另做平台验证。
+- **启动**。验证 `current` 的路径、版本与实际包内容，失败则按版本从新到旧尝试其他快照，首个有效版本回写指针。全部失败才从源同步，`startup_retries` 默认共 3 次，退避 1、2 秒，耗尽以 1 退出。backon 以总尝试数减一作为额外重试次数，延迟从 1 秒起逐次翻倍，上限 32 秒，无抖动。可用的本地旧版允许离线恢复，远端降版保护与本地回退分开测试。
+- **回收**。发布后按 `retain` 保留快照，默认 2 份，始终保护当前目录。只清理过期且不活跃的暂存目录，沿用一小时阈值。Windows 仅对系统错误 5、32、33、145 启用 backon 的文件重试，目录安装、指针替换、快照复读和旧目录删除按 20、40、80、160、320 毫秒退避重试。旧请求只持有内存，无需重新打开旧文件。
 
 | 故障注入点 | 当下处理 | 下次启动或更新 |
 | --- | --- | --- |
@@ -100,6 +101,7 @@ M3 由 `SyncService::update_if_changed` 返回 `Result<Option<StagedBundle>, Syn
 | 磁盘满，安装目录或替换指针失败 | 不发布，不截断旧指针 | 原指针优先，验证同名残留后再试 |
 | 已安装目录但尚未替换指针时被终止 | 旧指针仍有效 | 先恢复旧版，无有效指针时才扫描完整目录 |
 | 替换指针后、发布前被终止 | 已提交的目录完整 | 依据新指针重新校验并加载 |
+| 指针替换后根目录同步失败 | 继续服务新版，跳过本轮全部回收，即使 `retain=1` 也保留旧版 | 后续成功检查或重启恢复时先重试根目录同步，成功后再清理 |
 | 回收失败 | 新版继续服务，只告警 | 下轮重试，监控磁盘空间 |
 
 ### 缓存、统计和句库各自恢复

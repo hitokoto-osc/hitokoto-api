@@ -41,6 +41,14 @@ jobs:
           blackbox_http/routes.test blackbox_http/snapshots.test
           blackbox_http/accept.test blackbox_http/offline.test
           --no-file-parallelism
+      - name: HTTP mirror, startup recovery and hot updates
+        env:
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}
+          HITOKOTO_TEST_REDIS: '0'
+        run: >-
+          pnpm -F @hitokoto/api test
+          blackbox_http/startup.test blackbox_http/hot-update.test
+          --no-file-parallelism
       - name: Verify clean SIGTERM exit
         timeout-minutes: 2
         if: runner.os == 'Linux'
