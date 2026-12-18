@@ -2,7 +2,7 @@
 
 Rust 版的目标是用一个可独立运行的程序替换 v2.0.0。单进程内的 HTTP 线程共享同一份只读句子索引，每个请求只取一次快照。同步任务在后台构建候选版本，验证并提交成功后才发布。请求统计由独立存储层负责，默认每 10 秒批量提交到 redb。网易云扩展与缓存延后。
 
-**文档状态**为本期实施方案，基线是 `rewrite/rust` 分支起点 `cf5f71708622a12281c2e0178867dc654aee1b33`。当前可运行的实现仍在 `apps/api` 和 `packages/sentence-store`。部署旧版请看 [2.0 迁移说明](../migration-2.0.md) 和 [发布说明](../release-notes-2.0.0.md)。
+**文档状态**为本期实施方案，基线是 `rewrite/rust` 分支起点 `cf5f71708622a12281c2e0178867dc654aee1b33`。Rust 离线服务位于 [crates/hitokoto-api](../../crates/hitokoto-api)，v2 对照仍在 `apps/api` 和 `packages/sentence-store`。部署旧版请看 [2.0 迁移说明](../migration-2.0.md) 和 [发布说明](../release-notes-2.0.0.md)。
 
 | 想了解什么 | 从这里开始 |
 | --- | --- |
@@ -13,3 +13,27 @@ Rust 版的目标是用一个可独立运行的程序替换 v2.0.0。单进程�
 | 如何拆 PR，怎样证明兼容，什么时候切换或回退 | [实施与验收](../spec/2026-12-18-rust-rewrite/tasks.md) |
 
 长期约定维护在 `docs/development/`。设计取舍、待定事项与实施记录按主题归入 `docs/spec/YYYY-MM-DD-主题/`，同目录的 `design.md` 和 `tasks.md` 配套阅读。实现合入时同步更新架构指南中的实际边界，在任务页记录验收证据。
+
+## 从本地包启动 Rust 服务
+
+在仓库根目录执行以下命令。样本 v1.0.1 包含摘要与字节数，满足默认的 `required` 策略。
+
+```sh
+cargo build --locked
+env 'sentences.local_dir=packages/test-fixtures/bundle/v1.0.1' \
+    'server.hosts=127.0.0.1' ./target/debug/hitokoto-api
+```
+
+也可以把下面的 YAML 保存到本地文件，再运行 `cargo run --locked -- -c <文件路径>`。默认配置位于 `HITOKOTO_DATA_DIR/config.yml`，未设置数据目录时使用可执行文件旁的 `data/`。`-c/--config_file` 先确定目标文件，程序只读取该文件同目录的可选 `.env`。从高到低依次为进程环境变量、命令行（如 `--server.port 8010`）、`.env`、YAML 和内置默认值。点分键忽略大小写，仅接受已支持的字段。覆盖值先尝试解析 JSON，无法解析时保留字符串，`undefined` 跳过，数组整体替换。`DEV` 也接受 0 和 1。
+
+数据目录中若有旧 `config.json` 且目标 YAML 缺失，程序在目标同目录写临时文件，同步并重读验证后以不覆盖方式安装。原 JSON 保留。两者并存时告警并使用 YAML。默认错误日志为数据目录下的 `logs/hitokoto_error.log`，可通过 `log_path` 修改。
+
+```yaml
+server:
+  hosts: ['127.0.0.1']
+  port: 8000
+sentences:
+  local_dir: packages/test-fixtures/bundle/v1.0.1
+```
+
+访问 `http://127.0.0.1:8000/ping` 和 `http://127.0.0.1:8000/?c=k`。M2 只读取本地目录，启动后不会自动更新。当前 `/status` 提供句库信息、系统采样与进程累计数，尚无分主机统计、历史窗口和持久化。详见[离线验收记录](../spec/2026-12-18-rust-rewrite/tasks.md)。

@@ -3,7 +3,7 @@ const os = require('os')
 const path = require('path')
 const http = require('http')
 const { spawn, spawnSync } = require('child_process')
-const { bundleURL } = require('@hitokoto/test-fixtures')
+const { bundleURL, fixtureDir } = require('@hitokoto/test-fixtures')
 
 const ROOT = path.join(__dirname, '../../')
 const BASE_URL = 'http://127.0.0.1:8000/'
@@ -15,7 +15,7 @@ const STARTUP_TIMEOUT =
 
 /**
  * Resolve which program serves the black-box tests:
- * - HITOKOTO_TEST_BINARY=<path>  a compiled single executable (bun build --compile)
+ * - HITOKOTO_TEST_BINARY=<path>  a standalone executable (Rust or Bun)
  * - HITOKOTO_TEST_RUNTIME=bun    run entry.ts with Bun
  * - HITOKOTO_TEST_ENTRY=<file>   run that file instead of entry.ts
  * - default                     run entry.ts with the Node.js running vitest
@@ -82,6 +82,8 @@ function spawnCore(env = {}, options = []) {
       // nothing sent to Sentry
       'sentences.index_url': `${bundleURL('v1.0.0')}version.json`,
       'sentences.files_url': bundleURL('v1.0.0'),
+      'sentences.local_dir':
+        process.env.HITOKOTO_TEST_LOCAL === '1' ? fixtureDir('v1.0.0') : '',
       'sentences.reload_jitter_ms': 0,
       // fixture v1.0.0 has no digests (protocol 1.0.0)
       'sentences.integrity': 'auto',
@@ -107,7 +109,11 @@ function spawnCore(env = {}, options = []) {
   })
   core.dataDir = dataDir
   core.exited = new Promise((resolve) => {
-    core.on('exit', (code, signal) => {
+    core.once('error', (error) => {
+      core.spawnError = error
+      if (!core.pid) resolve({ code: null, signal: null, error })
+    })
+    core.once('exit', (code, signal) => {
       console.log(`[process] core exited (code: ${code}, signal: ${signal})`)
       resolve({ code, signal })
     })
@@ -117,28 +123,25 @@ function spawnCore(env = {}, options = []) {
 
 /** Wait until `baseURL` answers 200; reject if the core exits first. */
 async function waitReady(core, baseURL = BASE_URL, timeout = STARTUP_TIMEOUT) {
-  const spawnError = new Promise((resolve, reject) => core.on('error', reject))
   const deadline = Date.now() + timeout
-  const poll = (async () => {
-    while (Date.now() < deadline) {
-      if (core.exitCode !== null || core.signalCode !== null) {
-        throw new Error(
-          `[process] core exited before ready (code: ${core.exitCode}, signal: ${core.signalCode})`,
-        )
-      }
-      if (await ping(baseURL)) {
-        console.log('[process] core process started.')
-        return
-      }
-      await sleep(500)
+  while (Date.now() < deadline) {
+    if (core.spawnError) throw core.spawnError
+    if (core.exitCode !== null || core.signalCode !== null) {
+      throw new Error(
+        `[process] core exited before ready (code: ${core.exitCode}, signal: ${core.signalCode})`,
+      )
     }
-    throw new Error(`[process] core not ready after ${timeout}ms`)
-  })()
-  await Promise.race([poll, spawnError])
+    if (await ping(baseURL)) {
+      console.log('[process] core process started.')
+      return
+    }
+    await sleep(500)
+  }
+  throw new Error(`[process] core not ready after ${timeout}ms`)
 }
 
 async function stopCore(core) {
-  if (!core || core.exitCode !== null || core.signalCode !== null) return
+  if (!core?.pid || core.exitCode !== null || core.signalCode !== null) return
   if (process.platform === 'win32') {
     // Windows has no POSIX signals: kill the whole tree (cron child + cluster workers)
     spawnSync('taskkill', ['/pid', String(core.pid), '/T', '/F'])

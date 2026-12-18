@@ -1,0 +1,56 @@
+name: Rust
+
+on:
+  pull_request:
+    branches: [rewrite/rust]
+  push:
+    branches: [rewrite/rust]
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, ext: '' }
+          - { os: windows-latest, ext: '.exe' }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use pinned Rust toolchain
+        run: rustup show active-toolchain
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --workspace --all-features --locked
+      - run: cargo build --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - name: Offline HTTP contracts (NetEase deferred)
+        env:
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}
+          HITOKOTO_TEST_LOCAL: '1'
+          HITOKOTO_TEST_REDIS: '0'
+        run: >-
+          pnpm -F @hitokoto/api test
+          blackbox_http/routes.test blackbox_http/snapshots.test
+          blackbox_http/accept.test blackbox_http/offline.test
+          --no-file-parallelism
+      - name: Verify clean SIGTERM exit
+        timeout-minutes: 2
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          env 'sentences.local_dir=packages/test-fixtures/bundle/v1.0.1' \
+              'server.hosts=127.0.0.1' ./target/debug/hitokoto-api &
+          pid=$!
+          trap 'kill -KILL "$pid" 2>/dev/null || true' EXIT
+          curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8000/ping
+          kill -TERM "$pid"
+          wait "$pid"
+          trap - EXIT
