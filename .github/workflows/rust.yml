@@ -40,7 +40,7 @@ jobs:
           pnpm -F @hitokoto/api test
           blackbox_http/routes.test blackbox_http/snapshots.test
           blackbox_http/accept.test blackbox_http/offline.test
-          --no-file-parallelism -t '^(?!.*NetEase:)'
+          --no-file-parallelism
       - name: Verify clean SIGTERM exit
         timeout-minutes: 2
         if: runner.os == 'Linux'

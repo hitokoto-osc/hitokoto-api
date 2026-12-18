@@ -43,14 +43,14 @@ offline() {
     blackbox_http/accept.test blackbox_http/offline.test --no-file-parallelism "$@"
 }
 unset HITOKOTO_TEST_BINARY HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY
-offline
+offline blackbox_http/netease.test
 bun build --compile --minify --loader .yml:file --loader .ico:file \
   apps/api/entry.ts --outfile dist/hitokoto-v2
-HITOKOTO_TEST_BINARY="$PWD/dist/hitokoto-v2" offline
-HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline -t '^(?!.*NetEase:)'
+HITOKOTO_TEST_BINARY="$PWD/dist/hitokoto-v2" offline blackbox_http/netease.test
+HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline
 ```
 
-2026-12-18，Windows x64，基线 `cf5f717`，夹具 `35fe23d`。三者均使用本地包 1.0.1400（46 条，`auto`），未改写快照或 v2 服务代码。两个压缩用例在临时副本中写入特定字节数的句子。外部 HTTP、遥测、版本检查和 Redis 均未启用。
+2026-12-18，Windows x64，基线 `cf5f717`，夹具基于 `35fe23d`，后将两项网易云路由测试移至独立的 `blackbox_http/netease.test.mjs`，避免跨平台命令行正则转义差异。三者均使用本地包 1.0.1400（46 条，`auto`），未改写快照或 v2 服务代码。两个压缩用例在临时副本中写入特定字节数的句子。外部 HTTP、遥测、版本检查和 Redis 均未启用。
 
 | 对象 | 通过 | 未执行 |
 | --- | ---: | --- |
