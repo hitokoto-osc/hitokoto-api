@@ -15,6 +15,73 @@ pub(crate) struct Config {
     pub(crate) workers: u16,
     pub(crate) server: Server,
     pub(crate) sentences: Sentences,
+    pub(crate) requests: Requests,
+    pub(crate) redis: Redis,
+    pub(crate) telemetry: Telemetry,
+    #[serde(skip)]
+    pub(crate) stats_command: Option<StatsCommand>,
+    #[serde(skip)]
+    pub(crate) data_dir: PathBuf,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum StatsCommand {
+    Export,
+    Import,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(default)]
+pub(crate) struct Requests {
+    pub(crate) save_interval_ms: u64,
+    pub(crate) hosts: Vec<String>,
+}
+
+impl Default for Requests {
+    fn default() -> Self {
+        Self {
+            save_interval_ms: 10_000,
+            hosts: [
+                "v1.hitokoto.cn",
+                "international.v1.hitokoto.cn",
+                "api.a632079.me",
+                "api.hitokoto.cn",
+                "sslapi.hitokoto.cn",
+            ]
+            .map(String::from)
+            .into(),
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(default)]
+pub(crate) struct Redis {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    pub(crate) database: i64,
+    pub(crate) password: Option<String>,
+    pub(crate) username: Option<String>,
+}
+
+impl Default for Redis {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: 6379,
+            database: 0,
+            username: None,
+            password: None,
+        }
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(crate) struct Telemetry {
+    pub(crate) error: bool,
+    pub(crate) performance: bool,
+    pub(crate) debug: bool,
 }
 
 #[derive(Deserialize)]

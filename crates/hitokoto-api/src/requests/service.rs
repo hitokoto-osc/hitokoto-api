@@ -1,0 +1,300 @@
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use chrono::Utc;
+use snafu::{ResultExt as _, Snafu};
+use tokio::sync::watch;
+use tokio::task::{self, JoinSet};
+use tokio::time::{self, Instant, MissedTickBehavior};
+use tokio_util::sync::CancellationToken;
+
+use super::model::{Batch, Checkpoint, Origin, Overflow, SLOTS, StatsStore, Totals};
+use super::window::{History, Summary};
+use crate::config::Requests;
+
+#[cfg(test)]
+#[path = "service_tests.rs"]
+mod tests;
+
+#[derive(Debug, Snafu)]
+pub enum StatsError<E: std::error::Error + 'static> {
+    #[snafu(display("request storage failed: {source}"))]
+    Storage { source: E },
+    #[snafu(display("request writer stopped"))]
+    Task { source: task::JoinError },
+    #[snafu(display("counter capacity exceeded"))]
+    Capacity { source: Overflow },
+}
+
+pub(crate) struct Counters {
+    hosts: BTreeMap<String, AtomicU64>,
+    other: AtomicU64,
+}
+
+impl Counters {
+    pub(crate) fn counter(&self, host: Option<&str>) -> &AtomicU64 {
+        host.and_then(|key| self.hosts.get(key))
+            .unwrap_or(&self.other)
+    }
+
+    fn drain(&self) -> Totals {
+        let mut all = self.other.swap(0, Ordering::Relaxed);
+        let hosts = self
+            .hosts
+            .iter()
+            .map(|(name, n)| {
+                let count = n.swap(0, Ordering::Relaxed);
+                all += count;
+                (name.clone(), count)
+            })
+            .collect();
+        Totals { all, hosts }
+    }
+}
+
+struct Accounting {
+    head: Checkpoint,
+    history: History,
+    dirty: BTreeMap<i64, Totals>,
+    changed: bool,
+}
+
+impl Accounting {
+    fn tick(
+        &mut self,
+        second: i64,
+        counters: &Counters,
+        final_flush: bool,
+    ) -> Result<(), Overflow> {
+        if second <= self.head.last_second {
+            if second < self.head.last_second {
+                tracing::warn!("wall clock behind last observation, deferring request attribution");
+            }
+            // While time is reversed never rewrite a committed second. At
+            // shutdown retain the cumulative tail without inventing coverage.
+            if final_flush {
+                let tail = counters.drain();
+                self.head.totals.add(&tail)?;
+                self.changed |= tail.all > 0;
+            }
+            return Ok(());
+        }
+        let delta = counters.drain();
+        if final_flush && delta.all == 0 {
+            return Ok(());
+        }
+        self.head.totals.add(&delta)?;
+        self.history.observe(second, &delta);
+        self.head.last_second = second;
+        self.dirty.insert(second, delta);
+        while self
+            .dirty
+            .first_key_value()
+            .is_some_and(|(&s, _)| s <= second - SLOTS)
+        {
+            self.dirty.pop_first();
+        }
+        self.changed = true;
+        Ok(())
+    }
+
+    fn summary(&self, now: i64) -> Arc<Summary> {
+        Arc::new(self.history.summary(
+            now.max(self.head.last_second),
+            &self.head.totals,
+            self.head.origin == Origin::RedisPending,
+        ))
+    }
+
+    fn batch(&mut self) -> Result<Batch, Overflow> {
+        self.changed = false;
+        self.head.sequence = self.head.sequence.checked_add(1).ok_or(Overflow)?;
+        Ok(Batch {
+            head: self.head.clone(),
+            buckets: std::mem::take(&mut self.dirty),
+        })
+    }
+}
+
+pub(crate) struct Service<S> {
+    pub(crate) counters: Arc<Counters>,
+    summary: watch::Sender<Arc<Summary>>,
+    accounting: Accounting,
+    store: S,
+    interval: Duration,
+}
+
+impl<S: StatsStore> Service<S> {
+    /// Called once on the blocking pool, before accepting HTTP requests.
+    pub(crate) fn new(mut store: S, config: Requests) -> Result<Self, S::Error> {
+        let restored = store.recover()?;
+        let now = Utc::now().timestamp();
+        let mut history = History::new(&config.hosts);
+        for (second, delta) in restored.buckets.range(now - SLOTS + 1..) {
+            history.observe(*second, delta);
+        }
+        let accounting = Accounting {
+            head: restored.head,
+            history,
+            dirty: BTreeMap::new(),
+            changed: false,
+        };
+        let (summary, _) = watch::channel(accounting.summary(now));
+        let counters = Arc::new(Counters {
+            hosts: config
+                .hosts
+                .into_iter()
+                .map(|h| (h, AtomicU64::new(0)))
+                .collect(),
+            other: AtomicU64::new(0),
+        });
+        Ok(Self {
+            counters,
+            accounting,
+            store,
+            summary,
+            interval: Duration::from_millis(config.save_interval_ms),
+        })
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Arc<Summary>> {
+        self.summary.subscribe()
+    }
+
+    /// Stop only after draining HTTP. One blocking commit can be outstanding,
+    /// while newer seconds coalesce into a single bounded dirty map.
+    pub(crate) async fn run(
+        self,
+        stop: CancellationToken,
+        migration: impl Future<Output = Option<Totals>>,
+    ) -> Result<(), StatsError<S::Error>> {
+        let Self {
+            counters,
+            summary,
+            mut accounting,
+            store,
+            interval,
+        } = self;
+        let mut idle = Some(store);
+        let mut writer = JoinSet::new();
+        let mut due = false;
+        let mut pending = accounting.head.origin == Origin::RedisPending;
+        tokio::pin!(migration);
+        let until_boundary =
+            Duration::from_millis(1000 - Utc::now().timestamp_subsec_millis() as u64);
+        let mut sample = time::interval_at(Instant::now() + until_boundary, Duration::from_secs(1));
+        sample.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut save = timer(interval);
+        loop {
+            tokio::select! {
+                biased;
+                _ = stop.cancelled() => break,
+                result = &mut migration, if pending => {
+                    pending = false;
+                    if let Some(imported) = result {
+                        accounting.head.totals.add(&imported).context(CapacitySnafu)?;
+                        accounting.head.origin = Origin::Redis;
+                        accounting.changed = true;
+                        due = true;
+                        summary.send_replace(accounting.summary(Utc::now().timestamp()));
+                    } else {
+                        tracing::warn!("legacy Redis history pending, retry on next start");
+                    }
+                }
+                _ = sample.tick() => {
+                    let second = Utc::now().timestamp();
+                    accounting.tick(second,&counters,false).context(CapacitySnafu)?;
+                    summary.send_replace(accounting.summary(second));
+                }
+                Some(result) = writer.join_next() => idle = Some(result.context(TaskSnafu)??),
+                _ = save.tick() => due = true,
+            }
+            if due && let Some(store) = idle.take() {
+                due = false;
+                if accounting.changed {
+                    writer.spawn(persist(
+                        store,
+                        accounting.batch().context(CapacitySnafu)?,
+                        stop.clone(),
+                    ));
+                } else {
+                    idle = Some(store);
+                }
+            }
+        }
+        let end = (Utc::now().timestamp_millis() + 999) / 1000;
+        accounting
+            .tick(end, &counters, true)
+            .context(CapacitySnafu)?;
+        if let Some(result) = writer.join_next().await {
+            idle = Some(result.context(TaskSnafu)??);
+        }
+        if accounting.changed {
+            let store = idle.expect("writer returned after drain");
+            persist(store, accounting.batch().context(CapacitySnafu)?, stop).await?;
+        }
+        Ok(())
+    }
+}
+
+fn timer(period: Duration) -> time::Interval {
+    let mut timer = time::interval_at(Instant::now() + period, period);
+    timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    timer
+}
+
+async fn persist<S: StatsStore>(
+    mut store: S,
+    mut batch: Batch,
+    stop: CancellationToken,
+) -> Result<S, StatsError<S::Error>> {
+    let mut verifying = false;
+    let mut final_attempt = false;
+    let mut failure = None;
+    loop {
+        let result;
+        (store, batch, result) = task::spawn_blocking(move || {
+            let result = if verifying {
+                store.verify(&batch)
+            } else {
+                store.commit(&batch).map(|()| true)
+            };
+            (store, batch, result)
+        })
+        .await
+        .context(TaskSnafu)?;
+        match result {
+            Ok(true) => return Ok(store),
+            Ok(false) => {
+                if final_attempt {
+                    return Err(StatsError::Storage {
+                        source: failure.expect("verify follows a failed commit"),
+                    });
+                }
+                verifying = false;
+                final_attempt = stop.is_cancelled();
+                tokio::select! {
+                    _ = stop.cancelled() => (),
+                    _ = time::sleep(Duration::from_secs(1)) => (),
+                }
+            }
+            Err(source) => {
+                tracing::warn!(%source,"statistics write uncertain, checking durable checkpoint");
+                if stop.is_cancelled() && verifying {
+                    return Err(StatsError::Storage { source });
+                }
+                if verifying {
+                    tokio::select! {
+                        _ = stop.cancelled() => (),
+                        _ = time::sleep(Duration::from_secs(1)) => (),
+                    }
+                }
+                failure = Some(source);
+                verifying = true;
+            }
+        }
+    }
+}

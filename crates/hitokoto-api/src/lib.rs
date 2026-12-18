@@ -7,7 +7,9 @@ mod directory;
 mod http;
 mod index;
 mod logging;
+mod requests;
 mod sentence_bundle;
 mod snapshot;
+mod storage;
 
 pub use bootstrap::{Error, run};

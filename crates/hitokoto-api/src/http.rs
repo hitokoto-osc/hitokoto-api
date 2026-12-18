@@ -1,3 +1,4 @@
+mod debug;
 mod error;
 mod middleware;
 mod ping;
@@ -8,3 +9,4 @@ mod sentence;
 mod status;
 
 pub(crate) use routes::router;
+pub(crate) use status::Sampler;

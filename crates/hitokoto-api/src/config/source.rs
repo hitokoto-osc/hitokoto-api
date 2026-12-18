@@ -11,7 +11,7 @@ use serde_json::Value;
 use snafu::{ResultExt as _, Snafu, ensure};
 use tempfile::NamedTempFile;
 
-use super::settings::Config;
+use super::settings::{Config, StatsCommand};
 
 #[derive(Debug, Snafu)]
 pub enum ConfigError {
@@ -40,6 +40,8 @@ pub enum ConfigError {
     InvalidMode,
     #[snafu(display("invalid server.hosts list"))]
     InvalidHosts,
+    #[snafu(display("invalid requests.save_interval_ms, requests.hosts or redis.database"))]
+    InvalidStatistics,
 }
 
 const KEYS: &[&str] = &[
@@ -52,6 +54,16 @@ const KEYS: &[&str] = &[
     "server.hosts",
     "server.accept",
     "server.compress_body",
+    "requests.hosts",
+    "requests.save_interval_ms",
+    "redis.host",
+    "redis.port",
+    "redis.database",
+    "redis.password",
+    "redis.username",
+    "telemetry.error",
+    "telemetry.performance",
+    "telemetry.debug",
     "sentences.local_dir",
     "sentences.index_url",
     "sentences.files_url",
@@ -92,7 +104,11 @@ impl Overlay {
             if !KEYS.contains(&key.as_str()) || raw == "undefined" {
                 continue;
             }
-            let value = serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw));
+            let value = if matches!(key.as_str(), "redis.password" | "redis.username") {
+                Value::String(raw)
+            } else {
+                serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw))
+            };
             // Node test runners and deployment scripts also export DEV=0/1.
             let value = match (key.as_str(), value.as_u64()) {
                 ("dev", Some(flag @ 0..=1)) => Value::Bool(flag == 1),
@@ -106,6 +122,19 @@ impl Overlay {
 
 fn command() -> Command {
     let mut command = Command::new("hitokoto-api")
+        .arg(
+            Arg::new("export-requests")
+                .long("export-requests")
+                .action(ArgAction::SetTrue)
+                .help("Export stopped redb statistics to requests.json for v2"),
+        )
+        .arg(
+            Arg::new("import-requests")
+                .long("import-requests")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("export-requests")
+                .help("Resume from v2 requests.json after a rollback"),
+        )
         .version(env!("CARGO_PKG_VERSION"))
         .disable_version_flag(true)
         .arg(
@@ -121,6 +150,9 @@ fn command() -> Command {
                 .value_parser(clap::value_parser!(PathBuf)),
         );
     for &key in KEYS {
+        if key == "redis.password" {
+            continue;
+        }
         let mut arg = Arg::new(key).long(key).value_name("VALUE");
         if key == "dev" {
             arg = arg.short('D').num_args(0..=1).default_missing_value("true");
@@ -141,6 +173,9 @@ pub(crate) fn load() -> Result<Config, ConfigError> {
             .with_file_name("data"),
     };
     let cli = KEYS.iter().filter_map(|&key| {
+        if key == "redis.password" {
+            return None;
+        }
         matches
             .get_one::<String>(key)
             .map(|v| (key.to_owned(), v.clone()))
@@ -154,14 +189,22 @@ pub(crate) fn load() -> Result<Config, ConfigError> {
             process.push((key, raw.into_string().map_err(|_| ConfigError::Encoding)?));
         }
     }
-    resolve(
+    let mut config = resolve(
         &dir,
         matches
             .get_one::<PathBuf>("config_file")
             .map(PathBuf::as_path),
         cli,
         process,
-    )
+    )?;
+    config.stats_command = if matches.get_flag("export-requests") {
+        Some(StatsCommand::Export)
+    } else if matches.get_flag("import-requests") {
+        Some(StatsCommand::Import)
+    } else {
+        None
+    };
+    Ok(config)
 }
 
 fn resolve(
@@ -219,6 +262,19 @@ fn resolve(
     // Keep JSON types intact instead of letting config coerce numbers into strings.
     let value = merged.try_deserialize::<Value>().context(LayerSnafu)?;
     let mut config: Config = serde_json::from_value(value).context(TypeSnafu)?;
+    config.data_dir = dir.to_owned();
+    config.requests.hosts.sort();
+    config.requests.hosts.dedup();
+    ensure!(
+        (1..=i32::MAX as u64).contains(&config.requests.save_interval_ms)
+            && !config
+                .requests
+                .hosts
+                .iter()
+                .any(|host| host.trim().is_empty())
+            && config.redis.database >= 0,
+        InvalidStatisticsSnafu
+    );
     ensure!(
         matches!(config.server.accept.as_str(), "" | "primary" | "shared"),
         InvalidModeSnafu
