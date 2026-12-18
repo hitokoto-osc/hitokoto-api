@@ -1,8 +1,7 @@
 //! Environment sources are strings. Convert at the destination field so
 //! unrelated settings never lose leading zeroes or change JSON type.
-use std::str::FromStr;
-
 use serde::{Deserialize, Deserializer, de};
+use serde_with::{As, DisplayFromStr, PickFirst, Same};
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -11,32 +10,9 @@ enum Scalar<T> {
     Text(String),
 }
 
-impl<T: FromStr> Scalar<T> {
-    fn number<E: de::Error>(self) -> Result<T, E> {
-        match self {
-            Self::Typed(value) => Ok(value),
-            Self::Text(value) => value.parse().map_err(|_| E::custom("invalid integer")),
-        }
-    }
-}
-
-pub(super) fn number<'de, D, T>(input: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de> + FromStr,
-{
-    Scalar::deserialize(input)?.number()
-}
-
-pub(super) fn optional_number<'de, D, T>(input: D) -> Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de> + FromStr,
-{
-    Option::<Scalar<T>>::deserialize(input)?
-        .map(Scalar::number)
-        .transpose()
-}
+type Integer = PickFirst<(Same, DisplayFromStr)>;
+pub(super) type Number = As<Integer>;
+pub(super) type OptionalNumber = As<Option<Integer>>;
 
 pub(super) fn boolean<'de, D: Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
     match Scalar::deserialize(input)? {

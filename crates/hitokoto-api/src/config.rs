@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod schema;
 mod settings;
 mod source;
 mod values;

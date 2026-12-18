@@ -35,3 +35,18 @@ HITOKOTO_DEV=false
 - CLI 保留 `-c/--config_file`、`-D/--dev`、`-v/--version`、`-h/--help` 和停服操作 `--export-requests`、`--import-requests`。旧 Rust 开发版的 `--server.port 8010` 等任意配置项参数会报错退出。请改用 YAML 或 `HITOKOTO_SERVER__PORT=8010`。关闭开发模式使用 `HITOKOTO_DEV=false`。
 - 从高到低依次采用进程环境、显式 `-D`、同目录 `.env`、YAML、内置默认值。`HITOKOTO_DATA_DIR`、`HITOKOTO_NO_UPDATE_CHECK`、`HITOKOTO_BANNER` 和 `HITOKOTO_TEST_*` 独立于这套覆盖规则，只在相应进程环境中生效。
 - [v2 部署页](https://developer.hitokoto.cn/sentence/deploy.html) 的 Compose 示例仍使用旧键。回退到 v2 时恢复对应版本的环境变量。统计历史的迁移和回退另见[开发指南](development/README.md)。
+
+## 为 config.yml 启用补全和校验
+
+把 [config.schema.json](../crates/hitokoto-api/config.schema.json) 放在 `config.yml` 旁边。使用支持 [YAML Language Server](https://github.com/redhat-developer/yaml-language-server#using-a-modeline) 的编辑器时，将下面的注释放在文件首行。也可以直接复制 [Rust 配置示例](../crates/hitokoto-api/config.example.yml)，示例中的本地句库路径以仓库根目录为工作目录。
+
+```yaml
+# yaml-language-server: $schema=./config.schema.json
+server:
+  hosts: ['127.0.0.1']
+  port: 8000
+```
+
+路径相对于 YAML 文件。支持内联关联的编辑器也可使用顶层字段 `$schema: ./config.schema.json`。服务启动时无需读取 Schema。
+
+Schema 面向 Rust 版 YAML，建议使用原生整数、布尔值和数组。需要保留前导零的文本请加引号，例如 `api_name: '00123'`。编辑器会标出拼错的键以及仅供 v2 使用的字段。为兼容旧文件，程序仍忽略未知字段。环境变量和 `.env` 继续按上文的文本规则解析。

@@ -13,6 +13,7 @@ use tokio::task::{self, JoinError};
 use crate::index::{Category, IndexError, IndexedSentences, Integrity, Metadata, Payload, Record};
 
 #[derive(Clone, Copy, Default, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema, serde::Serialize))]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum IntegrityMode {
     #[default]

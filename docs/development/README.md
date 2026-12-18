@@ -38,6 +38,18 @@ sentences:
 
 访问 `http://127.0.0.1:8000/ping` 和 `http://127.0.0.1:8000/?c=k`。使用独立的 `HITOKOTO_DATA_DIR` 测试不同来源。启动优先恢复数据目录下 `sentences/current` 指向的快照，其次扫描 `snapshots/`，本地无有效副本时才同步。单个数据目录仅供一个写入实例使用。
 
+## 配置文件的 JSON Schema
+
+将 [Rust 配置示例](../../crates/hitokoto-api/config.example.yml) 与 [config.schema.json](../../crates/hitokoto-api/config.schema.json) 放在同一目录，编辑器即可通过文件首行关联 Schema。已有配置见[关联方法](../migration-rust.md#为-configyml-启用补全和校验)。
+
+修改配置字段、默认值或约束后，从仓库根目录运行以下命令，并提交生成的 JSON。生成器仅在测试中依赖 `schemars`。常规 Rust 测试会检查提交的文件是否最新，Ajv 测试会校验示例和错误输入。
+
+```sh
+cargo test --locked --lib write_config_schema -- --ignored
+cargo test --locked --lib config::
+pnpm -F @hitokoto/api test unit/rust-config-schema.test
+```
+
 ## 同步与回退
 
 - 设置 `sentences.local_dir` 后所有镜像读取都走本地目录。留空时走 HTTP，`index_url` 指向清单，`files_url` 支持 `{bundle_version}`，留空沿用清单同目录。默认地址见 [v2 配置样例](../../apps/api/config.example.yml)。

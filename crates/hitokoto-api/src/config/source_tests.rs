@@ -3,6 +3,58 @@ use std::fs;
 use super::ConfigError;
 
 #[test]
+fn editor_schema_references_do_not_change_runtime_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let example = include_str!("../../config.example.yml");
+    let file = dir.path().join("config.yml");
+    for yaml in [
+        example.to_owned(),
+        format!("$schema: ./config.schema.json\n{example}"),
+    ] {
+        // Only the editor reads the schema. The service needs no schema file.
+        fs::write(&file, yaml).unwrap();
+        let config = super::resolve(dir.path(), None, false, []).unwrap();
+        assert_eq!(config.server.addresses().unwrap(), ["127.0.0.1"]);
+        assert_eq!(config.server.port, 8000);
+        assert_eq!(config.requests.save_interval_ms, 10_000);
+        assert!(config.requests.hosts.is_empty());
+        assert_eq!(
+            config.sentences.local_dir,
+            std::path::Path::new("packages/test-fixtures/bundle/v1.0.1")
+        );
+    }
+}
+
+#[test]
+fn optional_integer_distinguishes_null_from_an_invalid_override() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.yml");
+    for (value, expected) in [("null", None), ("0", Some(0)), ("100", Some(100))] {
+        fs::write(&file, format!("sentences: {{reload_jitter_ms: {value}}}")).unwrap();
+        let config = super::resolve(dir.path(), None, false, []).unwrap();
+        assert_eq!(config.sentences.reload_jitter_ms, expected);
+    }
+    let load = |value: &str| {
+        super::resolve(
+            dir.path(),
+            None,
+            false,
+            [("HITOKOTO_SENTENCES__RELOAD_JITTER_MS".into(), value.into())],
+        )
+    };
+    assert_eq!(
+        load(&u64::MAX.to_string())
+            .unwrap()
+            .sentences
+            .reload_jitter_ms,
+        Some(u64::MAX)
+    );
+    for invalid in ["", "-1", "1.0", "18446744073709551616"] {
+        assert!(load(invalid).is_err());
+    }
+}
+
+#[test]
 fn overrides_replace_arrays_and_do_not_search_parent_directories() {
     let dir = tempfile::tempdir().expect("test directory");
     let root = dir.path();
