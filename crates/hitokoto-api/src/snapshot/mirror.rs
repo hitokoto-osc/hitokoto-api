@@ -3,7 +3,6 @@
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
@@ -26,7 +25,7 @@ use crate::sentence_bundle::{self, SentenceBundle};
 
 pub(super) struct StagedBundle {
     pub(super) directory: TempDir,
-    pub(super) index: Arc<IndexedSentences>,
+    pub(super) index: Box<IndexedSentences>,
     pub(super) manifest: VersionData,
 }
 
@@ -134,7 +133,7 @@ pub(super) async fn stage<S: Source + Clone>(
     );
     Ok(Some(StagedBundle {
         directory,
-        index: Arc::new(index),
+        index: Box::new(index),
         manifest: version.clone(),
     }))
 }

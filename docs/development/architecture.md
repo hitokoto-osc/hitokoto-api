@@ -51,6 +51,10 @@ HTTP → Tower → Axum
 
 ## HTTP 中间件与日志
 
+启动信息在 `bootstrap` 的就绪事件后通过 `banner` 输出。先注册退出信号，再按 stderr 和环境门禁决定是否探测。Unix 使用同一前台终端的独立非阻塞描述符，保留信号处理，退出探测作用域时恢复原模式。用一次 `Reader::read` 获取该代句库元数据及可选短句，释放快照后一次写入。同步器在安装指针成功后、发布内存索引之前记录本机提交时间。磁盘格式不变。
+
+图片来自仓库 [logo.png](../../img/logo.png)。更新徽标后运行 `cargo run --locked --manifest-path tools/banner-assets/Cargo.toml --target-dir target/banner-assets`，检查 16 × 16 的笔画校正以及 [资源哈希和协议往返测试](../../crates/hitokoto-api/src/banner/artwork_tests.rs)。生成器独立锁定图片依赖，服务直接嵌入共享 Base64、128 × 128 Sixel 和半块索引。Kitty 首块显式发送 `a=T`，后续按 4096 字节切分。Linux CI 追加 `-- --check` 比对生成结果，并通过[伪终端测试](../../tools/test-banner.py)验证回包、降级和终端恢复。伪终端只验证字节和模式，实际像素、字体与滚屏仍取决于终端实现。
+
 - `ServiceBuilder` 最外层在响应生成后计数，包括错误和预检。请求进入时先移除空 ID，HEAD 移除压缩协商头。`SetRequestIdLayer` 与 `MakeRequestUuid` 补齐 ID，`TraceLayer` 记录处理结果，`PropagateRequestIdLayer` 回显 ID。
 - `tower-helmet` 从 `blank()` 显式启用十项。另用 `SetResponseHeaderLayer`、`http::header` 常量和 `HeaderValue::from_static` 保留 CSP 指令顺序及 HSTS 的 `includeSubDomains` 大小写。关闭 COEP 和 Expect-CT。
 - 在 CORS 前只对 POST、PUT、PATCH 的 JSON 和表单使用 `RequestBodyLimitLayer`，按声明长度和实际流量限制 10 MiB，超限统一返回 413。`CorsLayer` 适配预检 204、普通 OPTIONS 透传、Vary 和暴露头拼写。`CompressionLayer` 只压缩达到 2048 字节的 text/plain，支持配置关闭。

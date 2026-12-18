@@ -26,6 +26,11 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
       - run: cargo build --locked
+      - name: Check static logo and foreground terminal behavior
+        if: runner.os == 'Linux'
+        run: |
+          cargo run --locked --manifest-path tools/banner-assets/Cargo.toml --target-dir target/banner-assets -- --check
+          python3 tools/test-banner.py ./target/debug/hitokoto-api
       - uses: actions/setup-node@v7
         with:
           node-version: 26.x
