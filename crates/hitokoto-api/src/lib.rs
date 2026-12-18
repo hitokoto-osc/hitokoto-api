@@ -1,6 +1,7 @@
 //! HTTP server backed by recoverable sentence bundle snapshots.
 #![forbid(unsafe_code)]
 
+mod banner;
 mod bootstrap;
 mod config;
 mod directory;

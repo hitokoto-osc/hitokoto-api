@@ -1,2 +1,3 @@
 # Fixture bundles are checked byte for byte (sha256/size): never convert EOLs
 packages/test-fixtures/bundle/** -text
+crates/hitokoto-api/assets/banner/** -text

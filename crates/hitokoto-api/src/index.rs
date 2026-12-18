@@ -29,6 +29,9 @@ pub(crate) struct Metadata {
     pub(crate) bundle_version: String,
     pub(crate) protocol_version: String,
     pub(crate) updated_at: i64,
+    /// Local commit time (Unix milliseconds). Never inferred from a recovered snapshot.
+    pub(crate) synced_at: Option<i64>,
+    pub(crate) category_names: HashMap<String, String>,
     pub(crate) integrity: Integrity,
     /// The status order in categories.json can differ from the query manifest.
     pub(crate) categories: Vec<String>,

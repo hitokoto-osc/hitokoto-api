@@ -1,0 +1,13 @@
+[package]
+name = "banner-assets"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Keep image codecs out of the server dependency graph.
+[workspace]
+
+[dependencies]
+base64 = "0.22.1"
+icy_sixel = "=0.7.0"
+image = { version = "=0.25.10", default-features = false, features = ["png"] }

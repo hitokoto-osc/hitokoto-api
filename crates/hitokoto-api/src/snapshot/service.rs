@@ -153,15 +153,19 @@ impl SyncService {
         Ok(())
     }
 
+    pub(crate) fn first_due(&self) -> Result<DateTime<Tz>, SyncError> {
+        next(&self.cron, Utc::now().with_timezone(&Shanghai))
+    }
+
     /// Only one update runs at a time. Compute one wakeup before starting it:
     /// all ticks missed during a slow update cause a single immediate recheck.
     pub(crate) async fn run(
         self,
         reader: Reader,
         stop: CancellationToken,
+        mut due: DateTime<Tz>,
     ) -> Result<(), SyncError> {
         let now = || Utc::now().with_timezone(&Shanghai);
-        let mut due = next(&self.cron, now())?;
         loop {
             let delay = (due - now()).to_std().unwrap_or_default();
             tokio::select! {

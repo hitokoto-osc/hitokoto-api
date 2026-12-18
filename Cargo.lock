@@ -762,9 +762,11 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 name = "hitokoto-api"
 version = "2.0.0"
 dependencies = [
+ "anstyle",
  "arc-swap",
  "axum",
  "backon",
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "chrono-tz",
@@ -783,6 +785,7 @@ dependencies = [
  "redis",
  "reqwest",
  "rolling-file",
+ "rustix",
  "semver",
  "serde",
  "serde_json",
@@ -791,6 +794,7 @@ dependencies = [
  "snafu",
  "sysinfo",
  "tempfile",
+ "terminal_size",
  "tokio",
  "tokio-util",
  "tower",
@@ -799,6 +803,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "unicode-width",
  "yaml_serde",
 ]
 
@@ -2071,6 +2076,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "terminal_size"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
+dependencies = [
+ "rustix",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2366,6 +2381,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-width"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "untrusted"

@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use snafu::{ResultExt as _, Snafu};
@@ -10,6 +10,7 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::{signal, time};
 use tokio_util::sync::CancellationToken;
 
+use crate::banner::Welcome;
 use crate::config::{self, Config, ConfigError, Redis};
 use crate::http::{self, Sampler};
 use crate::logging::{self, LogError};
@@ -63,6 +64,7 @@ impl Error {
 /// Returns the first startup or runtime failure after shutting down the other
 /// listeners. No listener accepts requests until all addresses are bound.
 pub fn run() -> Result<(), Error> {
+    let started = Instant::now();
     let config = config::load().context(ConfigurationSnafu)?;
     if let Some(command) = config.stats_command {
         return storage::maintenance(&config.data_dir, command)
@@ -97,7 +99,7 @@ pub fn run() -> Result<(), Error> {
         .and_then(|runtime| {
             runtime.block_on(async {
                 let app = App::bind(&config, addresses).await?;
-                app.serve().await
+                app.serve(&config, started).await
             })
         });
     if let Err(error) = &result {
@@ -160,7 +162,15 @@ impl App {
         })
     }
 
-    async fn serve(self) -> Result<(), Error> {
+    async fn serve(self, config: &Config, started: Instant) -> Result<(), Error> {
+        let due = self.sync.first_due().context(BundleSnafu)?;
+        let reader = self.reader.clone();
+        let addresses = self
+            .listeners
+            .iter()
+            .map(TcpListener::local_addr)
+            .collect::<io::Result<Vec<_>>>()
+            .unwrap_or_default();
         let stop = CancellationToken::new();
         let mut servers = JoinSet::new();
         for listener in self.listeners {
@@ -176,7 +186,7 @@ impl App {
         let cancel = stop.child_token();
         background.spawn(async move {
             self.sync
-                .run(self.reader, cancel)
+                .run(self.reader, cancel, due)
                 .await
                 .context(BundleSnafu)
         });
@@ -191,13 +201,28 @@ impl App {
                 .await
                 .context(WriterSnafu)
         });
+        let elapsed = started.elapsed();
         tracing::info!(listeners = servers.len(), "HTTP ready");
+        let signal = async {
+            let shutdown = shutdown_signal();
+            tokio::pin!(shutdown);
+            // Arm SIGINT/SIGTERM before any temporary terminal mode change.
+            tokio::select! {
+                biased;
+                result=&mut shutdown=>return result,
+                ()=std::future::ready(())=>{}
+            }
+            if tracing::enabled!(tracing::Level::INFO) {
+                Welcome::show(config, &reader, addresses, due, elapsed);
+            }
+            shutdown.await
+        };
         supervise(
             servers,
             background,
             (writers, stats_stop),
             stop,
-            shutdown_signal(),
+            signal,
             Duration::from_secs(10),
         )
         .await
