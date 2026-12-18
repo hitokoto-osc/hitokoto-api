@@ -1,6 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -9,60 +8,85 @@ use axum::{Router, routing};
 use chrono::{Datelike, Local};
 use serde_json::{Value, json};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
-use tokio::sync::Mutex;
+use tokio::sync::watch;
 use tokio::task::{self, JoinError};
+use tokio_util::sync::CancellationToken;
 
-use super::error::HttpError;
+use super::debug;
 use super::query::Query;
 use super::response;
 use super::routes::AppState;
-
+use crate::requests::Summary;
 use crate::snapshot::Reader;
 
 #[derive(Clone)]
 pub(super) struct StatusState {
     pub(super) reader: Reader,
-    sampler: Arc<Sampler>,
-    total: Arc<AtomicU64>,
-    api_name: Arc<str>,
+    pub(super) sampler: watch::Receiver<Arc<SystemSample>>,
+    summary: watch::Receiver<Arc<Summary>>,
+    pub(super) api_name: Arc<str>,
 }
 
 impl StatusState {
-    pub(super) fn new(reader: Reader, api_name: String, total: Arc<AtomicU64>) -> Self {
+    pub(super) fn new(
+        reader: Reader,
+        api_name: String,
+        summary: watch::Receiver<Arc<Summary>>,
+        sampler: watch::Receiver<Arc<SystemSample>>,
+    ) -> Self {
         Self {
             reader,
             api_name: api_name.into(),
-            total,
-            sampler: Arc::default(),
+            summary,
+            sampler,
         }
     }
 }
 
-pub(super) fn router() -> Router<AppState> {
-    Router::new().route("/status", routing::get(status))
+pub(super) fn router(dev: bool) -> Router<AppState> {
+    let routes = Router::new().route("/status", routing::get(status));
+    if dev {
+        routes.merge(debug::router())
+    } else {
+        routes
+    }
 }
 
-#[derive(Default)]
-struct Sampler {
-    latest: Mutex<Option<(Instant, Value)>>,
+pub(crate) struct SystemSample {
+    pub(super) status: Value,
+    pub(super) cpu: Value,
+}
+
+pub(crate) struct Sampler {
+    tx: watch::Sender<Arc<SystemSample>>,
+    dev: bool,
 }
 
 impl Sampler {
-    // Coalesce concurrent /status requests so they cannot flood the blocking pool.
-    async fn read(&self) -> Result<Value, JoinError> {
-        let mut latest = self.latest.lock().await;
-        if let Some((time, sample)) = &*latest
-            && time.elapsed() < Duration::from_secs(1)
-        {
-            return Ok(sample.clone());
+    pub(crate) async fn start(dev: bool) -> Result<Self, JoinError> {
+        let initial = task::spawn_blocking(move || sample_system(dev)).await?;
+        let (tx, _) = watch::channel(Arc::new(initial));
+        Ok(Self { tx, dev })
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Arc<SystemSample>> {
+        self.tx.subscribe()
+    }
+
+    pub(crate) async fn run(self, stop: CancellationToken) -> Result<(), JoinError> {
+        let dev = self.dev;
+        loop {
+            tokio::select! {
+                _ = stop.cancelled() => return Ok(()),
+                _ = tokio::time::sleep(Duration::from_secs(1)) => (),
+            }
+            let sample = task::spawn_blocking(move || sample_system(dev)).await?;
+            self.tx.send_replace(Arc::new(sample));
         }
-        let sample = task::spawn_blocking(sample_system).await?;
-        *latest = Some((Instant::now(), sample.clone()));
-        Ok(sample)
     }
 }
 
-fn sample_system() -> Value {
+fn sample_system(dev: bool) -> SystemSample {
     const MIB: f64 = 1024.0 * 1024.0;
     let mut system = System::new();
     let pid = Pid::from_u32(std::process::id());
@@ -74,22 +98,32 @@ fn sample_system() -> Value {
     );
     let rss = system.process(pid).map_or(0, |p| p.memory());
     let load = System::load_average();
-    json!({
+    let cpu = if dev {
+        system.refresh_cpu_frequency();
+        Value::Array(
+            system
+                .cpus()
+                .iter()
+                .map(|cpu| json!({"model":cpu.brand(),"speed":cpu.frequency()}))
+                .collect(),
+        )
+    } else {
+        Value::Null
+    };
+    let status = json!({
         "memory": {
             "total": system.total_memory() as f64 / MIB,
             "free": system.free_memory() as f64 / MIB,
             "usage": rss as f64 / MIB,
         },
         "load": [load.one, load.five, load.fifteen],
-    })
+    });
+    SystemSample { status, cpu }
 }
 
-async fn status(State(state): State<StatusState>, query: Query) -> Result<Response, HttpError> {
-    let mut system = state
-        .sampler
-        .read()
-        .await
-        .map_err(|source| HttpError::Sampling { source })?;
+async fn status(State(state): State<StatusState>, query: Query) -> Response {
+    let mut system = state.sampler.borrow().status.clone();
+    let summary = Arc::clone(&state.summary.borrow());
     system["hitokoto"] = state.reader.read(|bundle| {
         json!({
             "category": bundle.meta.categories,
@@ -103,9 +137,6 @@ async fn status(State(state): State<StatusState>, query: Query) -> Result<Respon
     } else {
         &state.api_name
     };
-    // Only the process total is available in offline serving. No historical
-    // observations or per-host data until the statistics writer is connected.
-    let total = state.total.load(Ordering::Relaxed);
     let copyright = format!(
         "MoeCraft © {} All Rights Reserved. Open Source at https://github.com/hitokoto-osc/hitokoto-api .",
         now.year()
@@ -117,10 +148,7 @@ async fn status(State(state): State<StatusState>, query: Query) -> Result<Respon
         "website": "https://hitokoto.cn",
         "server_id": server_id,
         "server_status": system,
-        "requests": {
-            "all": {"total": total, "past_minute": null, "past_hour": null, "past_day": null},
-            "hosts": {},
-        },
+        "requests": summary.render(query.coverage),
         "feedback": {
             "Kuertianshi": "i@loli.online",
             "freejishu": "i@freejishu.com",
@@ -131,5 +159,12 @@ async fn status(State(state): State<StatusState>, query: Query) -> Result<Respon
         "now": now.to_rfc2822(),
         "ts": now.timestamp_millis(),
     });
-    Ok(response::object(StatusCode::OK, body, &query))
+    let mut response = response::object(StatusCode::OK, body, &query);
+    if summary.pending_import {
+        response.headers_mut().insert(
+            "x-hitokoto-history",
+            axum::http::HeaderValue::from_static("pending"),
+        );
+    }
+    response
 }

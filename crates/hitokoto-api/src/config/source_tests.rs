@@ -111,7 +111,9 @@ fn v2_example_accepts_dotted_cli_arguments() {
         ])
         .expect("CLI");
     let cli = super::KEYS.iter().filter_map(|&key| {
-        args.get_one::<String>(key)
+        args.try_get_one::<String>(key)
+            .ok()
+            .flatten()
             .map(|v| (key.to_owned(), v.clone()))
     });
     let config = super::resolve(dir.path(), None, cli, []).expect("v2 example");
@@ -139,4 +141,38 @@ fn process_can_set_port_without_any_yaml() {
     .expect("process");
     assert!(config.dev);
     assert_eq!(config.server.port, 8008);
+}
+
+#[test]
+fn statistics_and_telemetry_defaults_and_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let defaults = super::resolve(dir.path(), None, [], []).unwrap();
+    assert!(!defaults.dev && defaults.redis.host.is_empty());
+    let flags = defaults.telemetry;
+    assert!(!flags.error && !flags.performance && !flags.debug);
+    assert_eq!(defaults.requests.save_interval_ms, 10_000);
+    let config = super::resolve(
+        dir.path(),
+        None,
+        [],
+        [
+            ("requests.hosts".into(), r#"["a","a","b"]"#.into()),
+            ("requests.save_interval_ms".into(), "200".into()),
+            ("telemetry.error".into(), "true".into()),
+        ],
+    )
+    .unwrap();
+    assert!(config.telemetry.error && !config.telemetry.performance);
+    assert_eq!(config.requests.hosts, ["a", "b"]);
+    assert_eq!(config.requests.save_interval_ms, 200);
+    for (key, value) in [
+        ("requests.save_interval_ms", "0"),
+        ("requests.hosts", r#"[""]"#),
+        ("redis.database", "-1"),
+    ] {
+        assert!(matches!(
+            super::resolve(dir.path(), None, [], [(key.into(), value.into())]),
+            Err(ConfigError::InvalidStatistics)
+        ));
+    }
 }

@@ -23,12 +23,15 @@ futures-util = { version = "0.3", default-features = false }
 hitokoto-bundle-parser = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false, features = ["fs", "http"] }
 hitokoto-bundle-schema = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false }
 rand = "0.10"
+redb = "5.0.1"
+redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "stream"] }
 rolling-file = "0.2.0"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 smallvec = "1.16.6"
+sha2 = "0.11"
 snafu = "0.9.2"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 tempfile = "3"

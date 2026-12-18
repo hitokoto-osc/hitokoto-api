@@ -35,11 +35,13 @@ jobs:
         env:
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}
           HITOKOTO_TEST_LOCAL: '1'
+          HITOKOTO_TEST_RUST: '1'
           HITOKOTO_TEST_REDIS: '0'
         run: >-
           pnpm -F @hitokoto/api test
           blackbox_http/routes.test blackbox_http/snapshots.test
           blackbox_http/accept.test blackbox_http/offline.test
+          blackbox_http/requests.test blackbox_http/runtime.test unit/request-counter.test
           --no-file-parallelism
       - name: HTTP mirror, startup recovery and hot updates
         env:
@@ -54,7 +56,10 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          export HITOKOTO_DATA_DIR="$(mktemp -d)"
+          export HITOKOTO_NO_UPDATE_CHECK=1
           env 'sentences.local_dir=packages/test-fixtures/bundle/v1.0.1' \
+              'requests.save_interval_ms=600000' \
               'server.hosts=127.0.0.1' ./target/debug/hitokoto-api &
           pid=$!
           trap 'kill -KILL "$pid" 2>/dev/null || true' EXIT
@@ -62,3 +67,5 @@ jobs:
           kill -TERM "$pid"
           wait "$pid"
           trap - EXIT
+          ./target/debug/hitokoto-api --export-requests
+          jq -e '.all >= 1' "$HITOKOTO_DATA_DIR/requests.json"

@@ -21,6 +21,7 @@ pub(super) struct Query {
     pub(super) select: String,
     pub(super) callback: Option<String>,
     pub(super) gbk: bool,
+    pub(super) coverage: bool,
     pub(super) invalid_charset: bool,
 }
 
@@ -83,6 +84,7 @@ impl Query {
         let invalid_charset = values.get("charset").is_some_and(|v| v.len() > 1)
             || (!falsy(charset) && (charset == "true" || charset.parse::<i64>().is_ok()));
         let gbk = charset.eq_ignore_ascii_case("gbk");
+        let coverage = first("coverage") == "1";
         let mut keys = values.remove("c").unwrap_or_default();
         if matches!(keys.as_slice(), [s] if falsy(s)) {
             keys.clear();
@@ -94,6 +96,7 @@ impl Query {
             select,
             callback,
             gbk,
+            coverage,
             invalid_charset,
         }
     }

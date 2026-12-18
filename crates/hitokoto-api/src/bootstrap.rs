@@ -10,10 +10,12 @@ use tokio::task::{JoinError, JoinSet};
 use tokio::{signal, time};
 use tokio_util::sync::CancellationToken;
 
-use crate::config::{self, Config, ConfigError};
-use crate::http;
+use crate::config::{self, Config, ConfigError, Redis};
+use crate::http::{self, Sampler};
 use crate::logging::{self, LogError};
+use crate::requests::{Service, StatsError};
 use crate::snapshot::{Reader, SyncError, SyncService};
+use crate::storage::{self, Store, StoreError};
 
 /// Failure at the composition boundary. Display messages exclude configuration values.
 #[derive(Debug, Snafu)]
@@ -22,6 +24,10 @@ pub enum Error {
     Configuration { source: ConfigError },
     #[snafu(display("logging: {source}"))]
     Logging { source: LogError },
+    #[snafu(display("statistics: {source}"))]
+    Statistics { source: StoreError },
+    #[snafu(display("statistics task: {source}"))]
+    Writer { source: StatsError<StoreError> },
     #[snafu(display("bundle: {source}"))]
     Bundle { source: SyncError },
     #[snafu(display("{operation} failed: {source}"))]
@@ -42,6 +48,7 @@ impl Error {
         match self {
             Self::Configuration { .. } => "config",
             Self::Logging { .. } => "logging",
+            Self::Statistics { .. } | Self::Writer { .. } => "statistics",
             Self::Bundle { .. } => "bundle",
             Self::Io { .. } => "io",
             Self::Task { .. } => "listener_task",
@@ -57,6 +64,11 @@ impl Error {
 /// listeners. No listener accepts requests until all addresses are bound.
 pub fn run() -> Result<(), Error> {
     let config = config::load().context(ConfigurationSnafu)?;
+    if let Some(command) = config.stats_command {
+        return storage::maintenance(&config.data_dir, command)
+            .context(StatisticsSnafu)
+            .inspect_err(|error| eprintln!("{error}"));
+    }
     let addresses = config.server.addresses().context(ConfigurationSnafu)?;
     let log_path = config
         .log_path
@@ -65,6 +77,12 @@ pub fn run() -> Result<(), Error> {
     let _guard = logging::init(log_path, config.dev, config.json_logging).context(LoggingSnafu)?;
     if config.sentences.reload_jitter_ms.is_some_and(|ms| ms > 0) {
         tracing::warn!("sentences.reload_jitter_ms has no effect in a single process");
+    }
+    if config.telemetry.debug || config.telemetry.error || config.telemetry.performance {
+        tracing::warn!("telemetry transport unavailable, keeping telemetry disabled");
+    }
+    if std::env::var_os("HITOKOTO_NO_UPDATE_CHECK").is_some() {
+        tracing::debug!("application update checks disabled");
     }
     let mut runtime = Builder::new_multi_thread();
     if config.workers != 0 {
@@ -93,6 +111,9 @@ struct App {
     router: Router,
     sync: SyncService,
     reader: Reader,
+    stats: Service<Store>,
+    sampler: Sampler,
+    redis: Redis,
 }
 
 impl App {
@@ -109,16 +130,33 @@ impl App {
                 })?;
             listeners.push(listener);
         }
+        let dir = config.data_dir.clone();
+        let requests = config.requests.clone();
+        let redis_enabled = !config.redis.host.is_empty();
+        let stats = tokio::task::spawn_blocking(move || {
+            Service::new(Store::open(&dir, redis_enabled)?, requests)
+        })
+        .await
+        .context(TaskSnafu)?
+        .context(StatisticsSnafu)?;
+        let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
         let router = http::router(
             reader.clone(),
             config.api_name.clone(),
             config.server.compress_body,
+            config.dev,
+            stats.counters.clone(),
+            stats.subscribe(),
+            sampler.subscribe(),
         );
         Ok(Self {
             listeners,
             router,
             sync,
             reader,
+            stats,
+            sampler,
+            redis: config.redis.clone(),
         })
     }
 
@@ -135,11 +173,29 @@ impl App {
             });
         }
         let mut background = JoinSet::new();
-        background.spawn(self.sync.run(self.reader, stop.child_token()));
+        let cancel = stop.child_token();
+        background.spawn(async move {
+            self.sync
+                .run(self.reader, cancel)
+                .await
+                .context(BundleSnafu)
+        });
+        let cancel = stop.child_token();
+        background.spawn(async move { self.sampler.run(cancel).await.context(TaskSnafu) });
+        let stats_stop = CancellationToken::new();
+        let cancel = stats_stop.child_token();
+        let mut writers = JoinSet::new();
+        writers.spawn(async move {
+            self.stats
+                .run(cancel, storage::legacy(self.redis))
+                .await
+                .context(WriterSnafu)
+        });
         tracing::info!(listeners = servers.len(), "HTTP ready");
         supervise(
             servers,
             background,
+            (writers, stats_stop),
             stop,
             shutdown_signal(),
             Duration::from_secs(10),
@@ -158,7 +214,8 @@ fn listener_result(result: Result<io::Result<()>, JoinError>) -> Result<(), Erro
 // Only HTTP has a drain deadline. A sync already committing must finish.
 async fn supervise(
     mut servers: JoinSet<io::Result<()>>,
-    mut background: JoinSet<Result<(), SyncError>>,
+    mut background: JoinSet<Result<(), Error>>,
+    (mut writers, stats_stop): (JoinSet<Result<(), Error>>, CancellationToken),
     stop: CancellationToken,
     signal: impl Future<Output = io::Result<()>>,
     deadline: Duration,
@@ -166,7 +223,8 @@ async fn supervise(
     let mut first = tokio::select! {
         result = signal => result.context(IoSnafu { operation: "wait for shutdown" }).err(),
         Some(result) = background.join_next() => Some(result.context(TaskSnafu)
-            .and_then(|result|result.context(BundleSnafu)).err().unwrap_or(Error::UnexpectedExit)),
+            .and_then(|result|result).err().unwrap_or(Error::UnexpectedExit)),
+        Some(result) = writers.join_next() => Some(result.context(TaskSnafu).and_then(|result|result).err().unwrap_or(Error::UnexpectedExit)),
         Some(result) = servers.join_next() => Some(listener_result(result).err().unwrap_or(Error::UnexpectedExit)),
     };
     stop.cancel();
@@ -181,11 +239,14 @@ async fn supervise(
         first.get_or_insert(Error::DrainTimeout);
         servers.shutdown().await;
     }
+    stats_stop.cancel();
+    while let Some(result) = writers.join_next().await {
+        if let Err(error) = result.context(TaskSnafu).and_then(|result| result) {
+            first.get_or_insert(error);
+        }
+    }
     while let Some(result) = background.join_next().await {
-        if let Err(error) = result
-            .context(TaskSnafu)
-            .and_then(|result| result.context(BundleSnafu))
-        {
+        if let Err(error) = result.context(TaskSnafu).and_then(|result| result) {
             first.get_or_insert(error);
         }
     }
@@ -232,6 +293,7 @@ mod tests {
         let result = super::supervise(
             tasks,
             JoinSet::new(),
+            (JoinSet::new(), CancellationToken::new()),
             stop,
             future::pending(),
             Duration::from_secs(2),
@@ -249,6 +311,7 @@ mod tests {
         let result = super::supervise(
             tasks,
             JoinSet::new(),
+            (JoinSet::new(), CancellationToken::new()),
             stop.clone(),
             future::ready(Ok(())),
             Duration::ZERO,
@@ -266,6 +329,7 @@ mod tests {
         let result = super::supervise(
             tasks,
             JoinSet::new(),
+            (JoinSet::new(), CancellationToken::new()),
             stop.clone(),
             future::pending(),
             Duration::from_secs(2),

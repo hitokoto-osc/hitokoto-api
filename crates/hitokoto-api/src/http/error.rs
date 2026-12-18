@@ -23,8 +23,8 @@ pub(super) enum HttpError {
     Syntax { body: String, message: String },
     #[snafu(display("payload too large"))]
     PayloadTooLarge,
-    #[snafu(display("system sampling failed"))]
-    Sampling { source: tokio::task::JoinError },
+    #[snafu(display("development crash test"))]
+    Crash,
     #[snafu(display("not found"))]
     NotFound,
     #[snafu(display("method not allowed"))]
@@ -73,9 +73,9 @@ impl IntoResponse for HttpError {
                     "status": 500,
                 }),
             ),
-            Self::Sampling { .. } => (
+            Self::Crash => (
                 StatusCode::INTERNAL_SERVER_ERROR,
-                json!({"status": 500, "message": "System sampling failed"}),
+                json!({"status": 500, "name":"Error","message": "崩溃测试"}),
             ),
             Self::Syntax { body, message } => (
                 StatusCode::BAD_REQUEST,

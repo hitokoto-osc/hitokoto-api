@@ -44,4 +44,15 @@ sentences:
 - 默认每半小时按上海时间检查一次，六段 `sync_cron` 为 `1 */30 * * * *`。`timeout_ms` 默认 30000，单个记录文件解压后上限 `max_file_bytes` 默认 67108864。`integrity: required` 要求全部记录声明 SHA-256 与大小，兼容无摘要旧包才使用 `auto`。
 - 首次同步默认共尝试 3 次。后台更新失败继续服务当前版本。`retain` 默认保留 2 份快照，含当前版本。可通过 `/status` 的 `server_status.hitokoto.last_updated` 观察切换。
 
-当前 `/status` 提供句库信息、系统采样与进程累计数，尚无分主机统计、历史窗口和持久化。详见[离线与同步验收记录](../spec/2026-12-18-rust-rewrite/tasks.md)。
+## 统计、状态与旧版迁移
+
+`/status` 组合当前句库和两份后台摘要。系统内存以 MiB 为单位，`server_status.memory.usage` 改报本进程 RSS，升级后需重设告警基线。每秒更新请求摘要，当前状态请求计入下一次采样。所有请求均入总数，只有与 `requests.hosts` 完全匹配的 Host（含端口）单独计数。公开列表还需符合 `LIMITED_HOSTS` 且累计非零。
+
+最近 60、3600、86400 秒与两组图表使用已观测次数，缺档不外推。小时图 24 项，分钟图仅全局 5 项，均最新在前。访问 `/status?coverage=1` 可在 `requests.coverage` 看到对应的观测秒数。次数为 0 时，覆盖 0 秒表示未知，覆盖 60 秒才代表完整一分钟内没有访问。停机时间、未提交的尾段和新增主机启用前的时间均不补齐。
+
+1. 停止旧服务，保留数据目录。第一次创建 `requests.redb` 时，优先导入同目录的 `requests.json`。历史累计不进入窗口。文件无效时先修复，程序不会忽略损坏文件另起空库。
+2. 没有 JSON 且显式设置了 `redis.host` 时，后台只读旧版两个键。支持 `redis.port`、`redis.database`、`redis.username` 与 `redis.password`，密码请通过受保护的配置或环境提供，命令行不接受密码。Redis 不可达时仍可取句，`/status` 返回 `X-Hitokoto-History: pending`，此时展示本地已知累计。修复连接后重启，程序将历史基数与本地新增合并，同一事务标记完成。导入未完成时拒绝回退导出。
+3. `requests.save_interval_ms` 默认 10000。正常退出排空 HTTP 后补交，强杀只能恢复最近一次成功提交，慢盘或故障可丢失超过一个周期。每个实例独占本地卷。库损坏、版本不兼容或锁冲突时拒绝启动，应保留原件并检查占用或恢复备份。
+4. 回退前停止 Rust 服务，在同一数据目录执行 `hitokoto-api --export-requests`，确认成功再启动 v2。再次升级时先停止 v2，使用最新的 `requests.json` 执行 `hitokoto-api --import-requests`，再启动 Rust。显式导入按绝对值更新，拒绝累计回退。两个命令均不启动监听或同步。
+
+开发态 `-D` 开放 `/test` 与受控的 `/crash`（500）。诊断仅返回允许的请求头和简化 CPU 信息。生产默认关闭。此阶段未接入遥测传输或程序版本检查，启用遥测选项只会告警。`HITOKOTO_NO_UPDATE_CHECK=1` 保持禁用程序检查，句库同步独立运行。离线部署另设 `sentences.local_dir`。详见[验收记录](../spec/2026-12-18-rust-rewrite/tasks.md)。
