@@ -12,11 +12,13 @@ const { spawnCore, waitReady, stopCore } = require('../support/process.cjs')
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const REQUESTS = 40
-// the harness's runtime: a binary is Bun inside
-const BUN =
-  !!process.env.HITOKOTO_TEST_BINARY ||
-  process.env.HITOKOTO_TEST_RUNTIME === 'bun'
-const REUSEPORT = process.platform === 'linux' && !BUN
+// Only Linux Node supports reuseport. Standalone executables can opt in
+// explicitly if they gain this capability, regardless of their runtime.
+const REUSEPORT =
+  process.platform === 'linux' &&
+  (process.env.HITOKOTO_TEST_BINARY
+    ? process.env.HITOKOTO_TEST_REUSEPORT === '1'
+    : (process.env.HITOKOTO_TEST_RUNTIME || 'node') === 'node')
 
 // one request on a fresh connection (no keep-alive)
 function get(port, path, host = '127.0.0.1') {
