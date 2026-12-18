@@ -45,12 +45,12 @@ offline() {
   pnpm -F @hitokoto/api test blackbox_http/routes.test blackbox_http/snapshots.test \
     blackbox_http/accept.test blackbox_http/offline.test --no-file-parallelism "$@"
 }
-unset HITOKOTO_TEST_BINARY HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY
+unset HITOKOTO_TEST_BINARY HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY HITOKOTO_TEST_RUST
 offline blackbox_http/netease.test
 bun build --compile --minify --loader .yml:file --loader .ico:file \
   apps/api/entry.ts --outfile dist/hitokoto-v2
 HITOKOTO_TEST_BINARY="$PWD/dist/hitokoto-v2" offline blackbox_http/netease.test
-HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline
+HITOKOTO_TEST_RUST=1 HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline
 ```
 
 2026-12-18，Windows x64，基线 `cf5f717`，夹具基于 `35fe23d`，后将两项网易云路由测试移至独立的 `blackbox_http/netease.test.mjs`，避免跨平台命令行正则转义差异。三者均使用本地包 1.0.1400（46 条，`auto`），未改写快照或 v2 服务代码。两个压缩用例在临时副本中写入特定字节数的句子。外部 HTTP、遥测、版本检查和 Redis 均未启用。
@@ -81,7 +81,7 @@ HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline
 ```sh
 unset HITOKOTO_TEST_LOCAL HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY
 export HITOKOTO_TEST_REDIS=0
-export HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api"
+export HITOKOTO_TEST_RUST=1 HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api"
 pnpm -F @hitokoto/api test blackbox_http/startup.test blackbox_http/hot-update.test --no-file-parallelism
 ```
 
@@ -123,6 +123,11 @@ pnpm -F @hitokoto/api test blackbox_http/startup.test blackbox_http/hot-update.t
 | 迁移 | 回环 RESP2 模拟服务只接受旧键的单次 MGET。断连期间仍可取句，重启后 85 次历史与本地 1 次合为 86 次，分钟窗口仍为 1 次。再启动不重复读取。未连接实际 Redis。 |
 
 当前仅提供单机周期持久化。遥测默认关闭，未接入 Sentry 或远程程序版本检查。运行和回退命令见[开发指南](../../development/README.md)。
+
+### Rust 配置入口变更
+
+- [x] 移除点分 CLI 与手写键表。环境和同目录 `.env` 使用标准前缀和双下划线，按字段解释类型。覆盖优先级、数字样式的文本、主机名列表、专用进程变量、旧键隔离和无效输入见[配置测试](../../../crates/hitokoto-api/src/config/source_tests.rs)。
+- [x] 更新 [Rust CI](../../../.github/workflows/rust.yml)、启动集成测试和[迁移说明](../../migration-rust.md)。使用 Rust 二进制运行任一黑盒时同时设置 `HITOKOTO_TEST_RUST=1`，共享夹具仅转换显式测试配置并排除继承的同前缀变量。Node 和 Bun 继续传入 v2 格式。
 
 ## 延后 · 网易云独立迁移（不阻塞 M5）
 

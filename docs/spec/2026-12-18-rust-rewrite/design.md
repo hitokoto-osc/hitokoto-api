@@ -20,7 +20,7 @@
 
 M3 的实际依赖以 [Cargo.lock](../../../Cargo.lock) 为准。统计持久化留待 M4。[装配与中间件](../../development/architecture.md)约定了任务监督、退出顺序和日志生命周期。
 
-配置先定位 `-c` 目标或默认 `data/config.yml`。`yaml_serde` 解码 YAML，`dotenvy::from_path_iter` 仅读同目录可选 `.env`，不向上查找或改写进程环境。自定义 `Source` 直接生成 `Map<String, config::Value>`，保留显式空数组。按默认值、YAML、`.env`、CLI、进程环境逐级覆盖。点分键按白名单转小写，值先解析 JSON，失败保留字符串，忽略 `undefined`，最终严格反序列化并校验。仅目标 YAML 缺失时迁移 `data/config.json`，在目标同目录写临时文件、同步、重读比对、无覆盖安装，保留原件。两者并存时告警并选 YAML。
+配置先定位 `-c` 目标或默认 `data/config.yml`。`yaml_serde` 解码 YAML，`dotenvy::from_path_iter` 仅读同目录可选 `.env`，不向上查找或改写进程环境。自定义 `Source` 直接生成 `Map<String, config::Value>`，保留显式空数组。按默认值、YAML、`.env`、显式 `-D`、进程环境逐级覆盖。两种环境来源均使用 `config::Environment`，前缀 `HITOKOTO_`，层级分隔 `__`。按字段校验整数、布尔和主机列表，字符串保留原文。旧无前缀变量与点分 CLI 的迁移见[配置变更](../../migration-rust.md)。仅目标 YAML 缺失时迁移 `data/config.json`，在目标同目录写临时文件、同步、重读比对、无覆盖安装，保留原件。两者并存时告警并选 YAML。
 
 优先检查最低 Rust 版本、五平台构建、TLS 根证书、功能开关与二进制体积。代码评审遵循 [Google Rust 风格与项目约定](../../development/rust.md)。
 

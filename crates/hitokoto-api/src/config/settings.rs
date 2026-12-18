@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::Deserialize;
 
 use super::source::ConfigError;
+use super::values;
 use crate::sentence_bundle::IntegrityMode;
 
 #[derive(Deserialize, Default)]
@@ -10,8 +11,11 @@ use crate::sentence_bundle::IntegrityMode;
 pub(crate) struct Config {
     pub(crate) api_name: String,
     pub(crate) log_path: Option<PathBuf>,
+    #[serde(deserialize_with = "values::boolean")]
     pub(crate) json_logging: bool,
+    #[serde(deserialize_with = "values::boolean")]
     pub(crate) dev: bool,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) workers: u16,
     pub(crate) server: Server,
     pub(crate) sentences: Sentences,
@@ -33,7 +37,9 @@ pub(crate) enum StatsCommand {
 #[derive(Clone, Deserialize)]
 #[serde(default)]
 pub(crate) struct Requests {
+    #[serde(deserialize_with = "values::number")]
     pub(crate) save_interval_ms: u64,
+    #[serde(deserialize_with = "values::hosts")]
     pub(crate) hosts: Vec<String>,
 }
 
@@ -58,7 +64,9 @@ impl Default for Requests {
 #[serde(default)]
 pub(crate) struct Redis {
     pub(crate) host: String,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) port: u16,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) database: i64,
     pub(crate) password: Option<String>,
     pub(crate) username: Option<String>,
@@ -79,18 +87,24 @@ impl Default for Redis {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub(crate) struct Telemetry {
+    #[serde(deserialize_with = "values::boolean")]
     pub(crate) error: bool,
+    #[serde(deserialize_with = "values::boolean")]
     pub(crate) performance: bool,
+    #[serde(deserialize_with = "values::boolean")]
     pub(crate) debug: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(default)]
 pub(crate) struct Server {
+    #[serde(deserialize_with = "values::number")]
     pub(crate) port: u16,
+    #[serde(deserialize_with = "values::boolean")]
     pub(crate) compress_body: bool,
     pub(super) accept: String,
-    hosts: Option<Hosts>,
+    #[serde(deserialize_with = "values::hosts")]
+    hosts: Vec<String>,
 }
 
 impl Default for Server {
@@ -99,41 +113,22 @@ impl Default for Server {
             port: 8000,
             compress_body: true,
             accept: "primary".into(),
-            hosts: None,
+            hosts: Vec::new(),
         }
     }
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Hosts {
-    List(Vec<String>),
-    Text(String),
 }
 
 impl Server {
     pub(crate) fn addresses(&self) -> Result<Vec<&str>, ConfigError> {
         let mut result = Vec::new();
-        match &self.hosts {
-            Some(Hosts::List(hosts)) => {
-                for host in hosts {
-                    let host = host.trim();
-                    if host.is_empty() {
-                        return Err(ConfigError::InvalidHosts);
-                    }
-                    if !result.contains(&host) {
-                        result.push(host);
-                    }
-                }
+        for host in &self.hosts {
+            let host = host.trim();
+            if host.is_empty() || host.bytes().all(|c| c.is_ascii_digit()) {
+                return Err(ConfigError::InvalidHosts);
             }
-            Some(Hosts::Text(text)) => {
-                for host in text.split(|c: char| c == ',' || c.is_whitespace()) {
-                    if !host.is_empty() && !result.contains(&host) {
-                        result.push(host);
-                    }
-                }
+            if !result.contains(&host) {
+                result.push(host);
             }
-            None => {}
         }
         if result.is_empty() {
             result.push("0.0.0.0");
@@ -150,12 +145,17 @@ pub(crate) struct Sentences {
     pub(crate) index_url: String,
     pub(crate) files_url: String,
     pub(crate) sync_cron: String,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) timeout_ms: u32,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) max_file_bytes: u64,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) retain: usize,
+    #[serde(deserialize_with = "values::number")]
     pub(crate) startup_retries: u32,
     pub(crate) local_dir: PathBuf,
     pub(crate) integrity: IntegrityMode,
+    #[serde(deserialize_with = "values::optional_number")]
     pub(crate) reload_jitter_ms: Option<u64>,
 }
 

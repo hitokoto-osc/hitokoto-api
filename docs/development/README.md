@@ -20,11 +20,11 @@ Rust 版的目标是用一个可独立运行的程序替换 v2.0.0。单进程�
 
 ```sh
 cargo build --locked
-env 'sentences.local_dir=packages/test-fixtures/bundle/v1.0.1' \
-    'server.hosts=127.0.0.1' ./target/debug/hitokoto-api
+env 'HITOKOTO_SENTENCES__LOCAL_DIR=packages/test-fixtures/bundle/v1.0.1' \
+    'HITOKOTO_SERVER__HOSTS=127.0.0.1' ./target/debug/hitokoto-api
 ```
 
-也可以把下面的 YAML 保存到本地文件，再运行 `cargo run --locked -- -c <文件路径>`。默认配置位于 `HITOKOTO_DATA_DIR/config.yml`，未设置数据目录时使用可执行文件旁的 `data/`。`-c/--config_file` 先确定目标文件，程序只读取该文件同目录的可选 `.env`。从高到低依次为进程环境变量、命令行（如 `--server.port 8010`）、`.env`、YAML 和内置默认值。点分键忽略大小写，仅接受已支持的字段。覆盖值先尝试解析 JSON，无法解析时保留字符串，`undefined` 跳过，数组整体替换。`DEV` 也接受 0 和 1。
+也可以把下面的 YAML 保存到本地文件，再运行 `cargo run --locked -- -c <文件路径>`。默认配置位于 `HITOKOTO_DATA_DIR/config.yml`，未设置数据目录时使用可执行文件旁的 `data/`。`-c/--config_file` 先确定目标文件，程序只读取该文件同目录的可选 `.env`。从高到低依次为进程环境变量、显式 `-D`、`.env`、YAML 和内置默认值。进程环境与 `.env` 的配置项统一使用 `HITOKOTO_` 前缀，层级使用双下划线，例如 `HITOKOTO_SERVER__PORT=8010`。不再支持点分命令行选项或无前缀覆盖。升级前请核对[破坏性变更及迁移示例](../migration-rust.md)，尤其是监听范围与本地句库目录。
 
 数据目录中若有旧 `config.json` 且目标 YAML 缺失，程序在目标同目录写临时文件，同步并重读验证后以不覆盖方式安装。原 JSON 保留。两者并存时告警并使用 YAML。默认错误日志为数据目录下的 `logs/hitokoto_error.log`，可通过 `log_path` 修改。
 

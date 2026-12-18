@@ -45,6 +45,7 @@ jobs:
           --no-file-parallelism
       - name: HTTP mirror, startup recovery and hot updates
         env:
+          HITOKOTO_TEST_RUST: '1'
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}
           HITOKOTO_TEST_REDIS: '0'
         run: >-
@@ -58,9 +59,9 @@ jobs:
         run: |
           export HITOKOTO_DATA_DIR="$(mktemp -d)"
           export HITOKOTO_NO_UPDATE_CHECK=1
-          env 'sentences.local_dir=packages/test-fixtures/bundle/v1.0.1' \
-              'requests.save_interval_ms=600000' \
-              'server.hosts=127.0.0.1' ./target/debug/hitokoto-api &
+          env 'HITOKOTO_SENTENCES__LOCAL_DIR=packages/test-fixtures/bundle/v1.0.1' \
+              'HITOKOTO_REQUESTS__SAVE_INTERVAL_MS=600000' \
+              'HITOKOTO_SERVER__HOSTS=127.0.0.1' ./target/debug/hitokoto-api &
           pid=$!
           trap 'kill -KILL "$pid" 2>/dev/null || true' EXIT
           curl --fail --retry 5 --retry-connrefused http://127.0.0.1:8000/ping
