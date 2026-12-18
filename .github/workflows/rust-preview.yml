@@ -1,0 +1,137 @@
+name: Rust preview
+
+# Exercise the full package on Rust PRs. Only dedicated tags can create a draft.
+on:
+  pull_request:
+    branches: [rewrite/rust]
+  push:
+    tags: ['rust-preview-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Rust release (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, os: ubuntu-24.04 }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm }
+          - { platform: darwin-x64, os: macos-15-intel }
+          - { platform: darwin-arm64, os: macos-latest }
+          - { platform: windows-x64, os: windows-latest, ext: '.exe' }
+    env:
+      FILE: hitokoto-api-${{ matrix.platform }}${{ matrix.ext }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - run: cargo build --release --locked
+      - name: Stage the native executable
+        shell: bash
+        run: |
+          mkdir -p preview
+          cp "target/release/hitokoto-api${{ matrix.ext }}" "preview/$FILE"
+          "preview/$FILE" --version
+          wc -c "preview/$FILE"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - name: Exercise the release executable
+        env:
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/${{ env.FILE }}
+          HITOKOTO_TEST_LOCAL: '1'
+          HITOKOTO_TEST_RUST: '1'
+          HITOKOTO_TEST_REDIS: '0'
+        run: >-
+          pnpm -F @hitokoto/api test
+          blackbox_http/routes.test blackbox_http/snapshots.test
+          blackbox_http/accept.test blackbox_http/offline.test
+          blackbox_http/requests.test blackbox_http/runtime.test
+          --no-file-parallelism
+      - name: Generate and validate the matching editor files once
+        if: matrix.platform == 'linux-x64'
+        env:
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/${{ env.FILE }}
+          HITOKOTO_TEST_LOCAL: '1'
+          HITOKOTO_TEST_RUST: '1'
+          HITOKOTO_TEST_REDIS: '0'
+        run: |
+          mv crates/hitokoto-api/config.schema.json "$RUNNER_TEMP/expected.json"
+          cargo test --locked --lib write_config_schema -- --ignored
+          cmp "$RUNNER_TEMP/expected.json" crates/hitokoto-api/config.schema.json
+          pnpm -F @hitokoto/api test unit/rust-config-schema.test
+          cp crates/hitokoto-api/config.{schema.json,example.yml} preview/
+      - name: Verify container import, volume recovery and SIGTERM
+        if: matrix.platform == 'linux-x64'
+        run: bash tools/test-rust-docker.sh "preview/$FILE"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-preview-${{ matrix.platform }}
+          path: preview/
+          if-no-files-found: error
+          overwrite: true
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify the preview tag format and crate version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/hitokoto-api/Cargo.toml", "rb"))["package"]["version"])')
+          prefix="rust-preview-v$version-"
+          tag="$REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" = pull_request ]]; then tag="${prefix}1"; fi
+          [[ "$tag" == "$prefix"* && "${tag#"$prefix"}" =~ ^[1-9][0-9]*$ ]]
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rust-preview-*
+          merge-multiple: true
+          path: release
+      - name: Check the seven expected assets and record their digests
+        working-directory: release
+        run: |
+          files=(hitokoto-api-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,windows-x64.exe}
+                 config.schema.json config.example.yml)
+          test "$(find . -type f | wc -l)" -eq "${#files[@]}"
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-distribution
+          path: release/
+          if-no-files-found: error
+          overwrite: true
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'rust-preview-v')
+    needs: checksums
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: rust-distribution
+          path: release
+      - name: Create a draft prerelease on the existing preview tag only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
+            --draft --prerelease --latest=false --verify-tag --title "$TAG" \
+            --notes 'Rust preview. Verify SHA256SUMS and mark Unix binaries executable. See docs/migration-rust.md before upgrading.'
