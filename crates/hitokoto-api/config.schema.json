@@ -1,0 +1,267 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Config",
+  "description": "Hitokoto API configuration for config.yml.",
+  "type": "object",
+  "properties": {
+    "api_name": {
+      "description": "Instance identifier. Quote numeric names to preserve leading zeros.",
+      "type": "string",
+      "default": ""
+    },
+    "log_path": {
+      "description": "Error log path. Defaults to logs/hitokoto_error.log in the data directory.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "json_logging": {
+      "description": "Emit structured JSON logs.",
+      "type": "boolean",
+      "default": false
+    },
+    "dev": {
+      "description": "Enable development routes and logging.",
+      "type": "boolean",
+      "default": false
+    },
+    "workers": {
+      "description": "Tokio worker threads. Zero selects the runtime default.",
+      "type": "integer",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 65535
+    },
+    "server": {
+      "$ref": "#/definitions/Server"
+    },
+    "sentences": {
+      "$ref": "#/definitions/Sentences"
+    },
+    "requests": {
+      "$ref": "#/definitions/Requests"
+    },
+    "redis": {
+      "$ref": "#/definitions/Redis"
+    },
+    "telemetry": {
+      "description": "Compatibility settings. The Rust service currently keeps telemetry disabled.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/Telemetry"
+        }
+      ]
+    },
+    "$schema": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "Server": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "description": "HTTP port. Zero lets the operating system assign a port.",
+          "type": "integer",
+          "default": 8000,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "compress_body": {
+          "description": "Allow HTTP response compression.",
+          "type": "boolean",
+          "default": true
+        },
+        "accept": {
+          "description": "Worker scheduling mode accepted for v2 compatibility.",
+          "type": "string",
+          "default": "primary",
+          "enum": [
+            "primary",
+            "shared",
+            ""
+          ]
+        },
+        "hosts": {
+          "description": "Listen on these addresses. An empty list binds to all IPv4 interfaces.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "[^0-9\\s]"
+          },
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "Sentences": {
+      "type": "object",
+      "properties": {
+        "index_url": {
+          "description": "URL of the remote bundle manifest.",
+          "type": "string",
+          "default": "https://sentences-bundle.hitokoto.cn/version.json"
+        },
+        "files_url": {
+          "description": "Bundle URL template with {bundle_version}. Leave empty to use the manifest directory.",
+          "type": "string",
+          "default": "https://cdn.jsdelivr.net/gh/hitokoto-osc/sentences-bundle@v{bundle_version}/"
+        },
+        "sync_cron": {
+          "description": "Six-field synchronization schedule, starting with seconds.",
+          "type": "string",
+          "pattern": "^\\s*\\S+(\\s+\\S+){5}\\s*$",
+          "default": "1 */30 * * * *"
+        },
+        "timeout_ms": {
+          "description": "Per-request timeout in milliseconds.",
+          "type": "integer",
+          "default": 30000,
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "max_file_bytes": {
+          "description": "Maximum bytes per mirrored file.",
+          "type": "integer",
+          "default": 67108864,
+          "minimum": 1,
+          "maximum": 18446744073709551615
+        },
+        "retain": {
+          "description": "Number of snapshots to keep.",
+          "type": "integer",
+          "default": 2,
+          "minimum": 1
+        },
+        "startup_retries": {
+          "description": "Startup sync attempts when no usable snapshot exists.",
+          "type": "integer",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "local_dir": {
+          "description": "Read a local bundle instead of contacting the mirror when set.",
+          "type": "string",
+          "default": ""
+        },
+        "integrity": {
+          "description": "Require checksums and sizes, or verify them when present in auto mode.",
+          "default": "required",
+          "allOf": [
+            {
+              "$ref": "#/definitions/IntegrityMode"
+            }
+          ]
+        },
+        "reload_jitter_ms": {
+          "description": "Accepted for v2 compatibility. The single-process server ignores this delay.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "minimum": 0,
+          "maximum": 18446744073709551615
+        }
+      },
+      "additionalProperties": false
+    },
+    "IntegrityMode": {
+      "type": "string",
+      "enum": [
+        "required",
+        "auto"
+      ]
+    },
+    "Requests": {
+      "type": "object",
+      "properties": {
+        "save_interval_ms": {
+          "description": "Milliseconds between request counter checkpoints.",
+          "type": "integer",
+          "default": 10000,
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "hosts": {
+          "description": "Hostnames to count separately. An empty list keeps only global counts.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "default": [
+            "v1.hitokoto.cn",
+            "international.v1.hitokoto.cn",
+            "api.a632079.me",
+            "api.hitokoto.cn",
+            "sslapi.hitokoto.cn"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Redis": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "description": "Redis hostname. Leave empty to disable Redis.",
+          "type": "string",
+          "default": ""
+        },
+        "port": {
+          "type": "integer",
+          "default": 6379,
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "database": {
+          "description": "Redis database index.",
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "password": {
+          "description": "Prefer the HITOKOTO_REDIS__PASSWORD environment variable.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "username": {
+          "description": "Redis username. Quote numeric values.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Telemetry": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "boolean",
+          "default": false
+        },
+        "performance": {
+          "type": "boolean",
+          "default": false
+        },
+        "debug": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

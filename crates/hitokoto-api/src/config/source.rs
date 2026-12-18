@@ -1,4 +1,4 @@
-//! Merge only recognized overrides. Never emit raw YAML, dotenv lines or environment values.
+//! Merge prefixed environment overrides. Never emit raw YAML, dotenv lines or environment values.
 
 use std::env;
 use std::fs;
@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Arg, ArgAction, Command};
-use config::{Config as Layers, Map, Source, Value as Setting};
+use config::{Config as Layers, Environment, Map, Source, Value as Setting};
 use serde_json::Value;
 use snafu::{ResultExt as _, Snafu, ensure};
 use tempfile::NamedTempFile;
@@ -44,38 +44,6 @@ pub enum ConfigError {
     InvalidStatistics,
 }
 
-const KEYS: &[&str] = &[
-    "api_name",
-    "workers",
-    "log_path",
-    "json_logging",
-    "dev",
-    "server.port",
-    "server.hosts",
-    "server.accept",
-    "server.compress_body",
-    "requests.hosts",
-    "requests.save_interval_ms",
-    "redis.host",
-    "redis.port",
-    "redis.database",
-    "redis.password",
-    "redis.username",
-    "telemetry.error",
-    "telemetry.performance",
-    "telemetry.debug",
-    "sentences.local_dir",
-    "sentences.index_url",
-    "sentences.files_url",
-    "sentences.timeout_ms",
-    "sentences.max_file_bytes",
-    "sentences.sync_cron",
-    "sentences.startup_retries",
-    "sentences.retain",
-    "sentences.integrity",
-    "sentences.reload_jitter_ms",
-];
-
 // Config::try_from (the serializer) omits empty lists. Directly deserialize
 // into the source map so an explicit [] replaces the lower-priority list.
 #[derive(Clone)]
@@ -96,32 +64,36 @@ impl Source for Overlay {
     }
 }
 
-impl Overlay {
-    fn from_pairs(pairs: impl IntoIterator<Item = (String, String)>) -> Result<Self, ConfigError> {
-        let mut values = Map::new();
-        for (key, raw) in pairs {
-            let key = key.to_ascii_lowercase();
-            if !KEYS.contains(&key.as_str()) || raw == "undefined" {
-                continue;
-            }
-            let value = if matches!(key.as_str(), "redis.password" | "redis.username") {
-                Value::String(raw)
-            } else {
-                serde_json::from_str::<Value>(&raw).unwrap_or(Value::String(raw))
-            };
-            // Node test runners and deployment scripts also export DEV=0/1.
-            let value = match (key.as_str(), value.as_u64()) {
-                ("dev", Some(flag @ 0..=1)) => Value::Bool(flag == 1),
-                _ => value,
-            };
-            values.insert(key, serde_json::from_value(value).context(TypeSnafu)?);
-        }
-        Ok(Self(values))
-    }
+// Filter before decoding values. In particular, the data directory is an
+// OS path and may be non-UTF-8. Reject config path syntax such as dots or
+// brackets here so only double underscores can introduce nested keys.
+fn setting_name(key: &str) -> bool {
+    let key = key.to_ascii_uppercase();
+    let Some(name) = key.strip_prefix("HITOKOTO_") else {
+        return false;
+    };
+    !matches!(name, "DATA_DIR" | "NO_UPDATE_CHECK" | "BANNER")
+        && !name.starts_with("TEST_")
+        && name.split("__").all(|part| {
+            !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
+fn environment(pairs: impl IntoIterator<Item = (String, String)>) -> Environment {
+    let source = pairs
+        .into_iter()
+        .filter(|(key, _)| setting_name(key))
+        .collect();
+    // Preserve strings (including numeric-looking IDs and credentials).
+    // Only typed fields deserialize as numbers, flags or lists.
+    Environment::with_prefix("HITOKOTO")
+        .prefix_separator("_")
+        .separator("__")
+        .source(Some(source))
 }
 
 fn command() -> Command {
-    let mut command = Command::new("hitokoto-api")
+    Command::new("hitokoto-api")
         .arg(
             Arg::new("export-requests")
                 .long("export-requests")
@@ -148,18 +120,14 @@ fn command() -> Command {
                 .short('c')
                 .long("config_file")
                 .value_parser(clap::value_parser!(PathBuf)),
-        );
-    for &key in KEYS {
-        if key == "redis.password" {
-            continue;
-        }
-        let mut arg = Arg::new(key).long(key).value_name("VALUE");
-        if key == "dev" {
-            arg = arg.short('D').num_args(0..=1).default_missing_value("true");
-        }
-        command = command.arg(arg);
-    }
-    command
+        )
+        .arg(
+            Arg::new("dev")
+                .short('D')
+                .long("dev")
+                .action(ArgAction::SetTrue)
+                .help("Enable development routes and logging"),
+        )
 }
 
 pub(crate) fn load() -> Result<Config, ConfigError> {
@@ -172,21 +140,13 @@ pub(crate) fn load() -> Result<Config, ConfigError> {
             })?
             .with_file_name("data"),
     };
-    let cli = KEYS.iter().filter_map(|&key| {
-        if key == "redis.password" {
-            return None;
-        }
-        matches
-            .get_one::<String>(key)
-            .map(|v| (key.to_owned(), v.clone()))
-    });
     let mut process = Vec::new();
     for (key, raw) in env::vars_os() {
-        let Some(key) = key.to_str().map(str::to_ascii_lowercase) else {
-            continue;
-        };
-        if KEYS.contains(&key.as_str()) {
-            process.push((key, raw.into_string().map_err(|_| ConfigError::Encoding)?));
+        if let Some(key) = key.to_str().filter(|key| setting_name(key)) {
+            process.push((
+                key.to_owned(),
+                raw.into_string().map_err(|_| ConfigError::Encoding)?,
+            ));
         }
     }
     let mut config = resolve(
@@ -194,7 +154,7 @@ pub(crate) fn load() -> Result<Config, ConfigError> {
         matches
             .get_one::<PathBuf>("config_file")
             .map(PathBuf::as_path),
-        cli,
+        matches.get_flag("dev"),
         process,
     )?;
     config.stats_command = if matches.get_flag("export-requests") {
@@ -210,7 +170,7 @@ pub(crate) fn load() -> Result<Config, ConfigError> {
 fn resolve(
     dir: &Path,
     explicit: Option<&Path>,
-    cli: impl IntoIterator<Item = (String, String)>,
+    dev: bool,
     process: impl IntoIterator<Item = (String, String)>,
 ) -> Result<Config, ConfigError> {
     let default = dir.join("config.yml");
@@ -252,11 +212,16 @@ fn resolve(
     } else {
         Vec::new()
     };
+    let cli = if dev {
+        Map::from([("dev".to_owned(), Setting::from(true))])
+    } else {
+        Map::new()
+    };
     let merged = Layers::builder()
         .add_source(Overlay(yaml))
-        .add_source(Overlay::from_pairs(pairs)?)
-        .add_source(Overlay::from_pairs(cli)?)
-        .add_source(Overlay::from_pairs(process)?)
+        .add_source(environment(pairs))
+        .add_source(Overlay(cli))
+        .add_source(environment(process))
         .build()
         .context(LayerSnafu)?;
     // Keep JSON types intact instead of letting config coerce numbers into strings.

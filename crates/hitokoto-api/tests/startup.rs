@@ -9,9 +9,12 @@ fn failure_flushes_one_safe_json_record_per_sink() {
         .env_clear()
         .env("HITOKOTO_DATA_DIR", dir.path())
         .env("RUST_LOG", "off")
-        .env("json_logging", "true")
-        .env("sentences.startup_retries", "1")
-        .env("sentences.local_dir", dir.path().join("private-marker"))
+        .env("HITOKOTO_JSON_LOGGING", "true")
+        .env("HITOKOTO_SENTENCES__STARTUP_RETRIES", "1")
+        .env(
+            "HITOKOTO_SENTENCES__LOCAL_DIR",
+            dir.path().join("private-marker"),
+        )
         .output()
         .expect("run application");
     assert_eq!(output.status.code(), Some(1));

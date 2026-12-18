@@ -30,10 +30,10 @@ def run(directory, *, cols=88, rows=18, reply=None, piped=False,
     settings = {
         "HITOKOTO_DATA_DIR": directory,
         "HITOKOTO_NO_UPDATE_CHECK": "1",
-        "sentences.local_dir": "packages/test-fixtures/bundle/v1.0.1",
-        "server.hosts": "127.0.0.1",
-        "server.port": "0",
-        "workers": "2",
+        "HITOKOTO_SENTENCES__LOCAL_DIR": "packages/test-fixtures/bundle/v1.0.1",
+        "HITOKOTO_SERVER__HOSTS": "127.0.0.1",
+        "HITOKOTO_SERVER__PORT": "0",
+        "HITOKOTO_WORKERS": "2",
         "LANG": "C.UTF-8",
         "TERM": "xterm-256color",
         **env,
@@ -109,7 +109,7 @@ def check(directory):
     assert b"a=q" not in narrow
     for extra in ({"CI": "1"}, {"HITOKOTO_BANNER": "off"}, {"cols": 23}):
         assert b"hitokoto-api v" not in run(directory, **extra)
-    structured = run(directory, json_logging="true")
+    structured = run(directory, HITOKOTO_JSON_LOGGING="true")
     assert all(json.loads(line)["level"] == "INFO" for line in structured.splitlines() if line)
     assert b"hitokoto-api v" not in structured
     assert b"a=q" not in run(directory, piped=True)

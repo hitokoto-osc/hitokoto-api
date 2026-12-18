@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=./config.schema.json
+# 从仓库根目录启动，使用本地示例句库。部署时请换成自己的句库路径。
+api_name: 'local'
+server:
+  hosts: ['127.0.0.1']
+  port: 8000
+  compress_body: true
+sentences:
+  local_dir: packages/test-fixtures/bundle/v1.0.1
+  integrity: required
+requests:
+  save_interval_ms: 10000
+  hosts: []

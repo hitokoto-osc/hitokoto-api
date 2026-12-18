@@ -58,6 +58,27 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const tempDataDir = () =>
   fs.mkdtempSync(path.join(os.tmpdir(), 'hitokoto-data-'))
 
+// Keep the shared v2 test inputs and adapt only explicit fixture overrides.
+// A developer's inherited HITOKOTO_* settings must never point a test at a
+// real data directory, Redis server or upstream mirror.
+function coreEnvironment(overrides) {
+  if (process.env.HITOKOTO_TEST_RUST !== '1') {
+    return { ...process.env, ...overrides }
+  }
+  const result = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^HITOKOTO_/i.test(key)),
+  )
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) continue
+    const name =
+      key.startsWith('HITOKOTO_') || key === 'NODE_ENV'
+        ? key
+        : 'HITOKOTO_' + key.toUpperCase().replaceAll('.', '__')
+    result[name] = value
+  }
+  return result
+}
+
 /**
  * Spawn a core process. `env` is merged over the default test environment;
  * unless it sets HITOKOTO_DATA_DIR, the core gets an empty data directory.
@@ -71,8 +92,7 @@ function spawnCore(env = {}, options = []) {
 [process] starting: ${command} ${args.join(' ')}`)
   const core = spawn(command, [...args, ...options], {
     cwd: ROOT,
-    env: {
-      ...process.env,
+    env: coreEnvironment({
       NODE_ENV: 'test',
       url: 'https://v1.hitokoto.cn',
       api_name: 'sh-01-X23Hwoc',
@@ -100,7 +120,7 @@ function spawnCore(env = {}, options = []) {
       'telemetry.performance': false,
       ...env,
       HITOKOTO_DATA_DIR: dataDir,
-    },
+    }),
     stdio: [
       'ignore',
       process.env.HITOKOTO_TEST_VERBOSE ? 'inherit' : 'ignore',

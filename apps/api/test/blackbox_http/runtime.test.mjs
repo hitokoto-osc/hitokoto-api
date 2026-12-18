@@ -17,7 +17,7 @@ const env = {
   'server.port': 8025,
   'server.hosts': '127.0.0.1',
   'requests.save_interval_ms': 100,
-  // Match Vitest's spelling on Windows, which folds duplicate env keys.
+  // The shared launcher maps this explicit override to HITOKOTO_DEV.
   DEV: '0',
 }
 const status = async () =>
@@ -111,6 +111,42 @@ describe.runIf(process.env.HITOKOTO_TEST_RUST === '1')('Rust runtime', () => {
     await core.exited
     await start({ ...settings, HITOKOTO_DATA_DIR: dir })
     expect((await status()).hosts[host]).toBeUndefined()
+  }, 60000)
+
+  it('loads prefixed sibling dotenv settings below CLI and process overrides', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hitokoto-env-'))
+    const file = join(dir, 'custom.yml')
+    writeFileSync(file, 'api_name: from-yaml\nserver:\n  port: 8026\n')
+    writeFileSync(
+      join(dir, '.env'),
+      [
+        'HITOKOTO_API_NAME=00123',
+        'HITOKOTO_SERVER__PORT=8027',
+        'HITOKOTO_DEV=false',
+      ].join('\n'),
+    )
+    const overrides = {
+      ...env,
+      HITOKOTO_DATA_DIR: dir,
+      api_name: undefined,
+      DEV: undefined,
+    }
+    core = spawnCore(overrides, ['-c', file, '-D'])
+    await waitReady(core, url + '/', 30000)
+    expect((await request(url).get('/test').expect(200)).body.server_id).toBe(
+      '00123',
+    )
+    await stopCore(core)
+    core = spawnCore({ ...overrides, HITOKOTO_DEV: 'false' }, [
+      '-c',
+      file,
+      '-D',
+    ])
+    await waitReady(core, url + '/', 30000)
+    await request(url).get('/test').expect(404)
+    await stopCore(core)
+    core = spawnCore(overrides, ['--server.port=8025'])
+    expect((await core.exited).code).toBe(2)
   }, 60000)
 
   it('isolates dev routes and handles a controlled failure', async () => {
