@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use backon::{ExponentialBuilder, Retryable as _};
 use chrono::{DateTime, Utc};
 use chrono_tz::{Asia::Shanghai, Tz};
 use croner::Cron;
@@ -28,6 +29,16 @@ pub(crate) struct SyncService {
 
 fn next(cron: &Cron, now: DateTime<Tz>) -> Result<DateTime<Tz>, SyncError> {
     cron.find_next_occurrence(&now, false).context(CronSnafu)
+}
+
+fn startup_backoff(attempts: u32) -> ExponentialBuilder {
+    // Config validation guarantees at least one attempt. Backon counts
+    // additional attempts, whereas startup_retries includes the first.
+    ExponentialBuilder::new()
+        .with_min_delay(Duration::from_secs(1))
+        .with_factor(2.0)
+        .with_max_delay(Duration::from_secs(32))
+        .with_max_times((attempts - 1) as usize)
 }
 
 impl SyncService {
@@ -56,35 +67,32 @@ impl SyncService {
         let service = Self::new(config)?;
         let (local, floor) = disk::recover(&service.config).await?;
         let index = match local {
-            Some(index) => index,
+            Some(index) => {
+                disk::cleanup(&service.config, Revision::from_meta(&index.meta)?).await;
+                index
+            }
             None => {
-                let mut attempt = 1;
-                loop {
-                    let result = service.bootstrap(floor.as_ref()).await;
-                    match result {
-                        Ok(index) => break index,
-                        Err(e) if attempt < service.config.startup_retries => {
-                            tracing::warn!(
-                                attempt,
-                                code = e.code(),
-                                "initial sentence sync failed"
-                            );
-                            time::sleep(Duration::from_secs(1 << (attempt - 1).min(5))).await;
-                            attempt += 1;
-                        }
-                        Err(e) => return Err(e),
-                    }
-                }
+                let mut attempt = 1u32;
+                (|| service.bootstrap(floor.as_ref()))
+                    .retry(startup_backoff(service.config.startup_retries))
+                    .notify(|error, delay| {
+                        tracing::warn!(
+                            attempt,
+                            code = error.code(),
+                            retry_in_secs = delay.as_secs(),
+                            "initial sentence sync failed"
+                        );
+                        attempt += 1;
+                    })
+                    .await?
             }
         };
-        let current = Revision::from_meta(&index.meta)?;
         tracing::info!(
             total = index.total,
-            version = %current.bundle_version,
+            version = %index.meta.bundle_version,
             integrity = ?index.meta.integrity,
             "sentence snapshot ready"
         );
-        disk::cleanup(&service.config, current).await;
         Ok((service, Reader::new(index)))
     }
 
@@ -124,7 +132,7 @@ impl SyncService {
     }
 
     async fn refresh(&self, reader: &Reader, stop: &CancellationToken) -> Result<(), SyncError> {
-        let mut current = reader.read(|index| Revision::from_meta(&index.meta))?;
+        let current = reader.read(|index| Revision::from_meta(&index.meta))?;
         let candidate = tokio::select! {
             biased;
             _ = stop.cancelled() => return Ok(()),
@@ -138,9 +146,10 @@ impl SyncService {
                 total = index.total,
                 "published sentence snapshot"
             );
-            current = Revision::from_meta(&index.meta)?;
+        } else {
+            // Retry deferred directory sync and retention even on an unchanged release.
+            disk::cleanup(&self.config, current).await;
         }
-        disk::cleanup(&self.config, current).await;
         Ok(())
     }
 

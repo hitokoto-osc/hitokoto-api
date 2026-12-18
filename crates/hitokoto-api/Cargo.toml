@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 arc-swap = "1"
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "matched-path"] }
+backon = { version = "1.7.1", default-features = false, features = ["std", "tokio-sleep", "std-blocking-sleep"] }
 bytes = "1"
 chrono = "0.4"
 chrono-tz = "0.10"

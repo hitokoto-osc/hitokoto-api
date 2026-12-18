@@ -8,6 +8,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{StatusCode, header};
 use axum::routing::get;
+use backon::Retryable as _;
 use chrono::TimeZone as _;
 use chrono_tz::Asia::Shanghai;
 use flate2::{Compression, write::GzEncoder};
@@ -32,6 +33,69 @@ fn config(root: &Path, name: &str) -> Sentences {
         startup_retries: 1,
         ..Default::default()
     }
+}
+
+#[tokio::test]
+async fn startup_counts_the_first_call_and_caps_the_backoff() {
+    for (attempts, seconds) in [
+        (1, vec![]),
+        (3, vec![1, 2]),
+        (9, vec![1, 2, 4, 8, 16, 32, 32, 32]),
+    ] {
+        let mut calls = 0;
+        let mut waits = Vec::new();
+        let result = (|| {
+            calls += 1;
+            std::future::ready(Err::<(), _>(calls))
+        })
+        .retry(super::startup_backoff(attempts))
+        .notify(|_, delay| waits.push(delay))
+        .sleep(|_| std::future::ready(()))
+        .await;
+        assert_eq!(result, Err(attempts));
+        assert_eq!(
+            waits,
+            seconds
+                .into_iter()
+                .map(Duration::from_secs)
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[tokio::test]
+async fn failed_root_sync_defers_retain_one_until_an_unchanged_check_succeeds() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let (_, reader) = SyncService::start(config(root, "v1.0.0")).await.unwrap();
+    let previous = reader.read(|i| Revision::from_meta(&i.meta)).unwrap();
+    let mut settings = config(root, "v1.0.1");
+    settings.retain = 1;
+    let service = SyncService::new(settings).unwrap();
+    let candidate = service
+        .update_if_changed(Some(&previous), true)
+        .await
+        .unwrap()
+        .unwrap();
+    disk::commit_with(&service.config, candidate, Some(reader.clone()), |_| {
+        Err(std::io::ErrorKind::StorageFull.into())
+    })
+    .await
+    .unwrap();
+
+    let pointer = fs::read(root.join("current")).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&pointer).unwrap();
+    assert_eq!(json["bundle_version"], "1.0.1401");
+    assert_eq!(reader.read(|i| i.total), 43);
+    let snapshots = root.join("snapshots");
+    assert_eq!(fs::read_dir(&snapshots).unwrap().count(), 2);
+    service
+        .refresh(&reader, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(fs::read(root.join("current")).unwrap(), pointer);
+    assert_eq!(fs::read_dir(&snapshots).unwrap().count(), 1);
+    assert!(root.join(json["dir"].as_str().unwrap()).is_dir());
 }
 
 #[test]

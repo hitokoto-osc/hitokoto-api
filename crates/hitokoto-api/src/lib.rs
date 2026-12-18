@@ -3,6 +3,7 @@
 
 mod bootstrap;
 mod config;
+mod directory;
 mod http;
 mod index;
 mod logging;

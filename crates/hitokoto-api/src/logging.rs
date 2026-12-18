@@ -1,6 +1,5 @@
 //! Own the non-blocking writer until all server tasks and the runtime have stopped.
 
-use std::fs;
 use std::io::{self, IsTerminal};
 use std::path::Path;
 
@@ -11,6 +10,8 @@ use tracing_subscriber::filter::LevelFilter;
 use tracing_subscriber::layer::{Layer as _, SubscriberExt as _};
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
 use tracing_subscriber::{EnvFilter, fmt};
+
+use crate::directory;
 
 #[derive(Debug, Snafu)]
 pub enum LogError {
@@ -36,7 +37,7 @@ impl Drop for LogGuard {
 
 fn writer(path: &Path, max_bytes: u64) -> io::Result<BasicRollingFileAppender> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
+        directory::create_all(dir)?;
     }
     BasicRollingFileAppender::new(path, RollingConditionBasic::new().max_size(max_bytes), 9)
 }

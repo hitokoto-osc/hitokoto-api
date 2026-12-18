@@ -3,12 +3,14 @@
 //! unverified pointer string, and never prune on a failed scan or commit.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write as _};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use backon::{BlockingRetryable as _, Retryable as _};
 use chrono::{SecondsFormat, Utc};
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ use super::error::{BundleSnafu, IdentitySnafu, IoSnafu, JsonSnafu, TaskSnafu, Ve
 use super::mirror::StagedBundle;
 use super::{Reader, SyncError};
 use crate::config::Sentences;
+use crate::directory;
 use crate::index::{IndexedSentences, Integrity, Metadata};
 use crate::sentence_bundle::{self, SentenceBundle};
 
@@ -87,7 +90,7 @@ pub(super) fn lock(root: &Path) -> Result<File, SyncError> {
     let io = IoSnafu {
         operation: "open snapshot lock",
     };
-    fs::create_dir_all(root).context(io)?;
+    directory::create_all(root).context(io)?;
     let lock = File::options()
         .create(true)
         .truncate(false)
@@ -144,23 +147,15 @@ fn transient(error: &io::Error) -> bool {
     cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 33 | 145))
 }
 
-// Only called on the blocking pool. Preserve the original error after bounded retries.
-fn retry<T>(mut operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    for ms in [20, 40, 80, 160, 320] {
-        match operation() {
-            Err(e) if transient(&e) => std::thread::sleep(Duration::from_millis(ms)),
-            result => return result,
-        }
-    }
-    operation()
+fn sharing_delays() -> impl backon::Backoff {
+    [20, 40, 80, 160, 320]
+        .into_iter()
+        .map(Duration::from_millis)
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> {
-    #[cfg(unix)]
-    File::open(path)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
+// Only called on the blocking pool. Preserve the original error after bounded retries.
+fn retry<T>(operation: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    operation.retry(sharing_delays()).when(transient).call()
 }
 
 fn replace(root: &Path, pointer: &Pointer) -> Result<(), SyncError> {
@@ -184,22 +179,11 @@ fn write_pointer(
     Ok(())
 }
 
-fn after_commit(root: &Path) {
-    if let Err(e) = sync_dir(root) {
-        tracing::warn!(kind = ?e.kind(), "current was replaced but directory sync failed");
-    }
-}
-
 async fn read(config: &Sentences, revision: &Revision) -> Result<Arc<IndexedSentences>, SyncError> {
-    for ms in [20, 40, 80, 160, 320] {
-        match read_once(config, revision).await {
-            Err(e) if e.io_error().is_some_and(transient) => {
-                tokio::time::sleep(Duration::from_millis(ms)).await
-            }
-            result => return result,
-        }
-    }
-    read_once(config, revision).await
+    (|| read_once(config, revision))
+        .retry(sharing_delays())
+        .when(|error| error.io_error().is_some_and(transient))
+        .await
 }
 
 async fn read_once(
@@ -230,7 +214,7 @@ pub(super) async fn recover(
     let root = config.root.clone();
     let pointer = task::spawn_blocking(move || {
         let dir = root.join("snapshots");
-        retry(|| fs::create_dir_all(&dir))?;
+        retry(|| directory::create_all(&dir))?;
         if !fs::symlink_metadata(&dir)?.is_dir() {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -267,13 +251,9 @@ pub(super) async fn recover(
             Ok(index) => {
                 let root = config.root.clone();
                 let repaired = Pointer::new(&index.meta)?;
-                task::spawn_blocking(move || {
-                    replace(&root, &repaired)?;
-                    after_commit(&root);
-                    Ok::<_, SyncError>(())
-                })
-                .await
-                .context(TaskSnafu)??;
+                task::spawn_blocking(move || replace(&root, &repaired))
+                    .await
+                    .context(TaskSnafu)??;
                 tracing::warn!(version = %revision.bundle_version, "repaired current from local snapshot");
                 return Ok((Some(index), None));
             }
@@ -319,14 +299,46 @@ enum Install {
     Repair,
 }
 
+/// Record paths have already been validated as relative to the staging root.
+/// Reverse component order visits each child before its parent, once even if
+/// several records share a directory. The empty relative path is the root.
+fn sync_staging<'a>(
+    root: &Path,
+    files: impl Iterator<Item = &'a Path>,
+    mut sync: impl FnMut(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut dirs = BTreeSet::new();
+    for file in files {
+        for dir in file.ancestors().skip(1) {
+            if !dirs.insert(dir) {
+                break;
+            }
+        }
+    }
+    for dir in dirs.into_iter().rev() {
+        sync(&root.join(dir))?;
+    }
+    Ok(())
+}
+
 /// Once installation starts the supervisor must await the entire commit.
 pub(super) async fn commit(
     config: &Sentences,
     stage: StagedBundle,
     reader: Option<Reader>,
 ) -> Result<Arc<IndexedSentences>, SyncError> {
+    commit_with(config, stage, reader, directory::sync).await
+}
+
+pub(super) async fn commit_with(
+    config: &Sentences,
+    stage: StagedBundle,
+    reader: Option<Reader>,
+    sync_root: fn(&Path) -> io::Result<()>,
+) -> Result<Arc<IndexedSentences>, SyncError> {
     let pointer = Pointer::new(&stage.index.meta)?;
     let root = config.root.clone();
+    let retain = config.retain;
     let target = root.join(&pointer.dir);
     let action = match tokio::fs::symlink_metadata(&target).await {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Install::Fresh,
@@ -370,16 +382,17 @@ pub(super) async fn commit(
                         .context(io)?;
                     retry(|| fs::rename(&target, quarantine.path().join("broken"))).context(io)?;
                 }
-                for path in sentence_bundle::paths(&stage.manifest).context(BundleSnafu)? {
-                    if let Some(dir) = stage.directory.path().join(path.as_relative()).parent() {
-                        sync_dir(dir).context(io)?;
-                    }
-                }
-                sync_dir(stage.directory.path()).context(io)?;
+                let paths = sentence_bundle::paths(&stage.manifest).context(BundleSnafu)?;
+                sync_staging(
+                    stage.directory.path(),
+                    paths.iter().map(|path| Path::new(path.as_relative())),
+                    directory::sync,
+                )
+                .context(io)?;
                 retry(|| fs::rename(stage.directory.path(), &target)).context(io)?;
             }
         }
-        sync_dir(&root.join("snapshots")).context(io)?;
+        directory::sync(&root.join("snapshots")).context(io)?;
         #[cfg(test)]
         crash_at("install");
         replace(&root, &pointer)?;
@@ -390,7 +403,13 @@ pub(super) async fn commit(
         }
         #[cfg(test)]
         crash_at("publish");
-        after_commit(&root);
+        finish(
+            &root,
+            &pointer.revision,
+            retain,
+            SystemTime::now(),
+            sync_root,
+        );
         Ok(stage.index)
     })
     .await
@@ -404,31 +423,53 @@ pub(super) async fn cleanup(config: &Sentences, current: Revision) {
 pub(super) async fn cleanup_at(config: &Sentences, current: Revision, now: SystemTime) {
     let root = config.root.clone();
     let retain = config.retain;
-    let result = task::spawn_blocking(move || -> io::Result<()> {
-        for item in fs::read_dir(&root)? {
-            let item = item?;
-            if item.file_name().to_string_lossy().starts_with(".staging-")
-                && item.file_type()?.is_dir()
-                && now
-                    .duration_since(item.metadata()?.modified()?)
-                    .is_ok_and(|age| age >= Duration::from_secs(3600))
-            {
-                retry(|| fs::remove_dir_all(item.path()))?;
-            }
-        }
-        for revision in revisions(&root)?
-            .into_iter()
-            .filter(|r| *r != current)
-            .skip(retain - 1)
-        {
-            retry(|| fs::remove_dir_all(root.join(revision.dir())))?;
-        }
-        Ok(())
-    })
-    .await;
-    if !matches!(result, Ok(Ok(()))) {
-        tracing::warn!("snapshot cleanup failed, will retry after next check");
+    if task::spawn_blocking(move || finish(&root, &current, retain, now, directory::sync))
+        .await
+        .is_err()
+    {
+        tracing::warn!("snapshot cleanup task failed");
     }
+}
+
+/// The new pointer is already visible. Never roll it back or remove its
+/// predecessor until the directory entry is durable, including on recovery
+/// and on subsequent checks that find no newer release.
+fn finish(
+    root: &Path,
+    current: &Revision,
+    retain: usize,
+    now: SystemTime,
+    sync_root: impl FnOnce(&Path) -> io::Result<()>,
+) {
+    if let Err(error) = sync_root(root) {
+        tracing::warn!(kind = ?error.kind(), "snapshot directory sync failed, deferring cleanup");
+        return;
+    }
+    if let Err(error) = prune(root, current, retain, now) {
+        tracing::warn!(kind = ?error.kind(), "snapshot cleanup failed, will retry after next check");
+    }
+}
+
+fn prune(root: &Path, current: &Revision, retain: usize, now: SystemTime) -> io::Result<()> {
+    for item in fs::read_dir(root)? {
+        let item = item?;
+        if item.file_name().to_string_lossy().starts_with(".staging-")
+            && item.file_type()?.is_dir()
+            && now
+                .duration_since(item.metadata()?.modified()?)
+                .is_ok_and(|age| age >= Duration::from_secs(3600))
+        {
+            retry(|| fs::remove_dir_all(item.path()))?;
+        }
+    }
+    for revision in revisions(root)?
+        .into_iter()
+        .filter(|r| r != current)
+        .skip(retain - 1)
+    {
+        retry(|| fs::remove_dir_all(root.join(revision.dir())))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -442,6 +483,78 @@ fn crash_at(step: &str) {
 mod tests {
     use std::fs;
     use std::io::{self, Write as _};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use backon::{BlockingRetryable as _, Retryable as _};
+
+    #[tokio::test]
+    async fn sharing_delays_are_exact_and_bounded_for_both_sleepers() {
+        let expected = [20, 40, 80, 160, 320].map(Duration::from_millis);
+        let mut waits = Vec::new();
+        let mut calls = 0;
+        let result = (|| {
+            calls += 1;
+            Err::<(), _>(calls)
+        })
+        .retry(super::sharing_delays())
+        .notify(|_, delay| waits.push(delay))
+        .sleep(|_| {})
+        .call();
+        assert_eq!(result, Err(6));
+        assert_eq!(waits, expected);
+        waits.clear();
+        let result = (|| async { Err::<(), _>("busy") })
+            .retry(super::sharing_delays())
+            .notify(|_, delay| waits.push(delay))
+            .sleep(|_| std::future::ready(()))
+            .await;
+        assert_eq!(result, Err("busy"));
+        assert_eq!(waits, expected);
+        for code in [5, 32, 33, 145] {
+            assert_eq!(
+                super::transient(&io::Error::from_raw_os_error(code)),
+                cfg!(windows)
+            );
+        }
+        let mut calls = 0;
+        let error = super::retry(|| {
+            calls += 1;
+            Err::<(), _>(io::Error::from_raw_os_error(2))
+        })
+        .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(2));
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn nested_staging_directories_sync_once_from_leaves_to_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let files = ["a/b/c/one", "a/b/c/two", "a/d/three", "categories.json"].map(Path::new);
+        for file in files {
+            fs::create_dir_all(root.join(file).parent().unwrap()).unwrap();
+        }
+        let mut visited = Vec::new();
+        super::sync_staging(root, files.into_iter(), |dir| {
+            visited.push(dir.to_path_buf());
+            crate::directory::sync(dir)
+        })
+        .unwrap();
+        assert_eq!(
+            visited,
+            ["a/d", "a/b/c", "a/b", "a", ""].map(|dir| root.join(dir))
+        );
+        let error = super::sync_staging(root, files.into_iter(), |dir| {
+            assert_ne!(dir, root);
+            if dir == root.join("a/b") {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    }
 
     #[test]
     fn disk_full_after_partial_pointer_write_keeps_previous_commit() {
