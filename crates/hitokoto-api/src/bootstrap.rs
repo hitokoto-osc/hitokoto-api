@@ -1,76 +1,165 @@
+use std::future::Future;
 use std::io;
 use std::time::Duration;
 
-use thiserror::Error;
+use axum::Router;
+use snafu::{ResultExt as _, Snafu};
 use tokio::net::TcpListener;
 use tokio::runtime::Builder;
-use tokio::sync::watch;
 use tokio::task::{JoinError, JoinSet};
 use tokio::{signal, time};
+use tokio_util::sync::CancellationToken;
 
 use crate::config::{self, Config, ConfigError};
 use crate::http;
-use crate::snapshot::{self, LoadError};
+use crate::logging::{self, LogError};
+use crate::sentence_bundle::LoadError;
+use crate::snapshot;
 
-/// Configuration, bundle validation or server failure.
-#[derive(Debug, Error)]
+/// Failure at the composition boundary. Display messages exclude configuration values.
+#[derive(Debug, Snafu)]
 pub enum Error {
-    #[error(transparent)]
-    Configuration(#[from] ConfigError),
-    #[error(transparent)]
-    Bundle(#[from] LoadError),
-    #[error("server I/O failed: {0}")]
-    Io(#[from] io::Error),
-    #[error("server task failed: {0}")]
-    Task(#[from] JoinError),
+    #[snafu(display("configuration: {source}"))]
+    Configuration { source: ConfigError },
+    #[snafu(display("logging: {source}"))]
+    Logging { source: LogError },
+    #[snafu(display("bundle: {source}"))]
+    Bundle { source: LoadError },
+    #[snafu(display("{operation} failed: {source}"))]
+    Io {
+        operation: &'static str,
+        source: io::Error,
+    },
+    #[snafu(display("listener task failed"))]
+    Task { source: JoinError },
+    #[snafu(display("listener stopped before shutdown"))]
+    UnexpectedExit,
+    #[snafu(display("HTTP shutdown exceeded its deadline"))]
+    DrainTimeout,
 }
 
-/// Read CLI arguments, YAML and dotted environment settings, then serve until shutdown.
+impl Error {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Configuration { .. } => "config",
+            Self::Logging { .. } => "logging",
+            Self::Bundle { .. } => "bundle",
+            Self::Io { .. } => "io",
+            Self::Task { .. } => "listener_task",
+            Self::UnexpectedExit => "unexpected_exit",
+            Self::DrainTimeout => "drain_timeout",
+        }
+    }
+}
+
+/// Load CLI, dotenv, environment and file settings and start the service.
 ///
-/// Returns an error if the bundle is unusable, a listener cannot bind, or a server fails.
-/// No listener accepts requests until all addresses are bound.
+/// Returns the first startup or runtime failure after shutting down the other
+/// listeners. No listener accepts requests until all addresses are bound.
 pub fn run() -> Result<(), Error> {
-    let config = config::load()?;
+    let config = config::load().context(ConfigurationSnafu)?;
+    let addresses = config.server.addresses().context(ConfigurationSnafu)?;
+    let log_path = config
+        .log_path
+        .as_deref()
+        .expect("configuration resolves a default log path");
+    let _guard = logging::init(log_path, config.dev, config.json_logging).context(LoggingSnafu)?;
+    if config.sentences.reload_jitter_ms.is_some_and(|ms| ms > 0) {
+        tracing::warn!("sentences.reload_jitter_ms has no effect in a single process");
+    }
     let mut runtime = Builder::new_multi_thread();
     if config.workers != 0 {
         runtime.worker_threads(usize::from(config.workers));
     }
-    runtime.enable_all().build()?.block_on(serve(config))
+    let result = runtime
+        .enable_all()
+        .build()
+        .context(IoSnafu {
+            operation: "create runtime",
+        })
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                let app = App::bind(&config, addresses).await?;
+                app.serve().await
+            })
+        });
+    if let Err(error) = &result {
+        tracing::error!(target: "hitokoto_api::fatal", code = error.code(), %error, "service stopped");
+    }
+    result
 }
 
-async fn serve(config: Config) -> Result<(), Error> {
-    let reader = snapshot::load(&config.sentences.local_dir, config.sentences.integrity).await?;
-    let mut listeners = Vec::new();
-    for host in config.server.addresses()? {
-        listeners.push(TcpListener::bind((host, config.server.port)).await?);
-    }
-    let app = http::router(reader, config.api_name, config.server.compress_body);
-    let (shutdown, _) = watch::channel(false);
-    let mut servers = JoinSet::new();
-    for listener in listeners {
-        let app = app.clone();
-        let mut receiver = shutdown.subscribe();
-        servers.spawn(async move {
-            axum::serve(listener, app)
-                .with_graceful_shutdown(async move {
-                    let _ = receiver.changed().await;
-                })
+struct App {
+    listeners: Vec<TcpListener>,
+    router: Router,
+}
+
+impl App {
+    async fn bind(config: &Config, addresses: Vec<&str>) -> Result<Self, Error> {
+        let reader = snapshot::load(&config.sentences.local_dir, config.sentences.integrity)
+            .await
+            .context(BundleSnafu)?;
+        let mut listeners = Vec::new();
+        for host in addresses {
+            let listener = TcpListener::bind((host, config.server.port))
                 .await
-        });
-    }
-    tokio::select! {
-        result = shutdown_signal() => result?,
-        Some(server) = servers.join_next() => server??,
-    }
-    shutdown.send_replace(true);
-    time::timeout(Duration::from_secs(10), async {
-        while let Some(server) = servers.join_next().await {
-            server??;
+                .context(IoSnafu {
+                    operation: "bind listener",
+                })?;
+            listeners.push(listener);
         }
-        Ok::<_, Error>(())
+        let router = http::router(reader, config.api_name.clone(), config.server.compress_body);
+        Ok(Self { listeners, router })
+    }
+
+    async fn serve(self) -> Result<(), Error> {
+        let stop = CancellationToken::new();
+        let mut servers = JoinSet::new();
+        for listener in self.listeners {
+            let router = self.router.clone();
+            let cancel = stop.child_token();
+            servers.spawn(async move {
+                axum::serve(listener, router)
+                    .with_graceful_shutdown(cancel.cancelled_owned())
+                    .await
+            });
+        }
+        tracing::info!(listeners = servers.len(), "HTTP ready");
+        supervise(servers, stop, shutdown_signal(), Duration::from_secs(10)).await
+    }
+}
+
+fn listener_result(result: Result<io::Result<()>, JoinError>) -> Result<(), Error> {
+    result.context(TaskSnafu)?.context(IoSnafu {
+        operation: "serve HTTP",
     })
-    .await
-    .map_err(io::Error::other)?
+}
+
+// The signal and failure paths always converge here, including task panics.
+// M2 owns only listeners. Drain HTTP before closing any future statistics input.
+async fn supervise(
+    mut servers: JoinSet<io::Result<()>>,
+    stop: CancellationToken,
+    signal: impl Future<Output = io::Result<()>>,
+    deadline: Duration,
+) -> Result<(), Error> {
+    let mut first = tokio::select! {
+        result = signal => result.context(IoSnafu { operation: "wait for shutdown" }).err(),
+        Some(result) = servers.join_next() => Some(listener_result(result).err().unwrap_or(Error::UnexpectedExit)),
+    };
+    stop.cancel();
+    let drain = async {
+        while let Some(result) = servers.join_next().await {
+            if let Err(error) = listener_result(result) {
+                first.get_or_insert(error);
+            }
+        }
+    };
+    if time::timeout(deadline, drain).await.is_err() {
+        first.get_or_insert(Error::DrainTimeout);
+        servers.shutdown().await;
+    }
+    first.map_or(Ok(()), Err)
 }
 
 async fn shutdown_signal() -> io::Result<()> {
@@ -85,4 +174,60 @@ async fn shutdown_signal() -> io::Result<()> {
     }
     #[cfg(not(unix))]
     signal::ctrl_c().await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future;
+    use std::time::Duration;
+
+    use tokio::sync::oneshot;
+    use tokio::task::JoinSet;
+    use tokio_util::sync::CancellationToken;
+
+    use super::Error;
+
+    #[tokio::test]
+    async fn unexpected_exit_still_drains_peers_and_preserves_first_error() {
+        let stop = CancellationToken::new();
+        let peer = stop.child_token();
+        let (tx, rx) = oneshot::channel();
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async { Ok(()) });
+        tasks.spawn(async move {
+            peer.cancelled().await;
+            tx.send(()).expect("supervisor still waiting");
+            Err(std::io::Error::other("secondary failure"))
+        });
+        let result = super::supervise(tasks, stop, future::pending(), Duration::from_secs(2)).await;
+        assert!(matches!(result, Err(Error::UnexpectedExit)));
+        rx.await.expect("peer stopped");
+    }
+
+    #[tokio::test]
+    async fn signal_aborts_a_listener_that_never_drains() {
+        let stop = CancellationToken::new();
+        let mut tasks = JoinSet::new();
+        tasks.spawn(future::pending());
+        let result =
+            super::supervise(tasks, stop.clone(), future::ready(Ok(())), Duration::ZERO).await;
+        assert!(matches!(result, Err(Error::DrainTimeout)));
+        assert!(stop.is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn panic_is_observed_and_cancels_listeners() {
+        let stop = CancellationToken::new();
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async { panic!("simulated task failure") });
+        let result = super::supervise(
+            tasks,
+            stop.clone(),
+            future::pending(),
+            Duration::from_secs(2),
+        )
+        .await;
+        assert!(matches!(result, Err(Error::Task { .. })));
+        assert!(stop.is_cancelled());
+    }
 }

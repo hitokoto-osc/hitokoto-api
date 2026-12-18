@@ -1,14 +1,19 @@
 use std::collections::HashMap;
 
-use crate::sentence_bundle::{Lengths, MAX_LENGTH};
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
 
-#[derive(Clone, Copy)]
+use super::error::HttpError;
+use crate::index::{DEFAULT_LENGTHS, Lengths, MAX_LENGTH};
+
+#[derive(Clone, Copy, Debug)]
 pub(super) enum Encoding {
     Json,
     Text,
     JavaScript,
 }
 
+#[derive(Debug)]
 pub(super) struct Query {
     pub(super) keys: Vec<String>,
     pub(super) lengths: Lengths,
@@ -59,7 +64,7 @@ impl Query {
         let max = if max > min && max <= MAX_LENGTH {
             max
         } else {
-            30
+            DEFAULT_LENGTHS.max
         };
         let encoding = match values.get("encode").map(Vec::as_slice) {
             Some([s]) if s == "text" => Encoding::Text,
@@ -91,6 +96,17 @@ impl Query {
             gbk,
             invalid_charset,
         }
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Query {
+    type Rejection = HttpError;
+    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
+        let query = Self::parse(parts.uri.query().unwrap_or_default());
+        if query.invalid_charset {
+            return Err(HttpError::Charset);
+        }
+        Ok(query)
     }
 }
 

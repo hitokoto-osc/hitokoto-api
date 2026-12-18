@@ -5,6 +5,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -67,6 +68,70 @@ test('request IDs, CORS preflight and invalid bodies', async () => {
   expect(invalid.headers).toHaveProperty('x-request-id')
   await api().post('/').type('json').send('{').expect(400)
 })
+
+test('empty IDs are generated and plain OPTIONS reaches the router', async () => {
+  const res = await api().options('/?c=k').set('X-Request-Id', '').expect(200)
+  expect(res.body.id).toBe(4850)
+  expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/i)
+  expect(res.headers).not.toHaveProperty('access-control-allow-methods')
+  expect(res.headers).not.toHaveProperty('expect-ct')
+})
+
+const limit = 10 * 1024 * 1024
+
+// Explicit writes without Content-Length exercise the streaming limit.
+async function postBody(size, declared = false) {
+  const response = await new Promise((resolve, reject) => {
+    const req = httpRequest(
+      'http://127.0.0.1:8000/?c=k',
+      {
+        agent: false,
+        method: declared ? 'PUT' : 'PATCH',
+        headers: declared
+          ? { 'Content-Type': 'application/json', 'Content-Length': size }
+          : { 'Content-Type': 'application/x-www-form-urlencoded' },
+      },
+      (res) => {
+        const chunks = []
+        res.on('error', reject)
+        res.on('data', (chunk) => chunks.push(chunk))
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString(),
+          }),
+        )
+      },
+    )
+    req.on('error', reject)
+    // Give the server a chance to reject the declared length without
+    // racing a 10 MiB client write against an early connection close.
+    if (declared) {
+      req.end()
+      return
+    }
+    req.write('x=')
+    req.end(Buffer.alloc(size - 2, 97))
+  })
+  return { ...response, body: JSON.parse(response.text) }
+}
+
+test('body limits apply to both declared and streamed bytes before CORS', async () => {
+  expect(await postBody(limit)).toMatchObject({
+    status: 200,
+    body: { id: 4850 },
+  })
+  const streamed = await postBody(limit + 1)
+  const declared = await postBody(limit + 1, true)
+  for (const res of [streamed, declared]) {
+    expect(res.status).toBe(413)
+    expect(res.body).toMatchObject({ limit, type: 'entity.too.large' })
+    expect(res.headers).toHaveProperty('x-request-id')
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
+    expect(res.headers).not.toHaveProperty('access-control-allow-origin')
+  }
+}, 30000)
 
 test('GBK substitutes one question mark per unrepresentable code point', async () => {
   const res = await api()

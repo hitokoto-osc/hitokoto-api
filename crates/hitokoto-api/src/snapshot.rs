@@ -1,119 +1,37 @@
-//! Only this module owns the ArcSwap slot. No asynchronous work under a guard.
+//! No publisher is exposed to handlers. A synchronous read borrows one release.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
-use futures_util::StreamExt;
-use hitokoto_bundle_parser::{Bundle, OpenOptions, ParseError, source::FsSource};
-use serde::Deserialize;
-use thiserror::Error;
-use tokio::task::{self, JoinError};
 
-use crate::sentence_bundle::{Category, Integrity, Metadata, Row, SentenceBundle};
-
-#[derive(Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum IntegrityMode {
-    #[default]
-    Required,
-    Auto,
-}
-
-#[derive(Debug, Error)]
-pub enum LoadError {
-    #[error("invalid local bundle: {0}")]
-    Parse(#[from] ParseError),
-    #[error("required integrity expects a SHA-256 digest and size for every file")]
-    MissingIntegrity,
-    #[error("cannot publish a bundle without sentences")]
-    Empty,
-    #[error("cannot encode sentence: {0}")]
-    Encode(#[from] serde_json::Error),
-    #[error("index construction failed: {0}")]
-    Build(#[from] JoinError),
-}
+use crate::index::IndexedSentences;
+use crate::sentence_bundle::{IntegrityMode, LoadError, SentenceBundle};
 
 #[derive(Clone)]
 pub(crate) struct Reader {
-    current: Arc<ArcSwap<SentenceBundle>>,
+    current: Arc<ArcSwap<IndexedSentences>>,
 }
 
 impl Reader {
-    /// Borrow exactly one release for a synchronous read. The result cannot borrow the bundle.
-    pub(crate) fn read<T>(&self, read: impl FnOnce(&SentenceBundle) -> T) -> T {
+    /// The result cannot borrow the release or hold a temporary guard across await.
+    pub(crate) fn read<T>(&self, read: impl FnOnce(&IndexedSentences) -> T) -> T {
         read(&self.current.load())
     }
 }
 
-/// Read a local release in manifest order, draining each stream through its final
-/// integrity check. Discard every provisional row on any failure.
+/// Initialize the slot only after a complete, nonempty local release is ready.
 pub(crate) async fn load(root: &Path, mode: IntegrityMode) -> Result<Reader, LoadError> {
-    let source = Bundle::open(FsSource::new(root), OpenOptions::default()).await?;
-    let version = source.version();
-    let index = &version.categories;
-    let fields = usize::from(index.sha256.is_some())
-        + usize::from(index.size.is_some())
-        + version
-            .sentences
-            .iter()
-            .map(|r| usize::from(r.sha256.is_some()) + usize::from(r.size.is_some()))
-            .sum::<usize>();
-    let integrity = if fields == 2 * (version.sentences.len() + 1) {
-        Integrity::Sha256
-    } else if matches!(mode, IntegrityMode::Required) {
-        return Err(LoadError::MissingIntegrity);
-    } else if fields == 0 {
-        Integrity::None
-    } else {
-        eprintln!("local bundle has partial integrity metadata");
-        Integrity::Partial
-    };
-    let meta = Metadata {
-        protocol_version: version.protocol_version.clone(),
-        bundle_version: version.bundle_version.clone(),
-        updated_at: version.updated_at,
-        integrity,
-        categories: source
-            .categories()
-            .await?
-            .into_iter()
-            .map(|c| c.key)
-            .collect(),
-    };
-    let mut entries = Vec::with_capacity(version.sentences.len());
-    for record in &version.sentences {
-        let mut stream = source.sentences(&record.key).await?;
-        let mut sentences = Vec::new();
-        while let Some(sentence) = stream.next().await {
-            sentences.push(sentence?);
-        }
-        // Await each category before reading the next to bound peak scratch space.
-        let category = task::spawn_blocking(move || {
-            let mut rows = Vec::with_capacity(sentences.len());
-            for sentence in sentences {
-                rows.push(Row {
-                    id: sentence.id,
-                    length: sentence.length,
-                    json: serde_json::to_vec(&sentence)?.into(),
-                    text: sentence.hitokoto.into(),
-                });
-            }
-            Ok::<_, serde_json::Error>(Category::new(rows))
-        })
-        .await??;
-        entries.push((record.key.clone(), category));
-    }
-    let bundle = SentenceBundle::new(meta, entries).ok_or(LoadError::Empty)?;
-    eprintln!(
-        "loaded {} sentences, release {}, protocol {}, integrity {:?}",
-        bundle.total,
-        bundle.meta.bundle_version,
-        bundle.meta.protocol_version,
-        bundle.meta.integrity
+    let index = SentenceBundle::open(root, mode).await?.into_index().await?;
+    tracing::info!(
+        total = index.total,
+        version = %index.meta.bundle_version,
+        protocol = %index.meta.protocol_version,
+        integrity = ?index.meta.integrity,
+        "loaded local sentence bundle"
     );
     Ok(Reader {
-        current: Arc::new(ArcSwap::from_pointee(bundle)),
+        current: Arc::new(ArcSwap::from_pointee(index)),
     })
 }
 
@@ -124,7 +42,13 @@ mod tests {
     use rand::{RngExt, SeedableRng, rngs::StdRng};
 
     use super::{IntegrityMode, LoadError};
-    use crate::sentence_bundle::Lengths;
+    use crate::index::{Lengths, Payload};
+
+    fn length(payload: &Payload) -> u32 {
+        serde_json::from_slice::<serde_json::Value>(&payload.json).expect("fixture JSON")["length"]
+            .as_u64()
+            .expect("length") as u32
+    }
 
     fn fixture(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -182,7 +106,7 @@ mod tests {
             assert_eq!(bundle.total, 46);
             let keys = ["a", "b", "a", "c"].map(String::from);
             let range = Lengths { min: 35, max: 40 };
-            for (i, length) in [38, 38, 36].into_iter().enumerate() {
+            for (i, expected_length) in [38, 38, 36].into_iter().enumerate() {
                 let mut draws = [(3, i), (1, 0)].into_iter();
                 let row = bundle
                     .pick(range, &keys, |bound| {
@@ -191,7 +115,7 @@ mod tests {
                         index
                     })
                     .expect("three votes");
-                assert_eq!(row.length, length);
+                assert_eq!(length(row), expected_length);
                 assert!(draws.next().is_none());
             }
             let mut rng = StdRng::seed_from_u64(4850);
@@ -199,7 +123,7 @@ mod tests {
                 .filter(|_| {
                     bundle
                         .pick(range, &keys, |n| rng.random_range(0..n))
-                        .is_some_and(|row| row.length == 38)
+                        .is_some_and(|row| length(row) == 38)
                 })
                 .count();
             assert!((7800..8200).contains(&a));

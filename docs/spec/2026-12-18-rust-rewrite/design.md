@@ -2,30 +2,34 @@
 
 2026-12-18 定稿 · v2.0.0 `cf5f717` → `rewrite/rust` · [项目架构](../../development/architecture.md) · [任务与验收](tasks.md)
 
-**把完整的 `SentenceBundle` 作为唯一发布单位。** 所有请求共享一份当前快照，后台只有一个写入者。先验证落盘内容并建好新索引，再提交磁盘指针，最后切换内存。代价是更新期间新旧索引同时占用内存，需要把峰值和慢请求纳入验收。
+**把 `index::IndexedSentences` 作为唯一发布单位。** 所有请求共享一份当前快照，后台只有一个写入者。先验证落盘内容并建好新索引，再提交磁盘指针，最后切换内存。代价是更新期间新旧索引同时占用内存，需要把峰值和慢请求纳入验收。
 
 ## 1. 关键组件选型
 
-| 职责 | 建议选择 | 理由与约束 |
+| 职责 | 组件选择 | 理由与约束 |
 | --- | --- | --- |
-| HTTP 与并发 | Tokio 多线程、Axum、Tower、tower-http | 共享监听状态，分层处理请求 ID、CORS、错误和压缩。对照 Koa 明确设置头和默认行为，避免框架自动返回不同的 404、405 或参数错误。 |
-| 取句 | `Vec`、有序分类键、键到下标的映射、`rand` | 连续存储适合窗口查找。按清单顺序枚举全分类，保留查询重复项。随机源可注入，使用均匀整数区间。 |
-| 快照 | `arc-swap` 的 `ArcSwap<SentenceBundle>` | 高频读取，低频整包替换。一次读取即可固定索引与元数据。磁盘事务和更新顺序仍由同步任务负责。 |
+| HTTP 与并发 | Tokio 多线程、tokio-util、Axum、Tower、tower-http、tower-helmet 0.3.0 | 共享监听状态，分层处理请求 ID、CORS、错误和压缩。对照 Koa 明确设置头和默认行为，避免框架自动返回不同的 404、405 或参数错误。 |
+| 取句 | `Box<[Payload]>`、裁剪偏移表、smallvec 1.16.6、`rand` | 连续存储适合窗口查找。按清单顺序枚举全分类，保留查询重复项。随机源可注入，使用均匀整数区间。 |
+| 快照 | `arc-swap` 的 `ArcSwap<IndexedSentences>` | 高频读取，低频整包替换。一次读取即可固定索引与元数据。磁盘事务和更新顺序仍由同步任务负责。 |
 | 包与版本 | `hitokoto-bundle-parser`、同提交的 `hitokoto-bundle-schema`、`semver` | 复用既有协议、字段和流校验。API 单独负责完整性策略、降版保护和镜像。 |
 | 序列化与编码 | Serde、serde_json、`bytes::Bytes`、encoding_rs | 预先生成字段顺序确定的紧凑 JSON 与原文。以单行独立缓冲区供响应共享，避免慢连接钉住整包。GBK 不可表示字符的替换规则用基线固定。 |
-| 配置与调度 | clap、Serde、serde_yaml_ng、croner、chrono-tz | 手动合并配置层。验证六段 cron、时区、错误输入和下次触发时刻，调度只发送同步信号。 |
+| 配置与调度 | clap、Serde、yaml_serde 0.10.7、config 0.15.27、dotenvy 0.15.7 | 关闭 config 默认特性。后续用 croner、chrono-tz 验证六段 cron、时区、错误输入和下次触发时刻，调度只发送同步信号。 |
 | 统计存储层 | `StatsStore`、redb、定长环、`tokio::sync::watch`、sysinfo | 单写者合批持久化，单独按秒发布摘要。默认每 10 秒批量提交，响应无需等待。 |
 | 扩展缓存层 | `CacheStore`、lru、可选 redis-rs | Redis 健康时共享，未配置或故障时用有界内存 LRU，首版不写本地缓存文件。 |
-| 扩展与诊断 | reqwest + rustls、snafu、tracing、tracing-subscriber、可选 Sentry | 网易云使用独立连接池和超时。结构化错误保留根因，在出口映射为稳定状态码与日志字段。 |
+| 扩展与诊断 | snafu 0.9.2、tracing、tracing-subscriber、tracing-appender、rolling-file 0.2.0，后续接 reqwest + rustls、可选 Sentry | 网易云使用独立连接池和超时。结构化错误保留根因，在出口映射为稳定状态码与日志字段。 |
 
-以上是拟选依赖，精确解析结果由首个 Rust PR 提交的锁文件固定。优先检查最低 Rust 版本、五平台构建、TLS 根证书、功能开关与二进制体积。代码评审遵循 [Google Rust 风格与项目约定](../../development/rust.md)。
+M2 的实际依赖以 [Cargo.lock](../../../Cargo.lock) 为准，远端同步、调度与持久化按后续阶段启用。[装配与中间件](../../development/architecture.md)约定了任务监督、退出顺序和日志生命周期。
+
+配置先定位 `-c` 目标或默认 `data/config.yml`。`yaml_serde` 解码 YAML，`dotenvy::from_path_iter` 仅读同目录可选 `.env`，不向上查找或改写进程环境。自定义 `Source` 直接生成 `Map<String, config::Value>`，保留显式空数组。按默认值、YAML、`.env`、CLI、进程环境逐级覆盖。点分键按白名单转小写，值先解析 JSON，失败保留字符串，忽略 `undefined`，最终严格反序列化并校验。仅目标 YAML 缺失时迁移 `data/config.json`，在目标同目录写临时文件、同步、重读比对、无覆盖安装，保留原件。两者并存时告警并选 YAML。
+
+优先检查最低 Rust 版本、五平台构建、TLS 根证书、功能开关与二进制体积。代码评审遵循 [Google Rust 风格与项目约定](../../development/rust.md)。
 
 ### 为什么选择 ArcSwap
 
 | 方案 | 请求如何读取 | 更新的影响 |
 | --- | --- | --- |
-| **ArcSwap（建议）** | 一次 `load()` 借用同一个快照 | 单次发布，旧读者可继续用旧数据。增加一个依赖，最后一次释放可能产生析构延迟。 |
-| `RwLock<Arc<SentenceBundle>>` | 在读锁下克隆 `Arc` 后立即释放锁 | 实现直接，可作压测对照。并发读写要协调锁和引用计数。 |
+| **ArcSwap** | 一次 `load()` 借用同一个快照 | 单次发布，旧读者可继续用旧数据。增加一个依赖，最后一次释放可能产生析构延迟。 |
+| `RwLock<Arc<IndexedSentences>>` | 在读锁下克隆 `Arc` 后立即释放锁 | 实现直接，可作压测对照。并发读写要协调锁和引用计数。 |
 | 每个工作进程独建索引 | 本进程读自己的副本 | 保留进程隔离，但重复建索引、占用多份内存，更新可见时间也不同。 |
 
 选择依据是读多写少、整包替换和单进程共享。对照压测应同时记录切换时的尾延迟和回收开销，不预设性能结果。
@@ -40,22 +44,29 @@
 
 两个请求允许使用不同版本，同一个请求的窗口、句子和元数据始终来自同一版。
 
-- `SentenceBundle` 持有 `bundle_version/protocol_version/updated_at/integrity`、状态页分类顺序、总数、可查询键及其分类索引。构建完成后只读。用首个有效值初始化容器，处理器只能持有只读句柄。
+- `SentenceBundle` 只持有候选清单、本地源和元数据。每类读到 EOF 且 `summary()` 有效后，由一个受限的阻塞任务编码和排序，再打开下一类。全包非空才初始化 `Arc<ArcSwap<IndexedSentences>>`。槽的 `store` 参数为 `Arc<IndexedSentences>`。
+- `IndexedSentences` 持有 `bundle_version/protocol_version/updated_at/integrity`、状态页分类顺序、总数、可查询键及其分类索引。构建完成后只读。用首个有效值初始化容器，处理器只能持有只读句柄。
 - 依据 [ArcSwap 读取语义](https://docs.rs/arc-swap/latest/arc_swap/struct.ArcSwapAny.html#method.load)，同步段只调用一次 `load()`，取出需要的独立响应字节或小型状态副本后释放 guard。只有确需跨异步边界保留整份快照时才使用 `load_full()`。最后一个读者释放后旧数据才可回收。监测存活代数与析构耗时。
-- 按 [v2 索引](../../../packages/sentence-store/src/sentence-index.ts) 逐分类按 `(length, id)` 稳定排序，使用包内 `length`。`offsets[L]` 是首个长度至少为 L 的位置，闭区间对应 `[offsets[min], offsets[max+1])`。HTTP 上限 1000，建议仅构建 0 至 1001 的偏移，保留全部记录计入总数。避免根据外部 `u32` 长度无限分配。
+- 按 [v2 索引](../../../packages/sentence-store/src/sentence-index.ts) 逐分类按 `(length, id)` 稳定排序，使用包内 `length`。`offsets[L]` 是首个长度至少为 L 的位置，闭区间对应 `[offsets[min], offsets[max+1])`。先校验区间和上限 1000。每类行数检查可表示为 `u32`，空类无偏移表。其他类的 `Box<[u32]>` 只存下标 0 到 `min(最大长度, 1000) + 1`，合法下标越过表尾取行数。超长行仍计入总数。
+- 构建后丢弃排序字段，保留 `Box<[Category]>` 和每类 `Box<[Payload]>`。每行两份独立 `Bytes`，JSON 先经 `into_boxed_slice` 收紧容量。单字节分类用 `[Option<NonZeroU32>; 256]` 保存下标加一，多字节用 `HashMap`。
+- 无 `c` 且闭区间为 0 至 30 时使用预存的非空分类下标与窗口终点。单键直接查找。其余按输入项数（无 `c` 时按清单分类数）选择策略。至多 16 项用 `SmallVec` 内联存放窗口切片，超过 16 项在同一快照内先 `count` 再 `nth`。仅候选列表避免堆分配，查询解析和响应仍可能分配。
 - 跳过未知分类和空窗口。没有指定分类时遍历全部，指定多次的分类按次数参与。先在有效分类项间等概率抽取，再在该窗口内等概率抽取。禁止先合并所有句子抽样。
 - [参数处理](../../../apps/api/src/controllers/hitokoto/entry.ts) 保留原始有序多值查询。按 JS 的 `parseInt(String(value))` 处理长度，负数或无效最小值归零。最大值必须大于最小值且不超过 1000，否则回到 30。**回退后**才判断是否小于最小值。因此 `min=30,max=30` 能命中长度 30，`min=50,max=10` 返回 400。区间无效和无候选使用两条不同的原文错误，保留 `status/message/data:[]/ts`。
 - 按 [响应生成](../../../apps/api/src/controllers/hitokoto/_utils.ts) 兼容 JSON、text、JS，未知或重复 `encode` 回到 JSON。JS 的句子与 `select` 分别按 JSON 字符串转义。`callback=cb` 包装已经序列化的字符串，保留首尾分号。用 [原始响应快照](../../../apps/api/test/blackbox_http/__snapshots__/snapshots.test.mjs.snap) 锁定键序、转义、MIME、charset 和空白。
 
 ## 3. 解析器与镜像边界
 
-上游 [sentence-generator v2.2.0 的解析器](https://github.com/hitokoto-osc/sentence-generator/tree/9f3ebc7f39eec9439daf030764a1b74cb10288f3/crates/bundle-parser) 声明 `publish = false`。以下为建议依赖片段，直接依赖 schema 用于构造 `RecordPath`，避免引入生成器和数据库。
+上游 [sentence-generator v2.2.0 的解析器](https://github.com/hitokoto-osc/sentence-generator/tree/9f3ebc7f39eec9439daf030764a1b74cb10288f3/crates/bundle-parser) 声明 `publish = false`。M2 仅启用 `fs`。以下为 M3 的依赖片段，直接依赖 schema 用于构造 `RecordPath`，避免引入生成器和数据库。
 
 ```toml
 [dependencies]
 hitokoto-bundle-parser = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false, features = ["fs", "http"] }
 hitokoto-bundle-schema = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false }
 ```
+
+M3 由 `SyncService::update_if_changed` 返回 `Result<Option<StagedBundle>, SyncError>`。`None` 表示跳过，`Some` 持有候选包和暂存目录清理权，错误独立返回。版本判断和调度归同步器，解析器只读包并校验。合并并发触发，失败继续服务旧版。
+
+出站使用 reqwest 0.13.5，关闭默认特性，启用 `rustls`、`gzip`、`stream`。解析器的 `HttpSource::try_new` 内建私有客户端，同一来源复用源的克隆。其他上游各自复用客户端。总超时从打开文件到读完最后一块，限额按解压后字节计。
 
 1. **发现**。`sentences.local_dir` 非空就用 `FsSource`，不访问远端句子源。否则用 `HttpSource::try_new`，`index_url` 指向清单，`files_url` 可含 `{bundle_version}`，空值转换为 `None`。通过 [Bundle::open](https://github.com/hitokoto-osc/sentence-generator/blob/9f3ebc7f39eec9439daf030764a1b74cb10288f3/crates/bundle-parser/src/bundle.rs) 读取一次清单，检查稳定版 1.0.x 协议、包版本、记录路径及重复分类键。保留源的克隆用于镜像。
 2. **比较**。按 [Version::cmp_precedence](https://docs.rs/semver/latest/semver/struct.Version.html#method.cmp_precedence) 比较包版本，忽略构建元数据，同优先级再比较 `updated_at` 毫秒值。当前可用时相等即跳过，较旧只告警。启动无可用副本但仍有合法指针时保留其版本下限，拒绝更旧源，允许同版修复。
@@ -79,7 +90,7 @@ hitokoto-bundle-schema = { git = "https://github.com/hitokoto-osc/sentence-gener
 `current` 是重启恢复的提交点，`store` 是本进程请求可见的切换点。两者之间的进程中断由重启恢复处理。
 
 - **串行调度**。按 `Asia/Shanghai` 和 `sentences.sync_cron` 调度，默认 `1 */30 * * * *`。一个任务独占更新权，重叠触发合并，下一轮重新读取源。一个更新只构建一份候选，避免 worker 各自重建。若只支持本进程写入，可移除 IPC、轮询与随机错峰。
-- **提交段**。预先构造好 `Arc<SentenceBundle>` 与指针内容。关闭并同步暂存文件，同卷重命名为快照目录。遇到同版本残留先验证，合法且内容一致时复用，损坏目录先隔离，禁止删除正在服务的有效目录。写入并同步 `current.tmp`，关闭后原子替换 `current`，随即 `store`。提交段不接受普通取消。按平台能力同步父目录，替换后的同步异常要报警并保持内存跟随已替换的指针。断电耐久性另做平台验证。
+- **提交段**。预先构造好 `Arc<IndexedSentences>` 与指针内容。关闭并同步暂存文件，同卷重命名为快照目录。遇到同版本残留先验证，合法且内容一致时复用，损坏目录先隔离，禁止删除正在服务的有效目录。写入并同步 `current.tmp`，关闭后原子替换 `current`，随即 `store`。提交段不接受普通取消。按平台能力同步父目录，替换后的同步异常要报警并保持内存跟随已替换的指针。断电耐久性另做平台验证。
 - **启动**。验证 `current` 的路径、版本与实际包内容，失败则按版本从新到旧尝试其他快照，首个有效版本回写指针。全部失败才从源同步，`startup_retries` 默认共 3 次，退避 1、2 秒，耗尽以 1 退出。可用的本地旧版允许离线恢复，远端降版保护与本地回退分开测试。
 - **回收**。发布后按 `retain` 保留快照，默认 2 份，始终保护当前目录。只清理过期且不活跃的暂存目录，沿用一小时阈值。Windows 临时占用按有界指数退避重试。旧请求只持有内存，无需重新打开旧文件。
 

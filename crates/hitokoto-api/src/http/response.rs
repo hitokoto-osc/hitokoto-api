@@ -5,7 +5,7 @@ use encoding_rs::{EncoderResult, GBK};
 use serde_json::{Value, json};
 
 use super::query::{Encoding, Query};
-use crate::sentence_bundle::Row;
+use crate::index::Payload;
 
 const JSON: &str = "application/json";
 const TEXT: &str = "text/plain";
@@ -41,16 +41,6 @@ fn render(
     is_object: bool,
     query: &Query,
 ) -> Response {
-    if query.invalid_charset {
-        return error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({
-                "name": "TypeError",
-                "message": "ctx.query.charset.toLocaleLowerCase is not a function",
-                "status": 500,
-            }),
-        );
-    }
     if let Some(callback) = &query.callback {
         let body = as_text(&data);
         let argument = if is_object {
@@ -78,20 +68,11 @@ fn render(
         .into_response()
 }
 
-pub(super) fn error(status: StatusCode, body: Value) -> Response {
-    (
-        status,
-        [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
-        body.to_string(),
-    )
-        .into_response()
-}
-
 pub(super) fn object(status: StatusCode, body: Value, query: &Query) -> Response {
     render(status, JSON, body.to_string().into(), true, query)
 }
 
-pub(super) fn sentence(row: &Row, query: &Query) -> Response {
+pub(super) fn sentence(row: &Payload, query: &Query) -> Response {
     let (mime, data) = match query.encoding {
         Encoding::Json => (JSON, row.json.clone()),
         Encoding::Text => (TEXT, row.text.clone()),

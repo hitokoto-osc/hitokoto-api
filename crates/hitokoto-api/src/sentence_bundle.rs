@@ -1,197 +1,131 @@
-//! Immutable, HTTP-independent lookup tables for one complete release.
+//! Local bundle adapter. Stream validation belongs here, indexing does not perform I/O.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
+use std::path::Path;
 
-use bytes::Bytes;
+use futures_util::StreamExt;
+use hitokoto_bundle_parser::{Bundle, OpenOptions, ParseError, source::FsSource};
+use serde::Deserialize;
+use snafu::{ResultExt as _, Snafu, ensure};
+use tokio::task::{self, JoinError};
 
-pub(crate) const MAX_LENGTH: usize = 1000;
+use crate::index::{Category, IndexError, IndexedSentences, Integrity, Metadata, Payload, Record};
 
-pub(crate) struct Row {
-    pub(crate) id: u32,
-    pub(crate) length: u32,
-    pub(crate) json: Bytes,
-    pub(crate) text: Bytes,
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum IntegrityMode {
+    #[default]
+    Required,
+    Auto,
 }
 
-pub(crate) struct Category {
-    rows: Vec<Row>,
-    offsets: Vec<usize>,
+#[derive(Debug, Snafu)]
+pub enum LoadError {
+    #[snafu(display("invalid local bundle during {stage}"))]
+    Parse {
+        stage: &'static str,
+        source: ParseError,
+    },
+    #[snafu(display("required integrity expects a SHA-256 digest and size for every file"))]
+    MissingIntegrity,
+    #[snafu(display("incomplete category stream"))]
+    Incomplete,
+    #[snafu(display("cannot encode sentence"))]
+    Encode { source: serde_json::Error },
+    #[snafu(display("index construction task failed"))]
+    Task { source: JoinError },
+    #[snafu(display("cannot build index: {source}"))]
+    Index { source: IndexError },
 }
 
-impl Category {
-    pub(crate) fn new(mut rows: Vec<Row>) -> Self {
-        rows.sort_by_key(|row| (row.length, row.id));
-        let mut index = 0;
-        let offsets = (0..=MAX_LENGTH + 1)
-            .map(|length| {
-                while rows
-                    .get(index)
-                    .is_some_and(|row| (row.length as usize) < length)
-                {
-                    index += 1;
-                }
-                index
-            })
-            .collect();
-        Self { rows, offsets }
-    }
-
-    fn window(&self, range: Lengths) -> Option<&[Row]> {
-        let start = *self.offsets.get(range.min)?;
-        let end = *self.offsets.get(range.max.checked_add(1)?)?;
-        self.rows.get(start..end).filter(|rows| !rows.is_empty())
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Lengths {
-    pub(crate) min: usize,
-    pub(crate) max: usize,
-}
-
-#[derive(Debug)]
-pub(crate) enum Integrity {
-    Sha256,
-    Partial,
-    None,
-}
-
-pub(crate) struct Metadata {
-    pub(crate) bundle_version: String,
-    pub(crate) protocol_version: String,
-    pub(crate) updated_at: i64,
-    pub(crate) integrity: Integrity,
-    pub(crate) categories: Vec<String>,
-}
-
+/// A manifest and its local source. Only one category is materialized at a time.
 pub(crate) struct SentenceBundle {
-    pub(crate) meta: Metadata,
-    pub(crate) total: usize,
-    categories: Vec<Category>,
-    positions: HashMap<String, usize>,
+    source: Bundle<FsSource>,
+    meta: Metadata,
 }
 
 impl SentenceBundle {
-    /// Build in manifest order. Empty categories are legal, an empty release is not.
-    pub(crate) fn new(meta: Metadata, entries: Vec<(String, Category)>) -> Option<Self> {
-        let total = entries.iter().map(|(_, c)| c.rows.len()).sum();
-        if total == 0 {
-            return None;
-        }
-        let (positions, categories) = entries
-            .into_iter()
-            .enumerate()
-            .map(|(i, (key, c))| ((key, i), c))
-            .unzip();
-        Some(Self {
-            meta,
-            total,
-            categories,
-            positions,
-        })
-    }
-
-    /// Pick over the inclusive stored length range. Empty keys select all categories.
-    /// Each repeated key adds one vote. Unknown keys and empty windows add none.
-    /// Returns None without drawing if no row qualifies. Draws take an exclusive bound.
-    pub(crate) fn pick(
-        &self,
-        range: Lengths,
-        keys: &[String],
-        mut draw: impl FnMut(usize) -> usize,
-    ) -> Option<&Row> {
-        let windows: Vec<_> = if keys.is_empty() {
-            self.categories
+    pub(crate) async fn open(root: &Path, mode: IntegrityMode) -> Result<Self, LoadError> {
+        let source = Bundle::open(FsSource::new(root), OpenOptions::default())
+            .await
+            .context(ParseSnafu { stage: "manifest" })?;
+        let version = source.version();
+        let index = &version.categories;
+        let fields = usize::from(index.sha256.is_some())
+            + usize::from(index.size.is_some())
+            + version
+                .sentences
                 .iter()
-                .filter_map(|c| c.window(range))
-                .collect()
+                .map(|r| usize::from(r.sha256.is_some()) + usize::from(r.size.is_some()))
+                .sum::<usize>();
+        let integrity = if fields == 2 * (version.sentences.len() + 1) {
+            Integrity::Sha256
+        } else if matches!(mode, IntegrityMode::Required) {
+            return MissingIntegritySnafu.fail();
+        } else if fields == 0 {
+            Integrity::None
         } else {
-            keys.iter()
-                .filter_map(|key| {
-                    let index = *self.positions.get(key)?;
-                    self.categories[index].window(range)
-                })
-                .collect()
+            tracing::warn!("local bundle has partial integrity metadata");
+            Integrity::Partial
         };
-        if windows.is_empty() {
-            return None;
+        let categories = source.categories().await.context(ParseSnafu {
+            stage: "categories",
+        })?;
+        let keys: HashSet<_> = categories.iter().map(|c| &c.key).collect();
+        if keys.len() != version.sentences.len()
+            || version.sentences.iter().any(|r| !keys.contains(&r.key))
+        {
+            tracing::warn!("status and query manifests list different categories");
         }
-        let rows = windows.get(draw(windows.len()))?;
-        rows.get(draw(rows.len()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Category, Integrity, Lengths, Metadata, Row, SentenceBundle};
-
-    fn metadata() -> Metadata {
-        Metadata {
-            bundle_version: "1.0.0".into(),
-            protocol_version: "1.0.0".into(),
-            updated_at: 0,
-            integrity: Integrity::None,
-            categories: vec![],
-        }
+        let meta = Metadata {
+            protocol_version: version.protocol_version.clone(),
+            bundle_version: version.bundle_version.clone(),
+            updated_at: version.updated_at,
+            integrity,
+            categories: categories.into_iter().map(|c| c.key).collect(),
+        };
+        Ok(Self { source, meta })
     }
 
-    fn category(items: &[(u32, u32)]) -> Category {
-        Category::new(
-            items
-                .iter()
-                .map(|&(length, id)| Row {
-                    length,
-                    id,
-                    json: Default::default(),
-                    text: Default::default(),
-                })
-                .collect(),
-        )
-    }
-
-    #[test]
-    fn orders_ties_and_bounds_offsets() {
-        let c = category(&[(1000, 2), (u32::MAX, 0), (1000, 1), (0, 3)]);
-        assert_eq!(c.offsets.len(), 1002);
-        let rows = c
-            .window(Lengths {
-                min: 1000,
-                max: 1000,
-            })
-            .expect("two matches");
-        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [1, 2]);
-        assert_eq!(
-            c.window(Lengths { min: 0, max: 0 }).expect("one match")[0].id,
-            3
-        );
-        assert!(c.window(Lengths { min: 1, max: 999 }).is_none());
-        assert!(SentenceBundle::new(metadata(), vec![("a".into(), category(&[]))]).is_none());
-    }
-
-    #[test]
-    fn chooses_category_before_row() {
-        let bundle = SentenceBundle::new(
-            metadata(),
-            vec![
-                ("a".into(), category(&[(1, 1), (2, 2)])),
-                ("b".into(), category(&[])),
-                ("c".into(), category(&[(1, 3)])),
-            ],
-        )
-        .expect("nonempty");
-        for (index, ids) in [vec![1, 2], vec![3]].iter().enumerate() {
-            for (position, id) in ids.iter().enumerate() {
-                let mut draws = [(2, index), (ids.len(), position)].into_iter();
-                let row = bundle
-                    .pick(Lengths { min: 1, max: 2 }, &[], |n| {
-                        let (bound, i) = draws.next().expect("two draws");
-                        assert_eq!(n, bound);
-                        i
-                    })
-                    .expect("nonempty");
-                assert_eq!(row.id, *id);
-                assert!(draws.next().is_none());
+    /// Every stream is provisional until EOF. An error discards all prepared categories.
+    pub(crate) async fn into_index(self) -> Result<IndexedSentences, LoadError> {
+        let records = &self.source.version().sentences;
+        let mut entries = Vec::with_capacity(records.len());
+        for record in records {
+            let mut stream = self
+                .source
+                .sentences(&record.key)
+                .await
+                .context(ParseSnafu {
+                    stage: "open category",
+                })?;
+            let mut sentences = Vec::new();
+            while let Some(sentence) = stream.next().await {
+                sentences.push(sentence.context(ParseSnafu {
+                    stage: "read category",
+                })?);
             }
+            ensure!(stream.summary().is_some(), IncompleteSnafu);
+            // Await each job before opening the next file to limit peak scratch space.
+            let category = task::spawn_blocking(move || {
+                let mut rows = Vec::with_capacity(sentences.len());
+                for sentence in sentences {
+                    let json = serde_json::to_vec(&sentence).context(EncodeSnafu)?;
+                    rows.push(Record {
+                        id: sentence.id,
+                        length: sentence.length,
+                        payload: Payload {
+                            json: json.into_boxed_slice().into(),
+                            text: sentence.hitokoto.into(),
+                        },
+                    });
+                }
+                Category::build(rows).context(IndexSnafu)
+            })
+            .await
+            .context(TaskSnafu)??;
+            entries.push((record.key.clone(), category));
         }
+        IndexedSentences::build(self.meta, entries).context(IndexSnafu)
     }
 }

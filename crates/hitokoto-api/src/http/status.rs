@@ -1,21 +1,49 @@
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use axum::extract::{RawQuery, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
+use axum::{Router, routing};
 use chrono::{Datelike, Local};
 use serde_json::{Value, json};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::sync::Mutex;
 use tokio::task::{self, JoinError};
 
+use super::error::HttpError;
 use super::query::Query;
 use super::response;
 use super::routes::AppState;
 
+use crate::snapshot::Reader;
+
+#[derive(Clone)]
+pub(super) struct StatusState {
+    pub(super) reader: Reader,
+    sampler: Arc<Sampler>,
+    total: Arc<AtomicU64>,
+    api_name: Arc<str>,
+}
+
+impl StatusState {
+    pub(super) fn new(reader: Reader, api_name: String, total: Arc<AtomicU64>) -> Self {
+        Self {
+            reader,
+            api_name: api_name.into(),
+            total,
+            sampler: Arc::default(),
+        }
+    }
+}
+
+pub(super) fn router() -> Router<AppState> {
+    Router::new().route("/status", routing::get(status))
+}
+
 #[derive(Default)]
-pub(super) struct Sampler {
+struct Sampler {
     latest: Mutex<Option<(Instant, Value)>>,
 }
 
@@ -56,13 +84,12 @@ fn sample_system() -> Value {
     })
 }
 
-pub(super) async fn status(State(state): State<AppState>, RawQuery(raw): RawQuery) -> Response {
-    let Ok(mut system) = state.sampler.read().await else {
-        return response::error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"status": 500, "message": "System sampling failed"}),
-        );
-    };
+async fn status(State(state): State<StatusState>, query: Query) -> Result<Response, HttpError> {
+    let mut system = state
+        .sampler
+        .read()
+        .await
+        .map_err(|source| HttpError::Sampling { source })?;
     system["hitokoto"] = state.reader.read(|bundle| {
         json!({
             "category": bundle.meta.categories,
@@ -104,9 +131,5 @@ pub(super) async fn status(State(state): State<AppState>, RawQuery(raw): RawQuer
         "now": now.to_rfc2822(),
         "ts": now.timestamp_millis(),
     });
-    response::object(
-        StatusCode::OK,
-        body,
-        &Query::parse(raw.as_deref().unwrap_or_default()),
-    )
+    Ok(response::object(StatusCode::OK, body, &query))
 }

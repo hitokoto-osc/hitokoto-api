@@ -4,6 +4,8 @@
 mod bootstrap;
 mod config;
 mod http;
+mod index;
+mod logging;
 mod sentence_bundle;
 mod snapshot;
 
