@@ -1,4 +1,4 @@
-# Migrate from v2 to the Rust preview
+# Migrate from v2 to the Rust v3.0 preview
 
 **Rename environment variables before starting the preview.** Rust ignores
 unprefixed v2 overrides. Losing `server.hosts` can expose the service on every
@@ -10,6 +10,27 @@ Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
 Music extension and telemetry transport are unavailable in this preview.
+
+## Move a container deployment
+
+The v3.0 preview currently keeps the crate version at `2.0.0`. Identify test
+images by their build commit and variant. The existing `hitokoto/api:release`
+and `:latest` tags still belong to v2 during the preview.
+
+1. Stop the v2 writer. Copy the volume mounted at `/usr/src/app/data` into a
+   separate preview volume. Keep the original for rollback. Make the copy
+   writable by UID/GID 10001 and mount it at `/data` in the Rust container.
+2. Start with the [Debian or Alpine build](spec/2026-12-18-rust-rewrite/tasks.md#preview-containers)
+   for the host architecture. Keep the root filesystem read-only and pass
+   the renamed settings below. For a published Docker port, bind the service
+   to the container interfaces and restrict access at the host port mapping.
+   For offline use, bind the bundle read-only at a separate path and set
+   `HITOKOTO_SENTENCES__LOCAL_DIR` to that path inside the container.
+3. To switch between Debian and Alpine on one host, stop the old container
+   with SIGTERM and wait for exit 0. Reuse the same `/data` volume with the
+   other variant. Check the active bundle and counters before routing traffic.
+   When rolling back to v2, follow the [export procedure](#roll-back-safely)
+   and restore its mount path and environment.
 
 ## Map environment variables
 

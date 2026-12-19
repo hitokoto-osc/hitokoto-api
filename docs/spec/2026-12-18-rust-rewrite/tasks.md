@@ -1,4 +1,4 @@
-# Rust rewrite · Implementation and acceptance
+# Rust v3.0 preview · Implementation and acceptance
 
 2026-12-18 · [Design](design.md) · [Architecture](../../development/architecture.md)
 
@@ -403,7 +403,7 @@ only this exercise. Stop writes before export. After v2 accepts traffic,
 stop it and [import updated totals](../../migration-rust.md#roll-back-safely)
 with `--import-requests` before restarting Rust.
 
-#### Preview builds and container checks
+#### Preview builds
 
 The [preview workflow](../../../.github/workflows/rust-preview.yml) rehearses
 packaging on PRs targeting `rewrite/rust`. Linux x64/arm64, macOS x64/arm64
@@ -419,23 +419,102 @@ Use `rust-preview-v<crate version>-<positive integer>`, for example
 `rust-preview-v2.0.0-1`. Only a matching tag push with successful checks can
 create a draft prerelease. Keep the prerelease flag to isolate v2 releases.
 
-[Dockerfile.rust](../../../Dockerfile.rust) takes only a native Linux release
-executable named `hitokoto-api` in its build context. Run from the repository
-root on Linux with Docker available.
+### Preview containers
+
+Rust v3.0 is in preview. The Cargo package still reports `2.0.0`.
+[Dockerfile.rust](../../../Dockerfile.rust) expects a context containing one
+native executable named `hitokoto-api`. The default Debian 13 slim target uses
+the same GNU executable as the native download. Alpine 3.23 requires a static
+musl build for its own CPU. Keep it outside `preview/` so the seven-file
+distribution and its checksums stay unchanged.
+
+| Variant | Binary on native x64 or arm64 | Diagnostics |
+| --- | --- | --- |
+| Debian (`trixie-slim`) | GNU, dynamically linked | CA certificates, curl, ip, ss, procps including ps and top |
+| Alpine | `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl` | CA certificates, curl, ip, ss, BusyBox ps and top |
+
+Use a native Ubuntu 24.04 x64 or arm64 host with rustup, the pinned toolchain,
+a C/C++ build environment, Docker with BuildKit, curl, jq and gzip. From the
+repository root, build both variants and run the test matrix.
 
 ```sh
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends musl-tools
 cargo build --release --locked
-bash tools/test-rust-docker.sh target/release/hitokoto-api
+bash tools/build-rust-musl.sh
+bash tools/test-rust-docker.sh target/release/hitokoto-api \
+  "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api"
 ```
 
-The [container test](../../../tools/test-rust-docker.sh) uses UID/GID 10001, a
-read-only root, a named volume at `/data` and a loopback-only port. Allow that
-user to write any bind-mounted data directory. Import a read-only bundle and
-check `/ping`, `/` and `/status`. With a 600 s save interval send SIGTERM,
-require exit 0 and export counts. Remove the bundle mount and recover from
-the volume alone. Check that totals increase and clean up containers and volume.
+[The image tests](../../../tools/test-rust-docker.sh) report executable bytes,
+Docker's local image size and the byte count of a gzip level 1 compressed
+`docker image save` archive per architecture. Archive size is a local comparison
+measure. Registry layer compression and reuse can change actual transfer size.
 
-#### Preview signing and notarization
+Each variant resolves a private mirror by its Docker network alias. A fresh
+server must reject the mirror without its disposable CA. With the public root
+mounted, the Rust client must fetch and verify the 43-row bundle over HTTPS.
+Check the loopback-published port, runtime tools, PID 1, user, read-only root
+and competing writer rejection. With a 600-second save interval, send SIGTERM
+and require exit 0. Recover in the other variant on the same named volume
+with networking disabled and no JSON export. Verify the quote, snapshot and
+restored totals. Stop again, export offline and require one counted host
+request from each run. Repeat in the opposite direction.
+
+#### Run locally
+
+After building the binaries above, make local tags with separate minimal build
+contexts. The following commands start Debian with the read-only fixture.
+Select `hitokoto-local:alpine` instead to exercise Alpine.
+
+```sh
+context=$(mktemp -d)
+install -m 0755 target/release/hitokoto-api "$context/hitokoto-api"
+docker build -f Dockerfile.rust -t hitokoto-local:debian "$context"
+install -m 0755 "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api" "$context/hitokoto-api"
+docker build -f Dockerfile.rust --build-arg VARIANT=alpine -t hitokoto-local:alpine "$context"
+rm "$context/hitokoto-api"
+rmdir "$context"
+docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
+  --mount type=volume,src=hitokoto-preview,dst=/data \
+  -v "$PWD/packages/test-fixtures/bundle/v1.0.1:/bundle:ro" \
+  -e HITOKOTO_SENTENCES__LOCAL_DIR=/bundle \
+  -p 127.0.0.1:8010:8000 hitokoto-local:debian
+```
+
+The application runs directly as PID 1 under UID/GID 10001. A bind-mounted
+data directory must allow that identity to write. Keep a single writer per
+volume. Use `docker stop --timeout 20` with the container ID to allow time
+for HTTP drain and the last counter commit. See [container migration](../../migration-rust.md#move-a-container-deployment).
+
+#### Image publication at cutover
+
+The current [master workflow](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
+owns `hitokoto/api:latest`. The [release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
+owns `hitokoto/api:release`. Both still build v2. Rust preview PRs and
+`rust-preview-v*` tags build and test locally on the runners. They never log
+in to Docker Hub or move public image tags.
+
+At the v3.0 master cutover replace both v2 publishers together. Enable the
+following mapping only after agreeing on the release version and updating
+the deployment paths. The table lists tags under `hitokoto/api`.
+
+| Event after cutover | Debian | Alpine |
+| --- | --- | --- |
+| Successful push build on `master` | `alpha` | `alpha-alpine` |
+| Published stable GitHub Release for a validated `vX.Y.Z` tag | `<tag>`, `latest`, `release` | `<tag>-alpine`, `latest-alpine` |
+| Pull request, tag push alone, draft, prerelease or preview | No push | No push |
+
+Build from the event commit or exact released tag. Verify the tag matches
+the crate version and reject drafts, prereleases and preview tags. Require
+both native architectures and both variants to pass before publishing.
+In a separate trusted publisher, assemble each multi-platform manifest from
+tested digests. Publish version tags first and retain `release` as the Debian
+compatibility alias. Serialize updates per channel and recheck the current
+master head or latest stable release before moving floating tags so a stale
+retry cannot roll them back. Preserve the prior digests for rollback.
+
+### Preview signing and notarization
 
 On 2026-12-19 the names of **four variables and five secrets** matched the
 `release-signing` environment. Values, live signatures and notarization still
