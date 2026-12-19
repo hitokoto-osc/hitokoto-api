@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/hitokoto-osc/hitokoto-api/releases/latest">Stable release</a> ·
   <a href="https://developer.hitokoto.cn/">API documentation</a> ·
-  <a href="docs/migration-rust.md">Rust migration guide</a> ·
+  <a href="docs/migration-rust.md">Rust v3.0 migration guide</a> ·
   <a href="https://github.com/hitokoto-osc/hitokoto-api/issues/new">Report an issue</a>
 </p>
 
@@ -25,7 +25,7 @@
 | Version | Where to start | What to expect |
 | --- | --- | --- |
 | **Stable v2** | [Releases](https://github.com/hitokoto-osc/hitokoto-api/releases), `master` or the public Docker image | Node.js service, Bun executables, optional NetEase Cloud Music extension and opt-in telemetry |
-| **Rust preview** | `rewrite/rust` | One process with a shared sentence index, local request history and offline recovery. The music extension is deferred. |
+| **Rust v3.0 preview** | `rewrite/rust` | One process with a shared sentence index, local request history and offline recovery. The music extension is deferred. |
 
 Both versions can serve quotes without Redis. They support category and length
 filters, JSON, plain text, JavaScript callbacks and GBK. Each loads a local
@@ -99,7 +99,7 @@ curl -fsS http://127.0.0.1:8000/status
   the data directory. v2 restores totals from `requests.json`. Recent windows
   and charts need new samples after a restart.
 
-## Try the Rust preview
+## Try the Rust v3.0 preview
 
 Use a separate checkout and data directory. From the root of `rewrite/rust`
 with [rustup](https://rustup.rs/) installed, start a loopback-only server
@@ -116,6 +116,17 @@ The example uses a test fixture. Choose your own source before deploying.
 **Never run two writers against the same data directory.** Read the
 [migration guide](docs/migration-rust.md) before reusing v2 data or environment
 variables.
+
+### Preview containers
+
+The Rust v3.0 preview uses Debian 13 slim by default. Alpine is an optional
+build with a separate static musl executable. Both run as UID/GID 10001 and
+keep persistent state under `/data`. The public v2 image above uses a different
+mount path. Use a new volume for preview tests.
+
+See [native image builds, checks and tags](docs/spec/2026-12-18-rust-rewrite/tasks.md#preview-containers)
+for local commands. Preview CI builds both images without pushing them.
+The Rust crate still reports `2.0.0` until the separate version change.
 
 ## Documentation
 
