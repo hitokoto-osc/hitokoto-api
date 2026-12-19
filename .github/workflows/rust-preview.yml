@@ -224,7 +224,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     environment: release-signing
     runs-on: macos-latest
-    timeout-minutes: 55
+    timeout-minutes: 80
     outputs:
       signed: ${{ steps.policy.outputs.ready }}
     steps:
@@ -319,14 +319,61 @@ jobs:
             grep -q '^Timestamp=' <<< "$details"
             grep -q 'flags=.*runtime' <<< "$details"
 
+            shasum -a 256 "$file" | tee -a "$tmp/SHA256SUMS"
             # The ZIP is for submission only. A standalone Mach-O cannot be stapled.
             ditto -c -k --keepParent "$file" "$tmp/$platform.zip"
-            xcrun notarytool submit "$tmp/$platform.zip" --wait --timeout 20m \
-              --key "$tmp/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" \
-              --output-format json > "$tmp/result.json"
-            jq -r '"macOS \(.id): \(.status)"' "$tmp/result.json"
-            jq -e '.status == "Accepted"' "$tmp/result.json" >/dev/null
-            codesign --verify --strict "$file"
+          done
+
+          auth=(--key "$tmp/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
+          ids=()
+          for platform in x64 arm64; do
+            xcrun notarytool submit "$tmp/$platform.zip" --no-wait "${auth[@]}" \
+              --output-format json > "$tmp/$platform-submit.json"
+            id=$(jq -er '.id | strings | ascii_downcase' "$tmp/$platform-submit.json")
+            [[ $id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || {
+              echo "::error::Invalid submission ID for $platform"
+              exit 1
+            }
+            echo "macOS $platform submission $id"
+            ids+=("$id")
+          done
+          [[ "${ids[0]}" != "${ids[1]}" ]] || { echo "::error::Duplicate submission ID"; exit 1; }
+
+          wait_for_notary() {
+            local platform=$1 id=$2 result="$tmp/$1-result.json" status
+            if ! xcrun notarytool wait "$id" --timeout 60m "${auth[@]}" --output-format json > "$result"; then
+              # A local timeout (124) does not cancel Apple's processing.
+              echo "::warning::Rechecking macOS $platform submission $id after wait failed"
+              if ! xcrun notarytool info "$id" "${auth[@]}" --output-format json > "$result"; then
+                echo "::warning::Status lookup failed for $platform submission $id"
+                echo '{}' > "$result"
+              fi
+            fi
+            status=$(jq -er --arg id "$id" 'select((.id | strings | ascii_downcase) == $id) | .status | strings' "$result") || status=Unknown
+            echo "macOS $platform submission $id returned $status"
+            if [[ $status != Accepted ]]; then
+              # Pending submissions may not have a diagnostic log yet.
+              xcrun notarytool log "$id" "${auth[@]}" | jq -c --arg arch "$platform" '{arch: $arch, log: .}' ||
+                echo "::warning::No diagnostic log available for $platform submission $id"
+              return 1
+            fi
+          }
+
+          # Reap both waits even when the first one fails, before EXIT removes the API key.
+          wait_for_notary x64 "${ids[0]}" &
+          x64_pid=$!
+          wait_for_notary arm64 "${ids[1]}" &
+          arm64_pid=$!
+          failed=0
+          wait "$x64_pid" || failed=1
+          wait "$arm64_pid" || failed=1
+          if (( failed )); then
+            echo "::error::Both macOS submissions must be Accepted"
+            exit 1
+          fi
+          shasum -a 256 -c "$tmp/SHA256SUMS"
+          for platform in x64 arm64; do
+            codesign --verify --strict "input/hitokoto-api-darwin-$platform"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.policy.outputs.ready == 'true'

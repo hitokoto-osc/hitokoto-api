@@ -571,10 +571,26 @@ signed assets. Use `rust-distribution` or draft attachments. Intermediate
    TeamIdentifier, runtime and Timestamp. Test Gatekeeper online with the
    quarantine attribute intact. Run `--version` on every platform.
 
+#### Track both Apple submissions
+
+The macOS job signs and strictly verifies x64 and arm64, logs each signed
+binary's SHA-256 and creates one ZIP per architecture. It uploads both with
+[`notarytool submit --no-wait`](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool)
+and prints each submission ID as soon as the upload finishes. Keep the IDs
+and hashes with the run so that a slow submission can be investigated.
+
+Both `notarytool wait` calls run concurrently with a 60-minute limit each.
+The job allows 80 minutes for signing, uploads, waits and final verification.
+Apple may continue processing after a local timeout. If a wait fails or times
+out, the job queries `notarytool info` for that same ID. Any result other
+than `Accepted` triggers a `notarytool log` request. The log may be unavailable
+while processing continues. Check the original ID before resubmitting.
+
+Both IDs must be accepted. The job then rechecks the recorded hashes and
+signatures before uploading `signed-macos`. A pending, invalid or unverifiable
+submission blocks distribution checksums and draft creation.
 [Apple's workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
-accepts a ZIP containing a standalone Mach-O. Neither the executable nor the
-ZIP supports stapling. Submit one ZIP per architecture using
-[notarytool](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool),
-wait for acceptance and distribute the same signed binaries. Gatekeeper may
-need network access on first inspection. Offline ticket verification would
-require a separately notarized and stapled DMG or PKG.
+accepts a ZIP containing a standalone Mach-O. Neither supports stapling.
+Distribute the same signed binaries. Gatekeeper may need network access on
+first inspection. Offline ticket verification would require a separately
+notarized and stapled DMG or PKG.
