@@ -138,3 +138,11 @@ stop_server() {
 
 exercise debian alpine
 exercise alpine debian
+
+# Only export after both directions passed. Never rebuild in the publisher.
+if [[ -n ${RUST_IMAGE_DIR:-} ]]; then
+  mkdir -p "$RUST_IMAGE_DIR"
+  for variant in debian alpine; do
+    docker image save -o "$RUST_IMAGE_DIR/$variant.tar" "$(cat "$work/$variant")"
+  done
+fi
