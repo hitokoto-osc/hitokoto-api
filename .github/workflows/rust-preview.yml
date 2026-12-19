@@ -11,7 +11,25 @@ permissions:
   contents: read
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the preview tag format and crate version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/hitokoto-api/Cargo.toml", "rb"))["package"]["version"])')
+          prefix="rust-preview-v$version-"
+          tag="$REF_NAME"
+          if [[ "$GITHUB_EVENT_NAME" = pull_request ]]; then tag="${prefix}1"; fi
+          [[ "$tag" == "$prefix"* && "${tag#"$prefix"}" =~ ^[1-9][0-9]*$ ]]
+
   build:
+    needs: validate
     name: Rust release (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -78,27 +96,271 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  checksums:
+  # Restrict release-signing to reviewed preview tags. Signing jobs never
+  # check out the application, run its binaries or install its dependencies.
+  windows:
+    name: Sign Windows with Certum
     needs: build
-    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    environment: release-signing
+    runs-on: windows-2025
+    timeout-minutes: 20
+    concurrency:
+      group: certum-signing
+      cancel-in-progress: false
+    outputs:
+      signed: ${{ steps.policy.outputs.ready }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Verify the preview tag format and crate version
+      - name: Require all or none of the Certum credentials
+        id: policy
+        shell: bash
         env:
-          REF_NAME: ${{ github.ref_name }}
+          USER_SET: ${{ secrets.CERTUM_USER != '' }}
+          OTP_SET: ${{ secrets.CERTUM_OTPAUTH_URI != '' }}
+          CERT_SET: ${{ vars.CERTUM_CERT_SHA1 != '' }}
         run: |
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/hitokoto-api/Cargo.toml", "rb"))["package"]["version"])')
-          prefix="rust-preview-v$version-"
-          tag="$REF_NAME"
-          if [[ "$GITHUB_EVENT_NAME" = pull_request ]]; then tag="${prefix}1"; fi
-          [[ "$tag" == "$prefix"* && "${tag#"$prefix"}" =~ ^[1-9][0-9]*$ ]]
-      - uses: actions/download-artifact@v8
+          case "$USER_SET/$OTP_SET/$CERT_SET" in
+            true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            false/false/false)
+              echo "::warning::No Certum credentials. Windows will be unsigned."
+              echo "ready=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Incomplete Certum configuration"; exit 1 ;;
+          esac
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.policy.outputs.ready == 'true'
+        with:
+          name: rust-preview-windows-x64
+          path: input
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.policy.outputs.ready == 'true'
+        with:
+          repository: jay0lee/certum-cloud-code-sign
+          ref: a3324503499c49090869856eeeecfe95fb613d87
+          path: .certum
+          persist-credentials: false
+      - name: Install SimplySign Desktop after verifying the publisher
+        if: steps.policy.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          SIMPLYSIGN_VERSION: '9.4.4.92'
+        run: |
+          $version = $env:SIMPLYSIGN_VERSION
+          $msi = Join-Path $env:RUNNER_TEMP 'SimplySignDesktop.msi'
+          Invoke-WebRequest -Uri "https://files.certum.eu/software/SimplySignDesktop/Windows/$version/SimplySignDesktop-$version-64-bit-en.msi" -OutFile $msi
+          $sig = Get-AuthenticodeSignature -LiteralPath $msi
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Asseco|Certum') {
+            throw 'Unexpected SimplySign Desktop signature'
+          }
+          $argsList = '/i', ('"' + $msi + '"'), '/qn', '/norestart'
+          $process = Start-Process msiexec.exe -ArgumentList $argsList -WindowStyle Hidden -Wait -PassThru
+          if ($process.ExitCode -notin 0, 3010) { throw "msiexec exited $($process.ExitCode)" }
+      - name: Sign in to SimplySign and wait for the selected certificate
+        id: login
+        if: steps.policy.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          CERTUM_USERNAME: ${{ secrets.CERTUM_USER }}
+          CERTUM_OTPAUTH_URI: ${{ secrets.CERTUM_OTPAUTH_URI }}
+          INPUT_CERT_SHA1: ${{ vars.CERTUM_CERT_SHA1 }}
+          INPUT_TIMEOUT: '90'
+        run: |
+          if ($env:INPUT_CERT_SHA1 -notmatch '^[a-fA-F0-9]{40}$') { throw 'Invalid certificate thumbprint' }
+          try {
+            $uri = [Uri]$env:CERTUM_OTPAUTH_URI
+            $query = [System.Web.HttpUtility]::ParseQueryString($uri.Query)
+          } catch { throw 'Invalid Certum URI' }
+          if ($uri.Scheme -ne 'otpauth' -or $uri.Host -ne 'totp' -or $query['secret'] -notmatch '^[A-Z2-7]+=*$') {
+            throw 'Expected a Certum TOTP URI with a Base32 seed'
+          }
+          Write-Output "::add-mask::$($query['secret'])"
+          $env:CERTUM_TOTP_SECRET = $query['secret']
+          $env:CERTUM_TOTP_ALGORITHM = $query['algorithm'] ?? 'SHA1'
+          $env:CERTUM_TOTP_DIGITS = $query['digits'] ?? '6'
+          $env:CERTUM_TOTP_PERIOD = $query['period'] ?? '30'
+          # Suppress the helper's diagnostic logs, including on failed logins.
+          node .certum/scripts/auth.mjs *> $null
+          if ($LASTEXITCODE -ne 0) { throw 'SimplySign sign-in failed' }
+          & ./.certum/scripts/verify.ps1 *> $null
+          if ($LASTEXITCODE -ne 0) { throw 'Signing certificate unavailable' }
+      - name: Sign and verify the timestamp and certificate thumbprint
+        if: steps.policy.outputs.ready == 'true'
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ vars.CERTUM_CERT_SHA1 }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $file = 'input/hitokoto-api-windows-x64.exe'
+          $tool = $env:CERTUM_SIGNTOOL_PATH
+          if (!$tool) { throw 'Windows SDK SignTool not found' }
+          & $tool sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $file
+          & $tool verify /pa /all /tw $file
+          $sig = Get-AuthenticodeSignature -LiteralPath $file
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) {
+            throw 'Missing timestamp or invalid Authenticode signer'
+          }
+      - name: Sign out of SimplySign
+        if: always() && (steps.login.outcome == 'success' || steps.login.outcome == 'failure' || steps.login.outcome == 'cancelled')
+        shell: pwsh
+        run: ./.certum/scripts/teardown.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.policy.outputs.ready == 'true'
+        with:
+          name: signed-windows
+          path: input/hitokoto-api-windows-x64.exe
+          if-no-files-found: error
+          overwrite: true
+
+  macos:
+    name: Sign and notarize both macOS binaries
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    environment: release-signing
+    runs-on: macos-latest
+    timeout-minutes: 55
+    outputs:
+      signed: ${{ steps.policy.outputs.ready }}
+    steps:
+      - name: Require all or none of the Apple credentials
+        id: policy
+        shell: bash
+        env:
+          CERT_SET: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' }}
+          PASSWORD_SET: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          TEAM_SET: ${{ vars.APPLE_TEAM_ID != '' }}
+          KEY_SET: ${{ secrets.APPLE_API_KEY_BASE64 != '' }}
+          ID_SET: ${{ vars.APPLE_API_KEY_ID != '' }}
+          ISSUER_SET: ${{ vars.APPLE_API_ISSUER_ID != '' }}
+        run: |
+          case "$CERT_SET/$PASSWORD_SET/$TEAM_SET/$KEY_SET/$ID_SET/$ISSUER_SET" in
+            true/true/true/true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            false/false/false/false/false/false)
+              echo "::warning::No Apple credentials. macOS will be unsigned and not notarized."
+              echo "ready=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::Incomplete Apple configuration"; exit 1 ;;
+          esac
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.policy.outputs.ready == 'true'
+        with:
+          pattern: rust-preview-darwin-*
+          merge-multiple: true
+          path: input
+      - name: Sign with Developer ID Application and require two accepted submissions
+        if: steps.policy.outputs.ready == 'true'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXX")
+          keychain="$tmp/signing.keychain-db"
+          cleanup() {
+            security delete-keychain "$keychain" || true
+            rm -rf "$tmp"
+          }
+          trap cleanup EXIT
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$tmp/identity.p12"
+          printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$tmp/AuthKey.p8"
+          unset APPLE_CERTIFICATE_BASE64 APPLE_API_KEY_BASE64
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$tmp/identity.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          unset APPLE_CERTIFICATE_PASSWORD
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2}')
+          [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
+
+          for platform in x64 arm64; do
+            file="input/hitokoto-api-darwin-$platform"
+            arch=$platform
+            if [[ $platform == x64 ]]; then arch=x86_64; fi
+            lipo "$file" -verify_arch "$arch"
+            chmod +x "$file"
+            codesign --force --sign "$identity" --keychain "$keychain" --options runtime --timestamp "$file"
+            codesign --verify --strict "$file"
+            details=$(codesign --display --verbose=4 "$file" 2>&1)
+            grep -q '^Authority=Developer ID Application: ' <<< "$details"
+            grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$details"
+            grep -q '^Timestamp=' <<< "$details"
+            grep -q 'flags=.*runtime' <<< "$details"
+
+            # The ZIP is for submission only. A standalone Mach-O cannot be stapled.
+            ditto -c -k --keepParent "$file" "$tmp/$platform.zip"
+            xcrun notarytool submit "$tmp/$platform.zip" --wait --timeout 20m \
+              --key "$tmp/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID" \
+              --output-format json > "$tmp/result.json"
+            jq -r '"macOS \(.id): \(.status)"' "$tmp/result.json"
+            jq -e '.status == "Accepted"' "$tmp/result.json" >/dev/null
+            codesign --verify --strict "$file"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.policy.outputs.ready == 'true'
+        with:
+          name: signed-macos
+          path: |
+            input/hitokoto-api-darwin-x64
+            input/hitokoto-api-darwin-arm64
+          if-no-files-found: error
+          overwrite: true
+
+  checksums:
+    needs: [build, windows, macos]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (github.event_name == 'pull_request' ||
+       (needs.windows.result == 'success' && needs.macos.result == 'success'))
+    runs-on: ubuntu-24.04
+    outputs:
+      signing: ${{ steps.collect.outputs.signing }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: rust-preview-*
           merge-multiple: true
           path: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.windows.outputs.signed == 'true'
+        with:
+          name: signed-windows
+          path: signed-windows
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.macos.outputs.signed == 'true'
+        with:
+          name: signed-macos
+          path: signed-macos
+      - name: Require every signed replacement before hashing the distribution
+        id: collect
+        shell: bash
+        env:
+          WINDOWS: ${{ needs.windows.outputs.signed }}
+          MACOS: ${{ needs.macos.outputs.signed }}
+        run: |
+          set -euo pipefail
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            echo "PR build. Release signing is disabled." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          case "$WINDOWS" in
+            true) install -m 755 signed-windows/hitokoto-api-windows-x64.exe release/ ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
+          case "$MACOS" in
+            true) install -m 755 signed-macos/hitokoto-api-darwin-{x64,arm64} release/ ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
+          signing="Windows Certum signed: $WINDOWS. macOS Developer ID signed and notarized: $MACOS."
+          echo "$signing" >> "$GITHUB_STEP_SUMMARY"
+          echo "signing=$signing" >> "$GITHUB_OUTPUT"
       - name: Check the seven expected assets and record their digests
         working-directory: release
         run: |
@@ -108,7 +370,7 @@ jobs:
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: rust-distribution
           path: release/
@@ -122,16 +384,18 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: rust-distribution
           path: release
       - name: Create a draft prerelease on the existing preview tag only
         env:
+          SIGNING: ${{ needs.checksums.outputs.signing }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          test -n "$SIGNING"
           (cd release && sha256sum --check SHA256SUMS)
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             --draft --prerelease --latest=false --verify-tag --title "$TAG" \
-            --notes 'Rust preview. Verify SHA256SUMS and mark Unix binaries executable. See docs/migration-rust.md before upgrading.'
+            --notes "Rust preview. $SIGNING Verify SHA256SUMS and mark Unix binaries executable. See docs/migration-rust.md before upgrading."
