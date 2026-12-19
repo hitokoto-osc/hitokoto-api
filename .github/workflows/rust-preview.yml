@@ -211,7 +211,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     environment: release-signing
     runs-on: macos-latest
-    timeout-minutes: 80
+    timeout-minutes: 150
     outputs:
       signed: ${{ steps.policy.outputs.ready }}
     steps:
@@ -326,38 +326,133 @@ jobs:
           done
           [[ "${ids[0]}" != "${ids[1]}" ]] || { echo "::error::Duplicate submission ID"; exit 1; }
 
-          wait_for_notary() {
-            local platform=$1 id=$2 result="$tmp/$1-result.json" status
-            if ! xcrun notarytool wait "$id" --timeout 60m "${auth[@]}" --output-format json > "$result"; then
-              # A local timeout (124) does not cancel Apple's processing.
-              echo "::warning::Rechecking macOS $platform submission $id after wait failed"
-              if ! xcrun notarytool info "$id" "${auth[@]}" --output-format json > "$result"; then
-                echo "::warning::Status lookup failed for $platform submission $id"
-                echo '{}' > "$result"
-              fi
-            fi
-            status=$(jq -er --arg id "$id" 'select((.id | strings | ascii_downcase) == $id) | .status | strings' "$result") || status=Unknown
-            echo "macOS $platform submission $id returned $status"
-            if [[ $status != Accepted ]]; then
-              # Pending submissions may not have a diagnostic log yet.
-              xcrun notarytool log "$id" "${auth[@]}" | jq -c --arg arch "$platform" '{arch: $arch, log: .}' ||
-                echo "::warning::No diagnostic log available for $platform submission $id"
-              return 1
-            fi
-          }
+          # Keep the signing job independent of a repository checkout.
+          python3 -u - "${ids[@]}" "${auth[@]}" <<'PY'
+          import asyncio
+          import json
+          import re
+          import sys
+          from time import monotonic
 
-          # Reap both waits even when the first one fails, before EXIT removes the API key.
-          wait_for_notary x64 "${ids[0]}" &
-          x64_pid=$!
-          wait_for_notary arm64 "${ids[1]}" &
-          arm64_pid=$!
-          failed=0
-          wait "$x64_pid" || failed=1
-          wait "$arm64_pid" || failed=1
-          if (( failed )); then
-            echo "::error::Both macOS submissions must be Accepted"
-            exit 1
-          fi
+          # One wall-clock budget for both submissions, including final info and log calls.
+          budget = 120 * 60
+          transient = re.compile(
+              r"NSURLErrorDomain.*?-(?:1001|1003|1004|1005|1006|1009)\b|"
+              r"timed?\s*out|offline|network|connection (?:reset|lost|refused)|"
+              r"ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|temporary failure|"
+              r"could not (?:connect|resolve)|\b(?:408|429|500|502|503|504)\b",
+              re.I,
+          )
+
+
+          async def call(action, submission, auth, timeout):
+              args = ["xcrun", "notarytool", action, submission, *auth]
+              if action != "log":
+                  args.extend(["--output-format", "json"])
+              if action == "wait":
+                  args.extend(["--timeout", "120m"])
+              proc = await asyncio.create_subprocess_exec(
+                  *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+              )
+              try:
+                  stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
+              except asyncio.TimeoutError:
+                  return None
+              finally:
+                  # A hung connection can outlive notarytool's own timeout.
+                  if proc.returncode is None:
+                      try:
+                          proc.kill()
+                      except ProcessLookupError:
+                          pass
+                      await proc.communicate()
+
+              if proc.returncode:
+                  # Never print raw transport errors or the authentication arguments.
+                  if proc.returncode == 124 or transient.search(stderr.decode(errors="replace")):
+                      return None
+                  raise ValueError("notarytool failed")
+              result = json.loads(stdout)
+              if not isinstance(result, dict):
+                  raise ValueError("invalid response")
+              if action != "log" and str(result.get("id")).lower() != submission:
+                  raise ValueError("submission ID mismatch")
+              return result
+
+
+          async def track(arch, submission, auth, deadline):
+              label = f"macOS {arch} submission {submission}"
+              # Allow time for an info retry even if wait hangs until its hard limit.
+              result = await call("wait", submission, auth, deadline - monotonic() - 120)
+              delay = 5
+              while True:
+                  if result is not None:
+                      status = result.get("status")
+                      if status in ("Accepted", "Invalid", "Rejected"):
+                          print(f"{label} returned {status}")
+                          return status == "Accepted"
+                      if status != "In Progress":
+                          raise ValueError("unknown status")
+                  remaining = deadline - monotonic()
+                  if remaining <= 30:
+                      print(f"::error::{label} exhausted the status budget")
+                      return False
+                  if result is None:
+                      print(f"::warning::{label} timed out or lost connectivity. Rechecking with info.")
+                  final = remaining <= 60
+                  result = await call("info", submission, auth, min(30, remaining - 30))
+                  if result is None or result.get("status") == "In Progress":
+                      # Poll only the original ID, never resubmit the archive.
+                      if final:
+                          print(f"::error::{label} still unconfirmed after the final lookup")
+                          return False
+                      await asyncio.sleep(max(0, min(delay, deadline - monotonic() - 60)))
+                      delay = min(delay * 2, 60)
+
+
+          async def diagnostic(arch, submission, auth, deadline):
+              for pause in (0, 2, 4):
+                  if deadline - monotonic() <= pause:
+                      break
+                  await asyncio.sleep(pause)
+                  try:
+                      log = await call("log", submission, auth, min(8, deadline - monotonic()))
+                  except ValueError:
+                      continue
+                  if log is not None:
+                      print(json.dumps({"arch": arch, "log": log}))
+                      return
+              print(f"::warning::No diagnostic log available for {arch} submission {submission}")
+
+
+          async def main(x64, arm64, *auth):
+              deadline = monotonic() + budget
+              tasks = {
+                  asyncio.create_task(track(arch, submission, auth, deadline)): (arch, submission)
+                  for arch, submission in (("x64", x64), ("arm64", arm64))
+              }
+              pending = set(tasks)
+              while pending:
+                  done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                  failed = []
+                  for task in done:
+                      arch, submission = tasks[task]
+                      try:
+                          if task.result():
+                              continue
+                      except ValueError:
+                          print(f"::error::Cannot verify macOS {arch} submission {submission}")
+                      failed.append((arch, submission))
+                  if failed:
+                      for task in pending:
+                          task.cancel()
+                      await asyncio.gather(*pending, return_exceptions=True)
+                      await asyncio.gather(*(diagnostic(*item, auth, deadline) for item in failed))
+                      sys.exit("Both macOS submissions must be Accepted")
+
+
+          asyncio.run(main(*sys.argv[1:]))
+          PY
           shasum -a 256 -c "$tmp/SHA256SUMS"
           for platform in x64 arm64; do
             codesign --verify --strict "input/hitokoto-api-darwin-$platform"
