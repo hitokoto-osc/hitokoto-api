@@ -1,149 +1,262 @@
-# 缓存与统计存储 · 空间实测和窗口算法
+# Storage research · Caches, counters and rolling windows
 
-2026-12-18 调研 · [组件设计与决策 D3、D5、D6](design.md) · [项目架构](../../development/architecture.md) · [验收清单](tasks.md)
+2026-12-18 · [Decisions D3, D5 and D6](design.md#compatibility-decisions) · [Architecture](../../development/architecture.md) · [Acceptance](tasks.md)
 
-**fjall 能压缩部分磁盘数据，也会使用系统文件缓存。** 换引擎无法保证内存立刻回落或目录随过期记录同步缩小。网易云与缓存延后，后续建议缓存默认只用有界内存 LRU，可选 Redis。请求统计单独进入存储层，默认每 10 秒批量提交到本地 redb。若要求已发出的业务响应都有持久计数，必须先提交再响应，代价是额外延迟和存储故障时的可用性损失。
+**Keep request history independent of disposable cache entries.** The preview
+batches local redb commits every ten seconds by default. Responses can precede
+those commits. Guaranteeing a durable count for every released response would
+require waiting for storage before sending headers, increasing latency and
+making service availability depend on storage.
 
-## 运行阶段和写入权限
+## Writers and shutdown
 
-M2 的计数中间件在响应生成后累加进程内原子计数，`/status` 读取累计值。重启清零。句库的 `ArcSwap<IndexedSentences>` 只发布索引和同代元数据。M3 的同步器独占 `current` 与发布权，句库提交和统计保存各自独立。
+M2 counted responses in process-local atomics and lost totals on restart.
+M3 gave the synchronizer exclusive control of `current` and the ArcSwap
+index. Switching sentence generations leaves statistics alone.
 
-M4 由一个汇总任务每秒发布只读摘要，独立阻塞写线程每 10 秒批量提交 redb。`JoinSet` 监督长驻异步任务，写线程的退出也要报告给监督者。退出时分阶段发出取消信号，停止接入和调度，等待已经开始的提交，排空 HTTP 后再关闭计数入口。汇总剩余增量，补交并回收写线程，最后刷新日志。失败保留首错。以下持久化与恢复规则属于 M4 及后续验收。
+In M4 one aggregator publishes a read-only summary each second. A separate
+blocking thread commits to redb. A `JoinSet` supervises long-lived async tasks
+and the writer reports its exit to the supervisor. Stop accepting requests
+and scheduling work, protect active commits, drain HTTP and then close counter
+input. Merge the remaining deltas, flush, join the writer and flush logs last.
+Retain the first error.
 
-## 1. 缓存允许丢弃，统计明确承诺
+## Cache and storage contracts
 
-[现有 primary](../../../apps/api/src/http/primary.ts) 已将常规累计值写到 `requests.json`，只在升级恢复时通过 `Cache.get` 读旧 Redis 的 `cache:requests` 与 `cache:requests:hosts`。v2 的[内存计数器](../../../apps/api/src/requests/counter.ts)不保存历史环。Rust 保留一次性导入器，移除统计运行时对缓存的依赖，避免淘汰、TTL 或清缓存导致计数丢失。
+The [v2 primary](../../../apps/api/src/http/primary.ts) saves ordinary totals
+to `requests.json`. Only migration reads `cache:requests` and
+`cache:requests:hosts` via `Cache.get`. The [v2 counter](../../../apps/api/src/requests/counter.ts)
+keeps its ring in memory. Rust keeps a one-time importer. Eviction, TTL and
+cache resets cannot erase live counters.
 
-```text
-网易云 → CacheStore → 有界 LRU 或共享 Redis → 未命中则回源
-业务响应就绪 → 单写者合批 → StatsStore.commit → 持久确认 → 发出响应
-                                             └→ 已提交秒桶 → /status
-```
-
-图中下方为备选严格模式。本期采用异步周期保存，内存累加后即可发送响应。以下严格模式的约束仅供比较。缓存清空只会增加回源请求。统计提交失败会阻止未确认的业务响应发出。
-
-| 接口 | 操作与实现 | 成功和失败的含义 |
+| Boundary | Conceptual operations | Failure contract |
 | --- | --- | --- |
-| 缓存层 `netease::CacheStore` | `get(key, now)`、`put(key, entry)`、`remove(key)`。由 `cache` 提供内存和 Redis 实现 | 返回可选的有效值。区分未命中与后端错误，写入可丢弃，允许清空。 |
-| 存储层 `requests::StatsStore` | `load(instance)` 恢复检查点，`commit(batch)` 返回已持久化序号，`verify(batch_id)` 核实结果。由 `storage` 提供本地或共享实现 | 区分首次空库、损坏、不可用和提交结果未知。拒绝过期写者，成功表示事务已按选定故障范围持久化。 |
+| Future `netease::CacheStore` | `get(key, now)`, `put(key, entry)` and `remove(key)` through memory or Redis | Distinguish a miss from a backend failure. Writes may be dropped and entries rebuilt. |
+| `requests::StatsStore` | Load an instance checkpoint, commit a batch and verify uncertain outcomes | Distinguish empty, corrupt, inaccessible and uncertain states. Fence stale writers. Acknowledgment covers the selected durability boundary. |
 
-### 可丢弃缓存（D3）
+### Disposable cache · D3
 
-| 方案 | 何时选择 | 代价和限制 |
+The music extension remains deferred. The proposed default is a bounded local
+LRU, with optional Redis for shared workloads.
+
+- Follow the [v2 memory store](../../../apps/api/src/utils/memoryStore.ts)
+  limits of 1000 entries and 32 MiB, counting keys and values. Skip oversized
+  entries, check absolute expiry on read, sweep in bounded batches and evict
+  least recently used entries. Coalesce concurrent misses per key and cap
+  upstream concurrency. Preserve [normalization](../../../apps/api/src/cache.ts),
+  the `cache:` prefix, TTL in seconds and `nocache` bypassing reads while
+  allowing successful writes.
+- When configured, use shared Redis directly. Fall back on the first timeout.
+  After three consecutive failures, pause ordinary Redis calls and probe with
+  exponential backoff and jitter. After two successful read/write probes,
+  resume shared caching and clear fallback entries. Fence late writes by
+  generation. Never replay stale data into Redis.
+- Reconsider periodic compressed snapshots only if cold-start traffic exceeds
+  budget. Limit output bytes, decoded bytes and entry count. Save reconstructible
+  hot entries with a format version, checksum and original expiry. Use one
+  writer and same-volume replacement with space for both copies. Discard
+  corrupt, excessive or expired data. The initial design refreshes on demand.
+- Revisit per-entry redb or fjall persistence only for a working set too large
+  for memory that requires disk random access. It adds expiry indices,
+  eviction, transactions, compaction and disk-space monitoring.
+
+### Commit boundary · D6
+
+| Policy | When a response can leave | Recoverable after interruption |
 | --- | --- | --- |
-| **有界 LRU（首选）** | 默认本机，Redis 故障时也可用 | 重启冷缓存。无缓存文件、磁盘清扫或数据库后台写入 |
-| 可选共享 Redis | 多实例希望减少重复回源 | 需要网络、限时和退避。离线期间各实例独立 |
-| 定期异步压缩快照 | 仅当测出冷启动回源峰值不可接受 | 有丢失最近更新的可能，需限制文件、解压大小与临时空间 |
-| redb 或 fjall 逐项持久化 | 工作集大于内存且必须支持磁盘随机访问时再评估 | 额外维护过期索引、淘汰、事务、整理和磁盘水位。当前不引入 |
+| **Periodic (selected)** | After memory accumulation. A healthy ten-second cadence yields about 8,640 batches per day. | Through the last successful commit. Slow or failed writes can lose more than one interval. |
+| Strict local (alternative) | After synchronous local group commit, before handing headers to the network. | Released responses survive a process restart if the volume survives and the filesystem and device honor sync. |
+| Strict replicated (alternative) | After synchronous replica acknowledgment. | The configured replica failure set. Wait or reject without enough replicas. Asynchronous replication can lose the tail. |
 
-- 沿用[本机 LRU](../../../apps/api/src/utils/memoryStore.ts)默认 1000 项与 32 MiB 双限。按键和值计算预算，超大项直接跳过。读时检查绝对过期时间，定时限量清理，容量不足时淘汰最久未用项。合并同键并发回源，限制上游并发。保留[原缓存](../../../apps/api/src/cache.ts)的键归一化、`cache:` 前缀、秒级 TTL 和 `nocache` 跳过读但允许成功写回的行为。
-- 配置 Redis 后直接使用共享缓存。单次超时即回退到本机，建议连续 3 次错误后暂停普通 Redis 请求，后台指数退避加抖动。连续两次读写探测成功后切回并清空降级 LRU。按代次丢弃迟到写入，不回灌过期或旧代数据。无业务上的双向同步要求。
-- 若将来需要周期快照，只同步可重建的热点子集。限定单写任务、输出字节、解压上限和条数，以同卷临时文件替换唯一快照，预留新旧两份空间。带格式版本、校验和与原始截止时间，损坏、超限或过期即丢弃。首版关闭此功能，缓存刷新由 TTL 到期后按需回源完成。
+Count ordinary responses, handled 4xx and 5xx, and `/status` itself.
+Read the previous summary before counting that status request. Normal shutdown
+adds a final flush.
 
-### 统计的提交边界（D6）
+**Atomicity.** Identify each commit by durable instance ID, writer generation
+and increasing sequence. Atomically write totals, configured hosts, coverage,
+changed second buckets, evictions and a batch digest. Check absolute timestamps
+inside reused slots. Allow one unresolved batch. Identical replay returns the
+original acknowledgment. Reject conflicting or skipped sequences. Reopen and
+compare the last sequence and digest before retrying an uncertain batch.
 
-| 保证范围 | 确认位置 | 中断后可恢复什么 |
+**Recovery.** Prefer the valid store for this instance. On first creation,
+try `requests.json` before legacy Redis and record the source transactionally.
+Expose pending history during an outage. Preserve the original on corruption,
+version conflict or writer contention and refuse readiness. Stop writes before
+exporting `all`, `hosts` and `saved_at`. On re-upgrade import fresh v2 totals
+as a new generation to avoid double counting. See [migration](../../migration-rust.md).
+
+**Strict alternative.** Enqueue each ready response before sending headers.
+Bound the queue and batch by count or maximum wait on a dedicated blocking
+writer. Neither timer authorizes release. A full queue, storage failure or
+acknowledgment timeout withdraws readiness and returns an independent 503 or
+closes the connection. Track these rejections separately to avoid recursion.
+Never silently downgrade. A disconnect after commit still counts. Client
+retries are new requests. This cannot guarantee exactly-once client delivery.
+
+**Multiple instances.** Keep one local volume and status view per instance.
+For shared history, a future PostgreSQL adapter could fence generations,
+deduplicate by instance and sequence and update totals and buckets within one
+transaction. Serialize each instance with unique constraints and a row lock.
+Aggregate separately by second with explicit missing-instance coverage.
+For host-loss protection use fsync, synchronous standbys and
+[synchronous_commit](https://www.postgresql.org/docs/current/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT).
+Test promotion of sufficiently current replicas. Never share a local database
+file across machines.
+
+## Compression, reclamation and the page cache
+
+Measure encoded bytes, reusable or returned space, and resident pages separately.
+The versions inspected were redb 5.0.1, fjall 3.1.13 and lsm-tree 3.1.10.
+
+| Question | redb | fjall |
 | --- | --- | --- |
-| **周期保存（本期默认）** | 内存累加后即可发出响应，默认沿用 v2 的 10 秒周期，健康时约 8,640 批/日 | 只恢复上次成功提交。慢盘、失败时可能丢失超过一个周期，不能称为不可丢失 |
-| 本机严格模式（备选） | 在响应头交给网络栈之前，等待本机同步组提交成功 | 在卷完好、文件系统与设备兑现同步写入的前提下，进程重启可恢复所有已放行业务响应对应的计数。无法覆盖整机丢盘 |
-| 跨机严格模式 | 等待共享存储按同步复制策略确认 | 覆盖约定副本故障。副本不足时必须等待或拒绝，异步复制存在尾段风险 |
+| What is compressed? | Copy-on-write B+ tree pages have no transparent block compression. The application can encode values. | The default [policy](https://docs.rs/fjall/latest/fjall/struct.KeyspaceCreateOptions.html#method.data_block_compression_policy) leaves L0, L1 and index blocks uncompressed. Later data levels use LZ4 unless disabled. |
+| When does deletion free space? | Pages become reusable after readers release them. Commits may trim a free tail. Interior holes can persist. Balanced moves pages and trims. Maximum also repacks entries. | Tombstones precede background SST compaction. Snapshots and references delay old-table deletion. Logs and both table generations can coexist, especially with little write traffic. |
+| What limits compaction? | [compact](https://docs.rs/redb/latest/redb/struct.Database.html#method.compact) needs exclusive mutable access. Transactions, references and savepoints can block it. Measure temporary growth during maintenance. | CPU, I/O, workspace, long snapshots and Windows file handles. Avoid forcing a full merge after every expiry pass. |
+| What lives in process? | The default [cache budget](https://docs.rs/redb/latest/redb/struct.Builder.html#method.set_cache_size) is 1 GiB. Start at 4 MiB for counters. Budget transactions, tracking and the allocator separately. The budget neither reserves memory nor caps RSS. | The default [block cache](https://docs.rs/fjall/latest/fjall/struct.DatabaseBuilder.html#method.cache_size) is 32 MiB. Include decompressed blocks, memtables, pinned indices and filters, and merge buffers. |
 
-1. **范围与顺序**。纳入 v2 原有业务路径，包含正常处理的 4xx、5xx 和 `/status`。默认在内存累加，每秒发布摘要，每 10 秒提交，正常退出补交。以下为严格模式的额外约束。生成响应后、发头前进入有界单写队列。按条数或最长等待时间合批，独立阻塞线程执行事务。严格模式的提交频率由批量与等待上限决定，1 秒摘要和 10 秒定时器都不能充当发送许可。`/status` 读取上一份已提交摘要后再记本次访问，不递归查询。
-2. **原子更新**。以持久的 `instance_id`、写者代次和递增批号标识提交。一个事务同步写总数、白名单主机累计、受影响的秒桶、覆盖信息和批次摘要，并淘汰超出保留期的桶。只改变化的槽，槽内校验绝对秒时间戳。单写者最多一批结果未决，同批同内容重放仅返回原确认，冲突或跳号拒绝。提交结果未知时先重新打开并核实最后批号和摘要，再决定原批重试，禁止盲目重复加数。
-3. **失败**。队列满、存储异常或确认超时，严格模式停止放行业务响应，撤销就绪并返回独立的 503 或关闭连接。用独立运行指标记录这种拒绝，避免再次进入同一提交链。禁止静默转为异步。已提交但连接断开的请求仍会计数，客户端重试视为新请求。此边界保证服务端放行前已记录，无法保证客户端恰好收到一次，也不覆盖进入进程前就消失的流量。
-4. **恢复**。优先恢复同一实例的有效库。仅首次迁移在空库时按 `requests.json`、旧 Redis 的顺序导入累计基数，一次事务标记来源。旧源不可达时若已有历史待导入，不得冒充新实例从零开始。损坏、版本冲突或第二个写者都保留原件并拒绝就绪。回退前停写并导出 `all/hosts/saved_at`，再次升级用最新 v2 导出开启新代次，避免重复累计。
-5. **多实例**。首版保持每实例独占本机卷与 `/status`。需要跨机共享时，增加 PostgreSQL 存储实现，在同一事务做写者代次校验、按实例和批号去重、累计和桶更新。用唯一约束和实例行锁串行化同一实例，跨实例按秒求和，明确覆盖缺失实例。若要求丢失单机仍不丢，在启用 fsync 的集群配置同步备库与 [synchronous_commit](https://www.postgresql.org/docs/current/runtime-config-wal.html#GUC-SYNCHRONOUS-COMMIT)，验证故障切换只提升足够新的副本。不得多主机共享一个本地数据库文件。全局聚合另开接口，保留原实例口径。
+Both engines use system file caching. Compressed SSTs can need fewer file pages
+while the process retains decoded blocks. Logs and merges touch other pages.
+[Windows](https://learn.microsoft.com/en-us/windows/win32/fileio/file-caching)
+and [Linux](https://www.kernel.org/doc/html/latest/admin-guide/mm/concepts.html)
+can reclaim clean pages under pressure. Dirty pages need writeback first.
+Cache limits, fsync and compaction cannot force proportional system memory
+release. Compare private memory, RSS, file cache, dirty pages, live database
+bytes, logical length and allocated disk blocks separately.
 
-## 2. 文件压缩、空间回收与页缓存
+Source references include redb [database](https://docs.rs/crate/redb/5.0.1/source/src/db.rs)
+and [try_shrink](https://docs.rs/crate/redb/5.0.1/source/src/tree_store/page_store/page_manager.rs),
+fjall [level policy](https://docs.rs/crate/fjall/3.1.13/source/src/keyspace/options.rs),
+[cache defaults](https://docs.rs/crate/fjall/3.1.13/source/src/db_config.rs) and
+[journal preallocation](https://docs.rs/crate/fjall/3.1.13/source/src/journal/writer.rs),
+and lsm-tree [decoding](https://docs.rs/crate/lsm-tree/3.1.10/source/src/table/block/mod.rs),
+[cache insertion](https://docs.rs/crate/lsm-tree/3.1.10/source/src/table/util.rs)
+and [table destruction](https://docs.rs/crate/lsm-tree/3.1.10/source/src/table/inner.rs).
 
-核查版本为 redb 5.0.1、fjall 3.1.13 和其底层 lsm-tree 3.1.10。**块编码决定写入多少字节，文件整理决定何时复用或归还空间，缓存策略决定读写过程中保留哪些页。** 三者要分开测量。
+### Windows x64 file experiment
 
-| 问题 | redb | fjall |
-| --- | --- | --- |
-| 数据能否压缩 | 默认文件后端存储写时复制 B+ 树页，未提供透明的数据块压缩策略。需要压缩值时由应用编码 | 默认特性启用 LZ4。[键空间策略](https://docs.rs/fjall/latest/fjall/struct.KeyspaceCreateOptions.html#method.data_block_compression_policy)允许分层选择。默认 L0、L1 数据块不压缩，后续层用 LZ4，索引块默认不压缩。关闭 `lz4` 后默认不压缩 |
-| 删除后何时缩小 | 旧读者释放后空页可重用，常规提交可尝试裁掉空闲尾部。中间空洞未必立即返还。`compact(Balanced)` 前移整页并截尾，`Maximum` 还重排页内条目，耗时更高 | 先写删除标记，后台合并生成新有序表文件（SST），按快照安全边界淘汰旧版本。旧表标记删除，引用释放后才尝试删文件。新旧表与日志可能共存，低写入时回收可能滞后 |
-| 整理约束 | [compact](https://docs.rs/redb/latest/redb/struct.Database.html#method.compact) 需要可变独占访问。活动读写事务、读引用、临时或持久保存点可阻止整理。安排在维护窗口，测量暂时增长 | 后台合并消耗 CPU、I/O 和工作空间。长快照可能推迟淘汰，读者仍持有的文件和 Windows 文件占用会推迟释放。避免每轮过期后强制全量合并 |
-| 进程里的缓存 | [Builder::set_cache_size](https://docs.rs/redb/latest/redb/struct.Builder.html#method.set_cache_size) 默认预算 1 GiB，不代表预占或 RSS 上限。统计库建议从 4 MiB 显式预算起测，另算事务、页跟踪和分配器 | [DatabaseBuilder::cache_size](https://docs.rs/fjall/latest/fjall/struct.DatabaseBuilder.html#method.cache_size) 默认块缓存容量 32 MiB。数据块解压后可进入缓存，另有内存表、固定索引和过滤器、合并缓冲。磁盘压缩率不能直接套到内存 |
-| 系统文件缓存 | 普通文件 I/O 仍经过系统缓存。提交同步写回不承诺清空缓存 | 同样存在。压缩的 SST 在系统层可能需要更少文件页，应用层仍可持有解压块。写日志和合并还会触碰额外文件页 |
+Give each engine 4 MiB of internal cache. Write 1,024 values of 1,024 bytes
+each with a four-byte key followed by one repeated byte. Delete 15/16 of the
+keys, leaving 64. This deliberately compressible sample illustrates mechanisms.
+The redb column measures open-file logical length. The fjall columns measure
+`Keyspace::disk_space()` for tables. **The byte counts cannot rank the engines.**
 
-[Windows 文件缓存](https://learn.microsoft.com/en-us/windows/win32/fileio/file-caching)与 [Linux 页缓存](https://www.kernel.org/doc/html/latest/admin-guide/mm/concepts.html)由操作系统管理。干净文件页可按内存压力回收，脏页需先写回。数据库不能要求系统立即压缩或驱逐全部文件页。限制库内缓存、调用 fsync 或运行 compaction 都不等于释放同等大小的系统内存。排查时分别看进程私有内存与 RSS、系统文件缓存和脏页、数据库活跃数据、文件逻辑长度与卷实际分配空间。
-
-核查源码可按下列版本定位。
-
-- [redb db.rs](https://docs.rs/crate/redb/5.0.1/source/src/db.rs) 的 `compact`、`CompactionMode`、`Builder`，以及 [page_manager.rs](https://docs.rs/crate/redb/5.0.1/source/src/tree_store/page_store/page_manager.rs) 的 `try_shrink`。
-- [fjall 默认分层策略](https://docs.rs/crate/fjall/3.1.13/source/src/keyspace/options.rs)、[块缓存默认值](https://docs.rs/crate/fjall/3.1.13/source/src/db_config.rs)、[日志预分配](https://docs.rs/crate/fjall/3.1.13/source/src/journal/writer.rs)。底层 [块解码](https://docs.rs/crate/lsm-tree/3.1.10/source/src/table/block/mod.rs)、[插入块缓存](https://docs.rs/crate/lsm-tree/3.1.10/source/src/table/util.rs)和[表文件析构](https://docs.rs/crate/lsm-tree/3.1.10/source/src/table/inner.rs)分别决定解压时点、缓存对象与旧表释放时机。
-
-### Windows x64 文件实验
-
-两库各设 4 MiB 内部缓存。写 1,024 条记录，每条值 1,024 字节，前 4 字节为键，其余重复同一字节。删除 15/16 的键，剩 64 条。此样本刻意易压缩，只用来验证机制。下表记录字节数，redb 为打开时单个文件的逻辑长度，fjall 为 `Keyspace::disk_space()` 报告的表空间，**两列口径不同，不能用来给引擎排名**。
-
-| 阶段 | redb 文件 | fjall 默认策略的表空间 | fjall 关闭数据块压缩的表空间 |
+| Stage | redb file | fjall default | fjall data compression off |
 | --- | ---: | ---: | ---: |
-| 初次提交并刷表 | 2,232,320 | 1,074,306 | 1,074,306 |
-| fjall 首次强制合并，redb 保持原样 | 2,232,320 | 33,938 | 1,074,306 |
-| 删除后，尚未再次整理 | 2,232,320 | 40,147 | 1,080,515 |
-| redb Balanced，fjall 再次合并 | 147,456 | 2,122 | 67,144 |
-| redb 继续执行 Maximum | 106,496 | — | — |
+| First commit and table flush | 2,232,320 | 1,074,306 | 1,074,306 |
+| Force first fjall merge | 2,232,320 | 33,938 | 1,074,306 |
+| After deletion, before further compaction | 2,232,320 | 40,147 | 1,080,515 |
+| redb Balanced and second fjall merge | 147,456 | 2,122 | 67,144 |
+| redb Maximum | 106,496 | — | — |
 
-- redb 保留活动读事务时返回 `TransactionInProgress`，释放后才完成整理。关闭后长度为 126,976 字节，结束时元数据写入也会改变长度。
-- fjall 若强制所有层使用 LZ4，初次刷表即为 33,938 字节。默认策略关闭数据库后，目录文件逻辑长度之和仍为 67,116,923 字节，其中 `0.jnl` 为 67,108,864 字节（64 MiB）。这是该版本日志的预分配长度，不代表物理分配量或常驻内存。实验用该版本隐藏的刷表与合并测试入口控制时序，不在生产依赖这些入口。
-- 首轮较大实验因本机磁盘余量偏低而主动中止，表中只列完整的小样本。本次未测系统页缓存实际驻留量、真实语料压缩率或后台合并稳态峰值。
+- An active redb read transaction caused `TransactionInProgress`. Compaction
+  succeeded after release. Closing changed metadata and length to 126,976 bytes.
+- LZ4 on every fjall level yielded 33,938 bytes at first flush. After closing
+  with defaults, directory logical lengths totaled 67,116,923 bytes, including
+  a preallocated 67,108,864-byte (64 MiB) `0.jnl`. Allocation and residency
+  were unmeasured. Hidden test hooks controlled flush and merge timing only.
+- Low free space ended a larger trial early. Only the complete small run is
+  shown. Real corpus compression, page residency and steady merge peaks remain
+  unmeasured.
 
-### 统计引擎选择
+### Choosing the statistics engine
 
-| 候选 | 同步持久化与主要代价 | 建议 |
-| --- | --- | --- |
-| **redb** | 单写者用 [Immediate](https://docs.rs/redb/latest/redb/enum.Durability.html) 事务同时提交总数、桶和去重信息。高频同步提交要测写放大和 P99 | 首选。固定槽覆盖、少量主机、顺序合批，不需要按键 TTL。显式调小缓存，保持读事务短，常态复用空间 |
-| fjall | 单写者用原子批次并等待 [SyncAll](https://docs.rs/fjall/latest/fjall/enum.PersistMode.html)。Buffer 不能保证断电持久性。后台合并与日志需要额外空间 | 若真实持续写入使 redb 排队超预算，再同耐久级别对比。不能只凭启用 LZ4 决定 |
-| SQLite WAL | [WAL 模式](https://www.sqlite.org/wal.html)配 `synchronous=FULL`，同一时刻一名写者。长读事务会妨碍检查点，需监控 WAL，常规 Rust 绑定增加原生 SQLite 构建或系统依赖 | 若需要 SQL 查询或运维工具可优先验证。只用于同主机，不能通过跨机器共享 WAL 目录扩展 |
+| Candidate | Durability and operating cost |
+| --- | --- |
+| **redb** | [Immediate](https://docs.rs/redb/latest/redb/enum.Durability.html) transactions fit a single writer, fixed slots, few hosts and sequential batches. Keep reads short and cache bounded. Measure write amplification and P99. |
+| fjall | Atomic batches plus [SyncAll](https://docs.rs/fjall/latest/fjall/enum.PersistMode.html) need log and merge headroom. Buffer alone cannot cover power loss. Compare at equal durability if redb queues exceed budget. |
+| SQLite | [WAL](https://www.sqlite.org/wal.html) with `synchronous=FULL` offers SQL and tooling. One host and one writer, long readers can delay checkpoints, and Rust bindings add native dependencies. |
 
-暂不引入 nyanpasu-tsdb。借鉴其单写者、内存摘要和独立存储接口即可。当前只有总数及少量配置主机，固定保留窗口已覆盖查询。压缩历史块或降采样应在数据量扩大后再评估，分钟聚合也会失去任意秒边界的精度。
+Borrow the single-writer, summary and interface patterns from nyanpasu-tsdb.
+The current fixed window needs no extra time-series engine. Revisit compressed
+history or downsampling as volume grows. Minute rollups lose second boundaries.
 
-**Windows x64 可执行文件对照（独立于上方空间实验）**。在仓库外用 `rustc 1.102.0-nightly (5f4effd57)`、MSVC、release、thin LTO、1 个代码生成单元并剥离符号。基准只读命令行并打印，两个样例都创建库、写一对短字符串、持久提交、读回断言。redb 使用默认特性，fjall 关闭默认 LZ4。记录可执行文件字节数，不计数据库文件与调试符号。
+A separate Windows x64 experiment used MSVC, `rustc 1.102.0-nightly (5f4effd57)`,
+release mode, thin LTO, one codegen unit and stripped symbols. The baseline
+read arguments and printed output. Both database examples created a store,
+wrote a short string pair, committed durably and checked the read. redb used
+defaults and fjall disabled default LZ4. Sizes exclude data and debug symbols.
 
-| 程序 | 文件字节数 | 较基准增加 |
+| Program | Executable bytes | Increase |
 | --- | ---: | ---: |
-| 基准 | 134,144 | 0 |
+| Baseline | 134,144 | 0 |
 | redb | 1,178,112 | 1,043,968 |
 | fjall | 1,428,480 | 1,294,336 |
 
-两个样例都能正常重开并读回值，同进程再次打开可写句柄均被拒绝。另测持久提交一条、保留一条未提交、调用 `process::exit` 跳过析构。重启后两库均只读回已提交项。此实验没有模拟突然断电，也不能推算最终服务体积或吞吐。
+Both reopened successfully and rejected a second writable handle in process.
+After `process::exit` bypassed destructors, only the committed entry survived.
+This measures neither power loss nor final service size or throughput. The
+experiment covered Windows x64 only. Validate native binaries on the
+[five-platform matrix](../../../.github/workflows/rust-preview.yml) and test
+cross-process locks, forced termination, disk exhaustion and reclamation.
+On Windows release transactions, iterators, stores and backups before
+[moving or deleting files](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew).
+Bound transient retries and never delete a lock to force access.
 
-两者的 Rust 实现都适合纳入[五平台矩阵](../../../.github/workflows/binary.yml)。目前只验证 Windows x64 样例，Linux x64/arm64、macOS x64/arm64 以及完整程序仍须原生编译和运行。Windows 上先释放事务、迭代器、数据库和备份句柄再移动或删除，[文件占用可能阻止删除](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew)。瞬时占用有限重试，不能通过删锁文件强开。两库都要验证跨进程冲突、杀进程重开、磁盘满与回收。
+## Why incomplete v2 windows return null
 
-## 3. 为什么未满窗口会返回 null
+The [v2 counter](../../../apps/api/src/requests/counter.ts) samples cumulative
+`C(t)` each second into `25 × 3600 + 120 = 90,120` timestamped slots.
+`C(t) − C(t−W)` lacks a starting point after slot reuse, a missed timestamp,
+a late host or a totals-only restart. A special zero for the first host
+`day_map` element cannot be generalized.
 
-[v2 的 RequestCounter](../../../apps/api/src/requests/counter.ts) 每秒把累计值 `C(t)` 存到含时间戳的环中，长度为 `25 × 3600 + 120 = 90,120`。近 W 秒使用 `C(t) − C(t−W)`。旧时间戳缺失、槽已复用、主机还没有样本时，差值没有起点。`requests.json` 只保存累计值，重启后时间环为空。主机 `day_map` 首项在整秒历史缺失时特判为 0，不能直接推广到其余字段。
+Restore 1000 at second 0, add one in each of the first seven seconds, sample
+every second without further traffic and restart after second 60.
 
-直接调用基线计数器，先恢复累计 1000，在第 0 秒采样，前 7 秒各加 1，之后每秒采样但无新增，第 60 秒后仅恢复总数。结果如下。
+| Second | Total | Measured v2 minute | Observed model |
+| --- | ---: | ---: | --- |
+| 20 | 1007 | `null` | 7 |
+| 59 | 1007 | `null` | 7 |
+| 60 | 1007 | 7 | 7 |
+| 61 after restart | 1007 | `null` | 6 in (1,61] if the first 60 seconds were saved |
 
-| 时刻 | 累计 | v2 近一分钟实测 | 建议的已观测次数 |
-| --- | ---: | ---: | ---: |
-| 第 20 秒 | 1007 | `null` | 7 |
-| 第 59 秒 | 1007 | `null` | 7 |
-| 第 60 秒 | 1007 | 7 | 7 |
-| 第 61 秒重启 | 1007 | `null` | 若已保存前 60 秒，区间 (1,61] 内为 6 |
+In another trial, start at zero, add ten and sample next at 120 seconds.
+v2 backfills second 60 with ten and reports zero for the last minute. The
+total survives but the timing is unknowable.
 
-另测第 0 秒为 0，新增 10 次后只在第 120 秒采样。v2 用下一次采样的累计值补齐所有漏采点，第 60 秒被补成 10，近一分钟结果为 0。总量正确，事件发生在哪一分钟已经无法推断。
+| Approach after seven requests in 20 seconds | Result and limitation |
+| --- | --- |
+| Require a complete window | `null` until enough history exists. |
+| Replace missing output with zero | Loses seven requests. Zeroing the missing baseline instead includes 1000 historical requests. |
+| Count since startup | 7, but restarts and interior gaps lose older observations. |
+| Extrapolate | About 21. Bursts magnify error and [rate extrapolation](https://prometheus.io/docs/prometheus/latest/querying/functions/#increase) can return fractions. |
+| Calendar buckets | Possibly fewer than seven. Sliding windows need partial edges. Proration assumes uniform arrivals. |
+| **Persistent seconds and coverage** | 7 with 20/60 seconds observed. Preserves arbitrary second boundaries across restarts at the cost of storage and recovery logic. |
 
-### 可选算法
+[Filling nulls](https://docs.influxdata.com/influxdb/v2/query-data/flux/fill/)
+cannot recreate missing observations.
 
-| 方法 | 只观察 20 秒、收到 7 次 | 代价 |
-| --- | --- | --- |
-| 严格完整窗口 | `null` | 保留 v2 未知语义，重启恢复环后可减少空值，首次仍需等待 |
-| 对缺失结果一律填 0 | 0 | 会吞掉已经观察到的 7 次。若把缺失的累计起点置零，反而会把历史 1000 次也算进来 |
-| 仅统计已有区间 | 7 | 首次启动直观，若只记进程启动时间，重启和中间断档仍会漏计已有历史 |
-| 按已知速率外推 | 约 21 | 猜测缺失流量，突发请求会放大误差。[Prometheus increase](https://prometheus.io/docs/prometheus/latest/querying/functions/#increase) 等外推方法也可能得到小数 |
-| 固定自然分钟或小时桶 | 取当前桶可能少于 7 | 边界重置，跨分钟的最近 60 秒需要首尾子桶。按比例折算首尾桶依赖流量均匀假设 |
-| **持久化秒桶 + 观测范围（建议）** | 7，覆盖 20/60 秒 | 支持跨重启的任意秒边界，区分已知零流量与无样本。增加磁盘写入与恢复逻辑 |
+### Observed windows · D5
 
-[填充空值与补出缺失窗口](https://docs.influxdata.com/influxdb/v2/query-data/flux/fill/)是两个问题。选择秒桶能保留观测结果，不能创造从未记录的流量。
-
-### 计算、恢复与契约（D5）
-
-1. **归桶**。每个实例的总数及配置允许的主机独立统计。严格模式将批内记录按响应就绪时刻归桶，提交后才发布相应摘要。异步模式在秒边界交换累加值。用 Unix 秒标记桶尾 `s`，代表 `(s−1,s]`。请求回报被合并或调度停顿时，只能精确到实际归集粒度。确无独立时间戳的长间隔归集量落入恢复采样秒，空缺秒标为未知，不均摊。单调时钟负责调度，墙钟倒退时不重写旧秒，标记时钟异常并在重建时间基准后恢复。
-2. **查询**。桶保存新增量 `d(s)` 和是否观测。对 `(t−W,t]` 求已记录增量之和，另计覆盖秒数。用两个前缀和做区间差，环内保留最老桶之前的基值。导入的历史总数只进入累计数。连续完整覆盖时与 v2 的差值相同。对一个总数加 6 个主机，仅 7 列 u64 秒增量约 4.81 MiB，另计时间戳、覆盖、前缀与数据库开销。
-3. **图表**。`past_minute/hour/day` 分别用 60、3600、86400 秒。`day_map[i]` 使用 `(t−(i+1)×3600,t−i×3600]`，共 24 项，最新在前。`all.five_minutes_map` 改用 60 秒宽度、共 5 项。主机仍无分钟图，按 `LIMITED_HOSTS` 筛选有请求的主机。可验证 `sum(day_map) = past_day`。
-4. **恢复**。保留最近 90,120 秒，校验代次、桶时间和检查点序号后重建前缀。跨重启保留可验证的旧桶，停机和崩溃未提交区间记作未知，超过保留期只恢复累计数。无请求但采样正常的一秒是已知的 0。新加入的主机从启用时开始覆盖，移除再加入不能继承缺口。
-5. **响应**。本期采用 `observed` 模式对现有数值和图表项统一返回非负整数，无可用桶时返回 0。普通响应不加字段。建议显式请求 `/status?coverage=1` 时附加 `requests.coverage`，按 `all` 和 `hosts` 同构给出各窗口、各图表项的已观测秒数。由此能区分 0/60、20/60 和 60/60 秒覆盖。监控按覆盖率筛选完整窗口。`legacy` 仅作基线对照。
-6. **兼容验证**。[计数单测](../../../apps/api/test/unit/request-counter.test.mjs) 明确要求首次缺值、迟到主机、漏采补值等旧行为。保留原断言作为 `legacy` 对照，另建 `observed` 分组。[路由测试](../../../apps/api/test/blackbox_http/routes.test.mjs) 只检查部分字段存在，[响应快照](../../../apps/api/test/blackbox_http/snapshots.test.mjs) 排除了 `requests`，[重启黑盒](../../../apps/api/test/blackbox_http/requests.test.mjs) 主要断言总数。现有测试通过仍不足以证明时间窗口正确。
+1. Bucket global and configured host counts independently. Unix second `s`
+   represents `(s−1,s]`. Periodic mode swaps accumulators at sample boundaries.
+   Attribute an undated delayed aggregate to the resumed sample and mark the
+   gap unknown. Never spread it uniformly. A strict writer would group by
+   response readiness and publish after commit. Schedule with monotonic time.
+   On clock rollback flag the anomaly and rebase without overwriting old seconds.
+2. Store deltas and observation flags. Sum both over `(t−W,t]` using two
+   prefix differences and the base preceding the oldest slot. Imported totals
+   stay outside windows. Complete coverage matches v2. Seven columns of u64
+   deltas for global plus six hosts cost about 4.81 MiB before timestamps,
+   coverage, prefix sums and storage overhead.
+3. Use 60, 3600 and 86400 seconds for `past_minute`, `past_hour` and `past_day`.
+   `day_map[i]` spans `(t−(i+1)×3600,t−i×3600]` for 24 newest-first entries.
+   Require `sum(day_map) = past_day`. Only `all.five_minutes_map` has five
+   60-second entries. Filter hosts by `LIMITED_HOSTS` and positive traffic.
+4. Validate generation, timestamps and checkpoint sequence before rebuilding
+   prefixes for the last 90,120 seconds. Retain verifiable buckets through
+   restarts. Downtime and uncommitted tails stay unknown. Recover only totals
+   beyond retention. A sampled idle second is a known zero. A new or re-added
+   host receives coverage only while enabled.
+5. Return nonnegative integers including zero for uncovered entries.
+   `/status?coverage=1` adds `requests.coverage` mirroring `all` and `hosts`
+   with observed seconds per window and chart entry. Default responses keep
+   their shape. Monitoring can distinguish 0/60, 20/60 and 60/60 coverage.
+6. Keep [legacy assertions](../../../apps/api/test/unit/request-counter.test.mjs)
+   for initial gaps, late hosts and backfill. Test observed behavior separately.
+   [Routes](../../../apps/api/test/blackbox_http/routes.test.mjs) check selected
+   fields, [snapshots](../../../apps/api/test/blackbox_http/snapshots.test.mjs)
+   omit `requests` and [restart tests](../../../apps/api/test/blackbox_http/requests.test.mjs)
+   emphasize totals. They cannot establish window correctness alone.

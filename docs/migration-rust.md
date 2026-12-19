@@ -1,17 +1,29 @@
-# 从 v2 迁移到 Rust 版的配置变更
+# Migrate from v2 to the Rust preview
 
-**破坏性变更**。进程环境与配置文件旁的 `.env` 统一使用 `HITOKOTO_` 前缀，层级用双下划线 `__` 分隔，字段名中的单下划线保持不变。Rust 版忽略无前缀的旧键，不自动迁移环境变量。原有 YAML 的层级和字段名保持不变。
+**Rename environment variables before starting the preview.** Rust ignores
+unprefixed v2 overrides. Losing `server.hosts` can expose the service on every
+interface. Losing `sentences.local_dir` can send an offline installation to a
+remote mirror. Check the service manager, Compose file, container environment
+and the `.env` next to your chosen configuration file.
 
-升级前先核对服务管理器、Compose、容器环境和 `.env`。**旧的 `server.hosts` 失效后，缺省会监听所有网卡。** 旧的 `sentences.local_dir` 失效也可能使离线部署改用远程句库。应先改名再启动，并检查实际监听地址、端口及句库来源。
+Keep a backup of the v2 executable, configuration, environment and data.
+Rehearse the change on a copy with its own port. Stop the active writer before
+copying live data, migrating totals or switching versions. The NetEase Cloud
+Music extension and telemetry transport are unavailable in this preview.
 
-| v2 环境变量 | Rust 版环境变量 | 示例值 |
+## Map environment variables
+
+YAML keeps its nesting and field names. Prefix process and `.env` overrides with
+`HITOKOTO_`, separate levels with `__` and keep single underscores within names.
+
+| v2 variable | Rust variable | Example |
 | --- | --- | --- |
 | `server.hosts` | `HITOKOTO_SERVER__HOSTS` | `127.0.0.1,::1` |
 | `server.port` | `HITOKOTO_SERVER__PORT` | `8000` |
 | `server.compress_body` | `HITOKOTO_SERVER__COMPRESS_BODY` | `true` |
 | `workers` | `HITOKOTO_WORKERS` | `2` |
 | `api_name` | `HITOKOTO_API_NAME` | `sh-01` |
-| `dev` 或 `DEV` | `HITOKOTO_DEV` | `false` |
+| `dev` or `DEV` | `HITOKOTO_DEV` | `false` |
 | `json_logging` | `HITOKOTO_JSON_LOGGING` | `true` |
 | `sentences.local_dir` | `HITOKOTO_SENTENCES__LOCAL_DIR` | `/srv/sentences` |
 | `sentences.sync_cron` | `HITOKOTO_SENTENCES__SYNC_CRON` | `1 */30 * * * *` |
@@ -20,7 +32,8 @@
 | `redis.host` | `HITOKOTO_REDIS__HOST` | `redis` |
 | `redis.port` | `HITOKOTO_REDIS__PORT` | `6379` |
 
-例如，从仓库根目录用本地句库启动时，下面这些设置可以写到 `config.yml` 同目录下的 `.env`。
+For a local test, place this `.env` beside the selected `config.yml` and run
+from the repository root. Replace the fixture path for a deployment.
 
 ```dotenv
 HITOKOTO_SERVER__HOSTS=127.0.0.1
@@ -30,15 +43,57 @@ HITOKOTO_REQUESTS__HOSTS='["v1.hitokoto.cn","api.hitokoto.cn"]'
 HITOKOTO_DEV=false
 ```
 
-- 主机列表支持逗号分隔或 JSON 字符串数组。JSON 元素要用双引号。数组整体替换，`[]` 清空已有列表。空监听列表表示所有网卡，空统计列表仍会统计全局请求量。
-- 布尔字段接受 `true`、`false`、`1`、`0`。整数字段按各自类型校验范围。文本字段保留原文，包括前导零。取消覆盖请删除环境变量，字符串 `undefined` 不再充当删除标记。Redis 凭据只通过受保护的配置或环境提供。
-- CLI 保留 `-c/--config_file`、`-D/--dev`、`-v/--version`、`-h/--help` 和停服操作 `--export-requests`、`--import-requests`。旧 Rust 开发版的 `--server.port 8010` 等任意配置项参数会报错退出。请改用 YAML 或 `HITOKOTO_SERVER__PORT=8010`。关闭开发模式使用 `HITOKOTO_DEV=false`。
-- 从高到低依次采用进程环境、显式 `-D`、同目录 `.env`、YAML、内置默认值。`HITOKOTO_DATA_DIR`、`HITOKOTO_NO_UPDATE_CHECK`、`HITOKOTO_BANNER` 和 `HITOKOTO_TEST_*` 独立于这套覆盖规则，只在相应进程环境中生效。
-- [v2 部署页](https://developer.hitokoto.cn/sentence/deploy.html) 的 Compose 示例仍使用旧键。回退到 v2 时恢复对应版本的环境变量。统计历史的迁移和回退另见[开发指南](development/README.md)。
+- Both host lists accept comma-separated values or JSON arrays of double-quoted
+  strings. Arrays replace the entire list. An empty `server.hosts` binds all
+  interfaces. An empty `requests.hosts` still counts global traffic.
+- Booleans accept `true`, `false`, `1` and `0`. Integers must fit the field's
+  range. Text preserves leading zeros. Remove a variable to clear an override.
+  The literal `undefined` no longer removes a setting. Keep Redis credentials
+  in protected configuration or environment variables.
+- Select the file with `-c/--config_file`. In descending precedence, settings
+  come from the process environment, explicit `-D/--dev`, adjacent `.env`,
+  YAML and built-in defaults. Use `HITOKOTO_DEV=false` to force production mode.
+  `HITOKOTO_DATA_DIR`, `HITOKOTO_NO_UPDATE_CHECK`, `HITOKOTO_BANNER` and
+  `HITOKOTO_TEST_*` are separate process controls.
+- The CLI also accepts `-v/--version`, `-h/--help` and the two offline commands
+  below. Arbitrary switches such as `--server.port 8010` fail at startup.
+  Use `HITOKOTO_SERVER__PORT=8010` or edit the YAML instead.
 
-## 为 config.yml 启用补全和校验
+## Switch versions and verify history
 
-把 [config.schema.json](../crates/hitokoto-api/config.schema.json) 放在 `config.yml` 旁边。使用支持 [YAML Language Server](https://github.com/redhat-developer/yaml-language-server#using-a-modeline) 的编辑器时，将下面的注释放在文件首行。也可以直接复制 [Rust 配置示例](../crates/hitokoto-api/config.example.yml)，示例中的本地句库路径以仓库根目录为工作目录。
+1. Stop v2. Preserve `sentences/` and `requests.json` in the data directory.
+   Point `HITOKOTO_DATA_DIR` to it. On first creation of `requests.redb` the
+   service imports the JSON totals. Repair invalid JSON before retrying.
+   Historical totals never populate recent windows.
+2. If JSON is absent and `redis.host` is set, the service reads two legacy
+   keys in the background. It honors `redis.port`, `redis.database`,
+   `redis.username` and `redis.password`. During an outage quotes still work,
+   and `/status` reports local totals with `X-Hitokoto-History: pending`.
+   Restore connectivity and restart. The importer merges the old baseline
+   with new requests and records completion in the same transaction.
+3. Check the actual listener, port, bundle source, `/ping`, `/` and `/status`
+   before routing traffic. Compare totals with v2 and wait for any pending
+   import to finish. Recalibrate memory alerts for process RSS in MiB.
+   See [status and persistence](development/README.md#status-and-persistence).
+
+## Roll back safely
+
+Stop Rust cleanly and keep the same `HITOKOTO_DATA_DIR`. Run
+`hitokoto-api --export-requests` and verify success before starting v2.
+A pending Redis import blocks export. Restore the v2 configuration and
+environment, including its original [Compose keys](https://developer.hitokoto.cn/sentence/deploy.html).
+
+To return to Rust, stop v2 and run `hitokoto-api --import-requests` with the
+latest `requests.json` before restarting. This replaces absolute totals and
+rejects decreases. Both commands work offline without listeners or bundle sync.
+Retain the original files if a lock, format or corruption error occurs.
+
+## Enable editor validation
+
+Place [config.schema.json](../crates/hitokoto-api/config.schema.json) beside
+`config.yml`. Copy the [example](../crates/hitokoto-api/config.example.yml)
+or add this first-line comment in a
+[YAML Language Server editor](https://github.com/redhat-developer/yaml-language-server#using-a-modeline).
 
 ```yaml
 # yaml-language-server: $schema=./config.schema.json
@@ -47,6 +102,9 @@ server:
   port: 8000
 ```
 
-路径相对于 YAML 文件。支持内联关联的编辑器也可使用顶层字段 `$schema: ./config.schema.json`。服务启动时无需读取 Schema。
-
-Schema 面向 Rust 版 YAML，建议使用原生整数、布尔值和数组。需要保留前导零的文本请加引号，例如 `api_name: '00123'`。编辑器会标出拼错的键以及仅供 v2 使用的字段。为兼容旧文件，程序仍忽略未知字段。环境变量和 `.env` 继续按上文的文本规则解析。
+The path is relative to the YAML file. Editors that support inline association
+can also use a top-level `$schema: ./config.schema.json`. The server does not
+load the schema. Use native integers, booleans and arrays in YAML. Quote text
+such as `api_name: '00123'`. Editors flag misspellings and v2-only fields even
+though the runtime ignores unknown fields for compatibility. Environment values
+still follow the text rules above.
