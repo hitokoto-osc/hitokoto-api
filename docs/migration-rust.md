@@ -14,7 +14,7 @@ Music extension and telemetry transport are unavailable in this preview.
 ## Move a container deployment
 
 The v3.0 preview currently keeps the crate version at `2.0.0`. Identify test
-images by their build commit and variant. After cutover, `master`
+images by their build commit and variant. After cutover, `main`
 builds update `hitokoto/api:alpha` and `hitokoto/api:alpha-alpine`. Keep
 your v2 digest for rollback before a stable Rust release updates `release`
 and `latest`. A preview tag leaves all Docker Hub tags alone.

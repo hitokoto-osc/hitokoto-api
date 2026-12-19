@@ -15,7 +15,7 @@
   <a href="https://github.com/hitokoto-osc/hitokoto-api/issues/new">Report an issue</a>
 </p>
 
-[![Node.js CI](https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/node.js.yml/badge.svg?branch=master)](https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/node.js.yml)
+[![Node.js CI](https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/node.js.yml/badge.svg?branch=main)](https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/node.js.yml)
 [![Rust CI](https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust.yml/badge.svg?branch=rewrite%2Frust)](https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust.yml)
 
 ![Hitokoto API screenshot](./img/screenshot.png)
@@ -130,7 +130,7 @@ mount path. Use a new volume for preview tests.
 
 See [native image builds, checks and tags](docs/spec/2026-12-18-rust-rewrite/tasks.md#preview-containers)
 for local commands. PRs and preview tags never push images. After cutover,
-successful `master` pushes update `hitokoto/api:alpha` and `hitokoto/api:alpha-alpine`.
+successful `main` pushes update `hitokoto/api:alpha` and `hitokoto/api:alpha-alpine`.
 Only a stable GitHub Release can move `latest`, `latest-alpine` or `release`.
 The Rust crate still reports `2.0.0` until the separate version change.
 

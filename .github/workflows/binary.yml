@@ -7,7 +7,7 @@ name: Binary
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [main]
   workflow_call:
     inputs:
       ref:
