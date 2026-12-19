@@ -265,9 +265,19 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
+          # Save the user search order before create-keychain can change it.
+          # macOS Bash lacks mapfile. Read one quoted path per line, including spaces.
+          original=()
+          paths=$(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
+          while IFS= read -r path; do
+            if [[ -n $path ]]; then original+=("$path"); fi
+          done <<< "$paths"
           tmp=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXX")
           keychain="$tmp/signing.keychain-db"
           cleanup() {
+            if (( ${#original[@]} )); then
+              security list-keychains -d user -s "${original[@]}" || echo "::warning::Could not restore keychain search list"
+            fi
             security delete-keychain "$keychain" || true
             rm -rf "$tmp"
           }
@@ -278,6 +288,10 @@ jobs:
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$tmp/AuthKey.p8"
           unset APPLE_CERTIFICATE_BASE64 APPLE_API_KEY_BASE64
           security create-keychain -p "$password" "$keychain"
+          # codesign also consults the user search list with --keychain.
+          search=("$keychain")
+          if (( ${#original[@]} )); then search+=("${original[@]}"); fi
+          security list-keychains -d user -s "${search[@]}"
           security set-keychain-settings -lut 3600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
           security import "$tmp/identity.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
@@ -285,6 +299,11 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
           identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2}')
           [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
+          if ! security find-identity -v -p codesigning |
+            awk -v expected="$identity" 'toupper($2) == toupper(expected) { found = 1 } END { exit !found }'; then
+            echo "::error::Imported Developer ID identity is missing from the user search list"
+            exit 1
+          fi
 
           for platform in x64 arm64; do
             file="input/hitokoto-api-darwin-$platform"
