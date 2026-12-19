@@ -2,7 +2,7 @@ name: Rust Docker alpha
 
 on:
   push:
-    branches: [master]
+    branches: [main]
 
 permissions:
   contents: read

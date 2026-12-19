@@ -489,15 +489,16 @@ for HTTP drain and the last counter commit. See [container migration](../../migr
 
 #### Image publication at cutover
 
-The [master workflow](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
+The [push workflow for `main`](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
 and [stable release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
 call the same [native image pipeline](../../../.github/workflows/rust-images.yml).
-Their triggers take effect at the master cutover. The table lists tags under
-`hitokoto/api`. Keep the previous v2 digests and volume backups before switching.
+Both workflows take effect once the default branch `main` contains the Rust rewrite.
+The table lists tags under `hitokoto/api`. Keep the previous v2 digests and
+volume backups before switching.
 
 | Event after cutover | Debian | Alpine |
 | --- | --- | --- |
-| Successful push build on `master` | `alpha` | `alpha-alpine` |
+| Successful push build on `main` | `alpha` | `alpha-alpine` |
 | Published stable GitHub Release for a validated `vX.Y.Z` tag | `<tag>`, `latest`, `release` | `<tag>-alpine`, `latest-alpine` |
 | Pull request, tag push alone, draft, prerelease or preview | No push | No push |
 
@@ -508,7 +509,7 @@ checks that both indexes contain precisely Linux amd64 and arm64. Relevant PRs
 exercise assembly without a registry login. The separate publishing job
 downloads the verified layouts and copies all manifests with digest preservation.
 
-Before publishing alpha, recheck the current master head against the tested SHA.
+Before publishing alpha, verify that `main` still points to the tested SHA.
 For a stable release, require a tag matching the crate version on the released
 commit. Recheck release state and the tag target before copying version tags.
 Only GitHub's current latest stable release may move the floating aliases.

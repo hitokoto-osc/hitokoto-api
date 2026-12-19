@@ -9,7 +9,7 @@ on:
         required: true
   # Rehearse native export and multi-platform assembly without login.
   pull_request:
-    branches: [master, rewrite/rust]
+    branches: [main, rewrite/rust]
     paths:
       - .github/workflows/deploy_to_dockerhub_*.yml
       - .github/workflows/rust-images.yml
@@ -99,7 +99,7 @@ jobs:
   publish:
     needs: assemble
     if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/master' && !github.event.deleted) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted) ||
       (github.event_name == 'release' && github.event.action == 'released' &&
        !github.event.release.draft && !github.event.release.prerelease)
     runs-on: ubuntu-24.04
@@ -132,9 +132,9 @@ jobs:
           trap 'skopeo logout docker.io' EXIT
 
           if [[ $GITHUB_EVENT_NAME == push ]]; then
-            head=$(gh api "$repo/commits/master" --jq '.sha')
+            head=$(gh api "$repo/commits/main" --jq '.sha')
             if [[ $head != "$GITHUB_SHA" ]]; then
-              echo "Skipping superseded master commit."
+              echo "Skipping superseded commit on main."
               exit 0
             fi
             publish debian alpha
