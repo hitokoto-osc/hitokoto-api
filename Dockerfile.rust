@@ -1,0 +1,13 @@
+# Build with a context containing only the native Linux release binary named hitokoto-api.
+FROM ubuntu:24.04
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -o 10001 -g 10001 /data
+COPY --chmod=0555 hitokoto-api /usr/local/bin/hitokoto-api
+ENV HITOKOTO_DATA_DIR=/data HITOKOTO_NO_UPDATE_CHECK=1
+WORKDIR /data
+USER 10001:10001
+VOLUME ["/data"]
+EXPOSE 8000
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/usr/local/bin/hitokoto-api"]
