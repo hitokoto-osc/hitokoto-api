@@ -31,7 +31,7 @@ jobs:
         run: |
           cargo run --locked --manifest-path tools/banner-assets/Cargo.toml --target-dir target/banner-assets -- --check
           python3 tools/test-banner.py ./target/debug/hitokoto-api
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Offline HTTP, persistence, startup recovery and hot updates
