@@ -1,16 +1,18 @@
-node_modules/
-config.json
-logs/*.log
-.nyc_output/
-coverage/
-*.log
-*.dll
+/target/
+/tools/banner-assets/target/
+/data/
 **/config.json
 **/config.yml
+.env
+*.log
+__pycache__/
+.venv/
+.ruff_cache/
 .vscode/
-.idea
+.idea/
 
-
-
+# Keep generated files from older checkouts out of commits.
+node_modules/
 dist/
-/target/
+coverage/
+.nyc_output/

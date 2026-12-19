@@ -23,9 +23,9 @@ Retain the first error.
 
 ## Cache and storage contracts
 
-The [v2 primary](../../../apps/api/src/http/primary.ts) saves ordinary totals
+The [v2 primary](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/http/primary.ts) saves ordinary totals
 to `requests.json`. Only migration reads `cache:requests` and
-`cache:requests:hosts` via `Cache.get`. The [v2 counter](../../../apps/api/src/requests/counter.ts)
+`cache:requests:hosts` via `Cache.get`. The [v2 counter](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/requests/counter.ts)
 keeps its ring in memory. Rust keeps a one-time importer. Eviction, TTL and
 cache resets cannot erase live counters.
 
@@ -39,11 +39,11 @@ cache resets cannot erase live counters.
 The music extension remains deferred. The proposed default is a bounded local
 LRU, with optional Redis for shared workloads.
 
-- Follow the [v2 memory store](../../../apps/api/src/utils/memoryStore.ts)
+- Follow the [v2 memory store](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/utils/memoryStore.ts)
   limits of 1000 entries and 32 MiB, counting keys and values. Skip oversized
   entries, check absolute expiry on read, sweep in bounded batches and evict
   least recently used entries. Coalesce concurrent misses per key and cap
-  upstream concurrency. Preserve [normalization](../../../apps/api/src/cache.ts),
+  upstream concurrency. Preserve [normalization](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/cache.ts),
   the `cache:` prefix, TTL in seconds and `nocache` bypassing reads while
   allowing successful writes.
 - When configured, use shared Redis directly. Fall back on the first timeout.
@@ -196,7 +196,7 @@ Bound transient retries and never delete a lock to force access.
 
 ## Why incomplete v2 windows return null
 
-The [v2 counter](../../../apps/api/src/requests/counter.ts) samples cumulative
+The [v2 counter](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/requests/counter.ts) samples cumulative
 `C(t)` each second into `25 × 3600 + 120 = 90,120` timestamped slots.
 `C(t) − C(t−W)` lacks a starting point after slot reuse, a missed timestamp,
 a late host or a totals-only restart. A special zero for the first host
@@ -254,9 +254,9 @@ cannot recreate missing observations.
    `/status?coverage=1` adds `requests.coverage` mirroring `all` and `hosts`
    with observed seconds per window and chart entry. Default responses keep
    their shape. Monitoring can distinguish 0/60, 20/60 and 60/60 coverage.
-6. Keep [legacy assertions](../../../apps/api/test/unit/request-counter.test.mjs)
+6. Keep [legacy assertions](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/test/unit/request-counter.test.mjs)
    for initial gaps, late hosts and backfill. Test observed behavior separately.
-   [Routes](../../../apps/api/test/blackbox_http/routes.test.mjs) check selected
-   fields, [snapshots](../../../apps/api/test/blackbox_http/snapshots.test.mjs)
-   omit `requests` and [restart tests](../../../apps/api/test/blackbox_http/requests.test.mjs)
+   [Routes](../../../tests/test_http.py) check selected
+   fields, [snapshots](../../../tests/test_http.py)
+   omit `requests` and [restart tests](../../../tests/test_runtime.py)
    emphasize totals. They cannot establish window correctness alone.

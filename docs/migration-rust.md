@@ -6,6 +6,7 @@ interface. Losing `sentences.local_dir` can send an offline installation to a
 remote mirror. Check the service manager, Compose file, container environment
 and the `.env` next to your chosen configuration file.
 
+See [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node) for the v2 source.
 Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
@@ -14,7 +15,7 @@ Music extension and telemetry transport are unavailable in this preview.
 ## Move a container deployment
 
 The v3.0 preview currently keeps the crate version at `2.0.0`. Identify test
-images by their build commit and variant. After cutover, `main`
+images by their build commit and variant. Successful `main`
 builds update `hitokoto/api:alpha` and `hitokoto/api:alpha-alpine`. Keep
 your v2 digest for rollback before a stable Rust release updates `release`
 and `latest`. A preview tag leaves all Docker Hub tags alone.
@@ -61,7 +62,7 @@ from the repository root. Replace the fixture path for a deployment.
 ```dotenv
 HITOKOTO_SERVER__HOSTS=127.0.0.1
 HITOKOTO_SERVER__PORT=8010
-HITOKOTO_SENTENCES__LOCAL_DIR=packages/test-fixtures/bundle/v1.0.1
+HITOKOTO_SENTENCES__LOCAL_DIR=tests/fixtures/bundle/v1.0.1
 HITOKOTO_REQUESTS__HOSTS='["v1.hitokoto.cn","api.hitokoto.cn"]'
 HITOKOTO_DEV=false
 ```

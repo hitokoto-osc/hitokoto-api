@@ -30,7 +30,7 @@ def run(directory, *, cols=88, rows=18, reply=None, piped=False,
     settings = {
         "HITOKOTO_DATA_DIR": directory,
         "HITOKOTO_NO_UPDATE_CHECK": "1",
-        "HITOKOTO_SENTENCES__LOCAL_DIR": "packages/test-fixtures/bundle/v1.0.1",
+        "HITOKOTO_SENTENCES__LOCAL_DIR": "tests/fixtures/bundle/v1.0.1",
         "HITOKOTO_SERVER__HOSTS": "127.0.0.1",
         "HITOKOTO_SERVER__PORT": "0",
         "HITOKOTO_WORKERS": "2",

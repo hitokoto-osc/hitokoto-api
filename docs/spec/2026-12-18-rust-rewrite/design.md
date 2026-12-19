@@ -71,7 +71,7 @@ time as the last reader releases each old index.
 
 ### Select a row
 
-1. Match the [v2 index](../../../packages/sentence-store/src/sentence-index.ts).
+1. Match the [v2 index](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/packages/sentence-store/src/sentence-index.ts).
    Stable-sort each category by `(length, id)` using the supplied length.
    `offsets[L]` locates the first row of length at least L. Inclusive bounds
    become `[offsets[min], offsets[max+1])` after validating the range and cap
@@ -94,7 +94,7 @@ time as the last reader releases each old index.
 
 ### Keep the v2 wire format
 
-[Parameter handling](../../../apps/api/src/controllers/hitokoto/entry.ts)
+[Parameter handling](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/controllers/hitokoto/entry.ts)
 preserves ordered duplicate keys and JavaScript `parseInt(String(value))`.
 Clamp invalid or negative minima to zero. A maximum must exceed the minimum
 and be at most 1000, otherwise reset it to 30. Check for an inverted interval
@@ -102,11 +102,11 @@ and be at most 1000, otherwise reset it to 30. Check for an inverted interval
 and maximum of 10 produce 400. Inverted ranges and no matches have distinct
 messages with `status`, `message`, `data: []` and `ts`.
 
-Follow [v2 serialization](../../../apps/api/src/controllers/hitokoto/_utils.ts)
+Follow [v2 serialization](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/controllers/hitokoto/_utils.ts)
 for JSON, text and JS. Unknown or repeated `encode` falls back to JSON.
 Escape the sentence and `select` independently as JSON strings in JS.
 `callback=cb` wraps the serialized string with the original leading and trailing
-semicolons. [Raw snapshots](../../../apps/api/test/blackbox_http/__snapshots__/snapshots.test.mjs.snap)
+semicolons. [Raw snapshots](../../../tests/fixtures/responses.json)
 fix key order, escaping, MIME, charset and whitespace.
 
 ## Parser and mirror boundary
@@ -146,7 +146,7 @@ failure. The parser reads and validates bundles.
    with the same bundle version. Write original decompressed bytes exactly
    once. Reject traversal, escaping links, duplicate destinations and manifest
    collisions.
-5. **Bound I/O.** Match [v2 limits](../../../packages/sentence-store/src/config.ts)
+5. **Bound I/O.** Match [v2 limits](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/packages/sentence-store/src/config.ts)
    of 64 MiB per decompressed file and 30 seconds per HTTP request through
    the last chunk. Enforce both while streaming. Separate connect and read
    timeouts cannot enforce the overall deadline. Validate the parser's 16 KiB
@@ -167,7 +167,7 @@ per category. Stale or cancelled workers cannot write pointers.
 
 ## Commit and recovery
 
-Keep the [v2 disk format](../../../packages/sentence-store/src/snapshot.ts).
+Keep the [v2 disk format](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/packages/sentence-store/src/snapshot.ts).
 `sentences/current` contains JSON with `dir` such as
 `snapshots/1.0.1401-<updated_at>`, plus `bundle_version`, `updated_at`,
 `protocol_version`, `integrity` and `committed_at`. Hold the OS exclusive lock
@@ -222,7 +222,7 @@ collect ← ArcSwap.store ← replace current ← install in snapshots/
 | --- | --- |
 | D1 · Workers | `workers=0` selects threads automatically. Positive values set Tokio workers. `primary` and `shared` use the same single process. Reject `reuseport` as the standalone v2 executable does. Validate and warn on ineffective `reload_jitter_ms`. Linux Node parity would require platform sockets and tests. |
 | D2 · Shared disk | One writer per directory. External pointer replacement would require polling, cross-process locking and coordinated cleanup. |
-| D3 · Music cache | Defer `/nm/*`. Future bounded memory fallback would replace [v2's repeated-error exit](../../../apps/api/src/utils/cache.ts). Discard fallback entries on Redis recovery. Accept cold starts, temporary divergence and extra upstream traffic. Consider compressed snapshots only if measured load justifies them. |
+| D3 · Music cache | Defer `/nm/*`. Future bounded memory fallback would replace [v2's repeated-error exit](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/src/utils/cache.ts). Discard fallback entries on Redis recovery. Accept cold starts, temporary divergence and extra upstream traffic. Consider compressed snapshots only if measured load justifies them. |
 | D4 · Memory | Report process RSS as numeric MiB in `server_status.memory.usage`. Rebaseline alerts because v2 summed Node memory fields. |
 | D5 · History | Use observed counts, zero for uncovered buckets and opt-in coverage. Keep legacy `null` behavior in comparison tests. |
 | D6 · Durability | Respond after in-memory accumulation. Batch into local redb every ten seconds by default and flush on normal exit. A crash can lose more than ten seconds on a failing disk. Surviving disk loss requires replicated storage. |

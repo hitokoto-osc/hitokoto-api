@@ -5,10 +5,8 @@ share an immutable sentence index. Each request takes one snapshot. Background
 sync publishes a candidate only after verification and commit. A separate
 writer batches request statistics into redb every ten seconds by default.
 
-The rewrite started from `cf5f71708622a12281c2e0178867dc654aee1b33`.
-Use [apps/api](../../apps/api) and [sentence-store](../../packages/sentence-store)
-as v2 references. The [v2 upgrade guide](../migration-2.0.md) and
-[release notes](../release-notes-2.0.0.md) are in Chinese.
+For the v2 source and toolchain, see [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node).
+The [migration guide](../migration-rust.md) covers data and configuration changes.
 
 ## Choose a guide
 
@@ -34,7 +32,7 @@ integrity policy.
 ```sh
 cargo build --locked
 HITOKOTO_DATA_DIR="$PWD/target/local-data" \
-HITOKOTO_SENTENCES__LOCAL_DIR=packages/test-fixtures/bundle/v1.0.1 \
+HITOKOTO_SENTENCES__LOCAL_DIR=tests/fixtures/bundle/v1.0.1 \
 HITOKOTO_SERVER__HOSTS=127.0.0.1 ./target/debug/hitokoto-api
 ```
 
@@ -83,6 +81,24 @@ Keystrokes can race late replies. Use `halfblock`, `plain` or `off` to prevent
 queries. Windows uses passive detection. SSH and multiplexers get no images
 or queries.
 
+## Test the executable
+
+Use Python 3.11 or later. From the repository root, point the test launcher
+at a native binary. On Windows set `$env:HITOKOTO_TEST_BINARY` to the absolute
+path of `target/debug/hitokoto-api.exe` and run the same unittest command.
+
+```sh
+cargo build --locked
+export HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api"
+python -m unittest discover -s tests -v
+```
+
+The [HTTP tests](../../tests/test_http.py) compare responses with
+[recorded snapshots](../../tests/fixtures/responses.json).
+[Runtime checks](../../tests/test_runtime.py) and [sync tests](../../tests/test_sync.py)
+use temporary data directories, loopback servers and bundled data.
+The executable tests use only the Python standard library.
+
 ## Maintain the configuration schema
 
 Keep the [example](../../crates/hitokoto-api/config.example.yml) and
@@ -90,13 +106,13 @@ Keep the [example](../../crates/hitokoto-api/config.example.yml) and
 [editor validation](../migration-rust.md#enable-editor-validation).
 After changing fields, defaults or constraints, run these commands at the
 repository root and commit the regenerated JSON. Only tests need `schemars`.
-Rust checks freshness and Ajv checks the example and negative cases.
+Rust checks freshness. The editor tests use Python with `jsonschema` and `PyYAML`.
 
 ```sh
-pnpm install --frozen-lockfile
+python -m pip install jsonschema PyYAML
 cargo test --locked --lib write_config_schema -- --ignored
 cargo test --locked --lib config::
-pnpm -F @hitokoto/api test unit/rust-config-schema.test
+python tools/test-schema.py
 ```
 
 ## Sync and recovery

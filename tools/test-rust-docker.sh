@@ -27,7 +27,7 @@ printf '| CPU | Runtime | Executable bytes | Local image bytes | gzip -1 archive
 build_image() {
   local variant=$1 binary=$2 image size archive
   install -m 0755 "$binary" "$work/context/hitokoto-api"
-  docker build --file Dockerfile.rust --build-arg "VARIANT=$variant" \
+  docker build --file Dockerfile --build-arg "VARIANT=$variant" \
     --iidfile "$work/$variant" "$work/context"
   image=$(cat "$work/$variant")
   size=$(docker image inspect -f '{{.Size}}' "$image")
@@ -53,7 +53,7 @@ EOF
 mirror=$(docker run -d --network "$network" --network-alias mirror.test \
   --tmpfs /data --tmpfs /config \
   -v "$work/Caddyfile:/etc/caddy/Caddyfile:ro" \
-  -v "$PWD/packages/test-fixtures/bundle/v1.0.1:/bundle:ro" caddy:2-alpine)
+  -v "$PWD/tests/fixtures/bundle/v1.0.1:/bundle:ro" caddy:2-alpine)
 for attempt in {1..30}; do
   if docker exec "$mirror" test -s /data/caddy/pki/authorities/local/root.crt; then break; fi
   sleep 1
