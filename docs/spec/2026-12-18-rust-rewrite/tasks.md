@@ -246,23 +246,28 @@ bash tools/test-rust-docker.sh target/release/hitokoto-api
 
 #### 预览签名与公证
 
-截至 2026-12-19，仓库级 Actions Secrets 和部署环境均为 0。组织向此仓库授权了 `DOCKERHUB_TOKEN`、`DOCKERHUB_USERNAME`、`NPM_RELEASE_TOKEN`、`PKG_RELEASE_TOKEN`，均与签名无关。下列 **9 项全部缺失**，真实签名和公证尚未验收。可用 `gh secret list`、`gh secret list --env release-signing` 和 `gh api repos/hitokoto-osc/hitokoto-api/actions/organization-secrets --jq '.secrets[].name'` 在仓库内复核名称。
+截至 2026-12-19，已按名称核对 `release-signing` 环境中的 **4 项 Variables 和 5 项 Secrets**，下表所列配置均已存在。尚未验证凭据内容、真实签名和公证。可在仓库内执行以下命令复核名称。
 
-由维护者先配置 [GitHub 环境](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `release-signing`，仅允许 `rust-preview-v*` 标签部署，设置必要审核人，并用标签规则限制创建和更新。批准前核对标签指向的提交、工作流及构建记录。将下表各项作为环境 Secrets 保存，避免其他工作流直接读取。证书和私钥的 Base64 使用单行编码，切勿写入仓库、日志或 PR。
+```sh
+gh variable list --env release-signing --json name --jq '.[].name'
+gh secret list --env release-signing --json name --jq '.[].name'
+```
 
-| 平台 | Secret | 用途 |
-| --- | --- | --- |
-| Windows | `CERTUM_USER` | SimplySign 登录账号 |
-| Windows | `CERTUM_OTPAUTH_URI` | 含 TOTP 种子和参数的完整 `otpauth://totp/` URI |
-| Windows | `CERTUM_CERT_SHA1` | 代码签名证书的 40 位十六进制指纹，无空格。文件与时间戳摘要均使用 SHA-256 |
-| macOS | `APPLE_CERTIFICATE_BASE64` | 包含 Developer ID Application 证书及私钥的 PKCS#12 文件 |
-| macOS | `APPLE_CERTIFICATE_PASSWORD` | PKCS#12 导出密码 |
-| macOS | `APPLE_TEAM_ID` | 证书所属开发者团队 ID |
-| macOS | `APPLE_API_KEY_BASE64` | 同一团队具备公证权限的 App Store Connect 团队 API 私钥（.p8） |
-| macOS | `APPLE_API_KEY_ID` | 上述 API 密钥 ID |
-| macOS | `APPLE_API_ISSUER_ID` | 上述团队的 Issuer ID |
+维护者应将 [GitHub 环境](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `release-signing` 限制为仅允许 `rust-preview-v*` 标签部署，设置必要审核人，并用标签规则限制创建和更新。批准前核对标签指向的提交、工作流及构建记录。公开标识从环境 Variables 读取，登录凭据和私钥材料从环境 Secrets 读取。证书和私钥的 Base64 使用单行编码，切勿写入仓库、日志或 PR。
 
-PR 不进入签名环境，也不创建草稿。标签的版本和序号校验通过、五平台构测成功后，Windows 和 macOS 在独立作业中按平台判断凭据。整组缺失时，保留未做发布签名的原件并在摘要和草稿中标记 `false`。部分缺失、签名或公证失败、签名产物缺失都会阻止生成草稿。汇总作业先替换已签名的文件，再计算七项摘要。请以 `rust-distribution` 或草稿附件为准，`rust-preview-*` 构建产物未经过发布签名。
+| 平台 | 环境配置类型 | 名称 | 用途 |
+| --- | --- | --- | --- |
+| Windows | Secret | `CERTUM_USER` | SimplySign 登录账号 |
+| Windows | Secret | `CERTUM_OTPAUTH_URI` | 含 TOTP 种子和参数的完整 `otpauth://totp/` URI |
+| Windows | Variable | `CERTUM_CERT_SHA1` | 代码签名证书的 40 位十六进制指纹，无空格。文件与时间戳摘要均使用 SHA-256 |
+| macOS | Secret | `APPLE_CERTIFICATE_BASE64` | 包含 Developer ID Application 证书及私钥的 PKCS#12 文件 |
+| macOS | Secret | `APPLE_CERTIFICATE_PASSWORD` | PKCS#12 导出密码 |
+| macOS | Variable | `APPLE_TEAM_ID` | 证书所属开发者团队 ID |
+| macOS | Secret | `APPLE_API_KEY_BASE64` | 同一团队具备公证权限的 App Store Connect 团队 API 私钥（.p8） |
+| macOS | Variable | `APPLE_API_KEY_ID` | 上述 API 密钥 ID |
+| macOS | Variable | `APPLE_API_ISSUER_ID` | 上述团队的 Issuer ID |
+
+PR 不进入签名环境，也不创建草稿。标签的版本和序号校验通过、五平台构测成功后，Windows 和 macOS 在独立作业中按平台检查变量和密钥是否齐全。整组缺失时，保留未做发布签名的原件并在摘要和草稿中标记 `false`。部分缺失、签名或公证失败、签名产物缺失都会阻止生成草稿。汇总作业先替换已签名的文件，再计算七项摘要。请以 `rust-distribution` 或草稿附件为准，`rust-preview-*` 构建产物未经过发布签名。
 
 **首次带凭据的预览验收**
 

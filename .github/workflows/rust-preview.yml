@@ -117,7 +117,7 @@ jobs:
         env:
           USER_SET: ${{ secrets.CERTUM_USER != '' }}
           OTP_SET: ${{ secrets.CERTUM_OTPAUTH_URI != '' }}
-          CERT_SET: ${{ secrets.CERTUM_CERT_SHA1 != '' }}
+          CERT_SET: ${{ vars.CERTUM_CERT_SHA1 != '' }}
         run: |
           case "$USER_SET/$OTP_SET/$CERT_SET" in
             true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
@@ -161,7 +161,7 @@ jobs:
         env:
           CERTUM_USERNAME: ${{ secrets.CERTUM_USER }}
           CERTUM_OTPAUTH_URI: ${{ secrets.CERTUM_OTPAUTH_URI }}
-          INPUT_CERT_SHA1: ${{ secrets.CERTUM_CERT_SHA1 }}
+          INPUT_CERT_SHA1: ${{ vars.CERTUM_CERT_SHA1 }}
           INPUT_TIMEOUT: '90'
         run: |
           if ($env:INPUT_CERT_SHA1 -notmatch '^[a-fA-F0-9]{40}$') { throw 'Invalid certificate thumbprint' }
@@ -186,7 +186,7 @@ jobs:
         if: steps.policy.outputs.ready == 'true'
         shell: pwsh
         env:
-          THUMBPRINT: ${{ secrets.CERTUM_CERT_SHA1 }}
+          THUMBPRINT: ${{ vars.CERTUM_CERT_SHA1 }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $file = 'input/hitokoto-api-windows-x64.exe'
@@ -226,10 +226,10 @@ jobs:
         env:
           CERT_SET: ${{ secrets.APPLE_CERTIFICATE_BASE64 != '' }}
           PASSWORD_SET: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
-          TEAM_SET: ${{ secrets.APPLE_TEAM_ID != '' }}
+          TEAM_SET: ${{ vars.APPLE_TEAM_ID != '' }}
           KEY_SET: ${{ secrets.APPLE_API_KEY_BASE64 != '' }}
-          ID_SET: ${{ secrets.APPLE_API_KEY_ID != '' }}
-          ISSUER_SET: ${{ secrets.APPLE_API_ISSUER_ID != '' }}
+          ID_SET: ${{ vars.APPLE_API_KEY_ID != '' }}
+          ISSUER_SET: ${{ vars.APPLE_API_ISSUER_ID != '' }}
         run: |
           case "$CERT_SET/$PASSWORD_SET/$TEAM_SET/$KEY_SET/$ID_SET/$ISSUER_SET" in
             true/true/true/true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
@@ -250,10 +250,10 @@ jobs:
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
-          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
         run: |
           set -euo pipefail
           umask 077
