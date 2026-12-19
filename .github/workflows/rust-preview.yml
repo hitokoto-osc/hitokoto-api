@@ -56,35 +56,22 @@ jobs:
           cp "target/release/hitokoto-api${{ matrix.ext }}" "preview/$FILE"
           "preview/$FILE" --version
           wc -c "preview/$FILE"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-python@v6
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6
-      - run: pnpm install --frozen-lockfile
+          python-version: '3.13'
       - name: Exercise the release executable
         env:
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/${{ env.FILE }}
-          HITOKOTO_TEST_LOCAL: '1'
-          HITOKOTO_TEST_RUST: '1'
-          HITOKOTO_TEST_REDIS: '0'
-        run: >-
-          pnpm -F @hitokoto/api test
-          blackbox_http/routes.test blackbox_http/snapshots.test
-          blackbox_http/accept.test blackbox_http/offline.test
-          blackbox_http/requests.test blackbox_http/runtime.test
-          --no-file-parallelism
+        run: python -m unittest discover -s tests -v
       - name: Generate and validate the matching editor files once
         if: matrix.platform == 'linux-x64'
-        env:
-          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/${{ env.FILE }}
-          HITOKOTO_TEST_LOCAL: '1'
-          HITOKOTO_TEST_RUST: '1'
-          HITOKOTO_TEST_REDIS: '0'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-jsonschema python3-yaml
           mv crates/hitokoto-api/config.schema.json "$RUNNER_TEMP/expected.json"
           cargo test --locked --lib write_config_schema -- --ignored
           cmp "$RUNNER_TEMP/expected.json" crates/hitokoto-api/config.schema.json
-          pnpm -F @hitokoto/api test unit/rust-config-schema.test
+          /usr/bin/python3 tools/test-schema.py
           cp crates/hitokoto-api/config.{schema.json,example.yml} preview/
       # Build musl for containers only. Keep the GNU asset in preview/ unchanged.
       - name: Build a native static musl executable for Alpine

@@ -156,7 +156,7 @@ mod tests {
     #[tokio::test]
     async fn quote_uses_the_loaded_category_and_respects_columns() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../packages/test-fixtures/bundle/v1.0.1");
+            .join("../../tests/fixtures/bundle/v1.0.1");
         let mut index = SentenceBundle::open(&root, IntegrityMode::Required)
             .await
             .unwrap()

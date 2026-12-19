@@ -2,7 +2,7 @@
 
 2026-12-18 · [Design](design.md) · [Architecture](../../development/architecture.md)
 
-Keep v2.0.0 runnable throughout the transition. M1 and M2 shared one PR and
+The v2.0.0 baseline lives in [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node). M1 and M2 shared one PR and
 review preceded M3. Record the commit, fixture version, commands, platforms,
 coverage, omissions and explanations for differences in each PR.
 [Windows measurements](#windows-x64-benchmark) cover performance and rollback.
@@ -22,21 +22,19 @@ instances' data and counters separate. Each `/status` covers one instance.
 
 ## M1 Reproducible baseline
 
-- [x] Freeze TypeScript, the lockfile, [fixtures](../../../packages/test-fixtures/bundle)
+- [x] Freeze TypeScript, the lockfile, [fixtures](../../../tests/fixtures/bundle)
   and response snapshots at `cf5f717`. Run Node source and save the
-  [Bun executable](../../../.github/workflows/binary.yml). Select each executable
+  [Bun executable](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/.github/workflows/binary.yml). Select each executable
   by absolute `HITOKOTO_TEST_BINARY` and run serially with isolated ports,
   directories and environments.
-- [x] Verify [process fixture](../../../apps/api/test/support/process.cjs)
-  forwarding of `-c` and dotted variables, readiness polling at `/`, early
-  exit, timeout, cleanup and Windows forced termination. Correct the
-  [accept suite](../../../apps/api/test/blackbox_http/accept.test.mjs)
-  assumption that every single executable runs Bun.
+- [x] Verify the [test launcher](../../../tests/support.py) forwards `-c` and
+  isolated environment variables. Check readiness on `/ping`, early exit,
+  timeout, cleanup and Windows forced termination. Test listener modes in
+  the [runtime suite](../../../tests/test_runtime.py).
 - [x] Check SIGTERM shutdown on Linux CI.
-- [x] Use the [local source](../../../packages/test-fixtures/src/server.ts)
-  for success and disconnects. Keep public traffic, update checks, telemetry
-  and Redis off. **`HITOKOTO_TEST_REDIS=1` clears database 10 at 127.0.0.1:6379.**
-  Use that suite only with an isolated disposable instance.
+- [x] Use the [loopback mirror](../../../tests/test_sync.py) and bundled data.
+  Keep public traffic, update checks and telemetry off. Exercise Redis import
+  with a local RESP stub.
 - [x] Repeat startup, shutdown and offline tests. Separate dynamic fields from
   static byte comparisons. Never rerecord snapshots to erase differences.
 
@@ -51,8 +49,8 @@ instances' data and counters separate. Each `/status` covers one instance.
 - [x] Establish the Cargo workspace, toolchain and [style checks](../../development/rust.md).
   Enable the pinned parser's `fs` feature and override HTTP defaults with
   `sentences.local_dir`. Load a nonempty snapshot and serve `/` and `/ping`.
-- [x] Run [routes](../../../apps/api/test/blackbox_http/routes.test.mjs)
-  and [snapshots](../../../apps/api/test/blackbox_http/snapshots.test.mjs).
+- [x] Run [routes](../../../tests/test_http.py)
+  and [snapshots](../../../tests/test_http.py).
   Normalize only specified times, system samples and generated IDs. Echo
   supplied request IDs exactly.
 
@@ -67,23 +65,10 @@ instances' data and counters separate. Each `/status` covers one instance.
 
 ### Offline evidence for M1 and M2
 
-Run `pnpm install --frozen-lockfile`, the [Cargo checks](../../development/rust.md#workspace-checks)
-and `cargo build --locked` at the repository root. The shell commands below
-target Linux. Append `.exe` on Windows or follow [Rust CI](../../../.github/workflows/rust.yml).
-
-```sh
-export HITOKOTO_TEST_LOCAL=1 HITOKOTO_TEST_REDIS=0
-offline() {
-  pnpm -F @hitokoto/api test blackbox_http/routes.test blackbox_http/snapshots.test \
-    blackbox_http/accept.test blackbox_http/offline.test --no-file-parallelism "$@"
-}
-unset HITOKOTO_TEST_BINARY HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY HITOKOTO_TEST_RUST
-offline blackbox_http/netease.test
-bun build --compile --minify --loader .yml:file --loader .ico:file \
-  apps/api/entry.ts --outfile dist/hitokoto-v2
-HITOKOTO_TEST_BINARY="$PWD/dist/hitokoto-v2" offline blackbox_http/netease.test
-HITOKOTO_TEST_RUST=1 HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api" offline
-```
+Run the [Cargo checks](../../development/rust.md#workspace-checks) and
+[executable tests](../../development/README.md#test-the-executable) at the repository root.
+The original comparison used the [pre-cutover harness](https://github.com/hitokoto-osc/hitokoto-api/tree/c3298d048f7773061885fd4a3a58a1fa48cbef72/apps/api/test).
+The Python suite retains its [response snapshots](../../../tests/fixtures/responses.json).
 
 On 2026-12-18 the Windows x64 run used baseline `cf5f717` and fixtures based
 on `35fe23d`. Two music tests later moved to `blackbox_http/netease.test.mjs`
@@ -116,12 +101,11 @@ version check or Redis ran.
 - [x] Enable HTTP and reqwest. Verify private pool reuse, a 30-second file
   deadline, a 64 MiB decoded limit and the [commit sequence](design.md#commit-and-recovery)
   for local and HTTP sources, scheduling, retention and recovery.
-- [x] Run [startup](../../../apps/api/test/blackbox_http/startup.test.mjs) and
-  [hot update](../../../apps/api/test/blackbox_http/hot-update.test.mjs).
+- [x] Run the [startup and hot update tests](../../../tests/test_sync.py).
   Watch `/status` switch from 1.0.1400 (46) to 1.0.1401 (43) in `auto`.
   Check `?c=l` returns 400 after switching, then advance to 1.0.1402 after
   a bad version. Default `required` rejects 1.0.1400 because its digests are missing.
-- [x] Exercise six [bad fixtures](../../../packages/test-fixtures/bundle/bad),
+- [x] Exercise six [bad fixtures](../../../tests/fixtures/bundle/bad),
   404, 500, timeout, downgrade, equal-version repair, oversized files,
   simulated disk exhaustion and Windows sharing violations. Check the old
   pointer and responses survive, followed by a successful update.
@@ -139,10 +123,8 @@ The 2026-12-18 run used Windows x64, Rust 1.100.1 and parser `9f3ebc7`. Run the
 the loopback fixture, using the absolute `.exe` path on Windows.
 
 ```sh
-unset HITOKOTO_TEST_LOCAL HITOKOTO_TEST_RUNTIME HITOKOTO_TEST_ENTRY
-export HITOKOTO_TEST_REDIS=0
-export HITOKOTO_TEST_RUST=1 HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api"
-pnpm -F @hitokoto/api test blackbox_http/startup.test blackbox_http/hot-update.test --no-file-parallelism
+export HITOKOTO_TEST_BINARY="$PWD/target/debug/hitokoto-api"
+python -m unittest discover -s tests -p test_sync.py -v
 ```
 
 | Area | Windows x64 result |
@@ -168,7 +150,7 @@ pnpm -F @hitokoto/api test blackbox_http/startup.test blackbox_http/hot-update.t
 
 These tests used temporary directories, controlled processes and local
 fixtures. No real power loss, production load or public download was tested.
-[CI](../../../.github/workflows/rust.yml) separates local and loopback suites
+[CI](../../../.github/workflows/rust.yml) runs local and loopback tests
 on Linux and Windows.
 
 ## M4 Runtime and persistence
@@ -185,8 +167,8 @@ on Linux and Windows.
 - [x] Check first JSON import, legacy Redis, deduplication, export and re-upgrade.
   Inject slow writes, disk errors, forced termination, interrupted transactions,
   lock contention and corrupt checkpoints. Recover totals and buckets together.
-- [x] Retain [legacy black-box](../../../apps/api/test/blackbox_http/requests.test.mjs)
-  and [unit assertions](../../../apps/api/test/unit/request-counter.test.mjs).
+- [x] Retain [legacy black-box](../../../tests/test_runtime.py)
+  and [unit assertions](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/test/unit/request-counter.test.mjs).
   Test seven requests in 20 seconds, seconds 59/60/61, hour and day boundaries,
   bursts, late hosts, silence, clock reversal, gaps and ring reuse. Verify
   chart order, sizes, coverage and full-window parity.
@@ -197,10 +179,8 @@ on Linux and Windows.
 ### Runtime evidence
 
 On 2026-12-18 Windows x64 used `26c4066` with locked dependencies, formatting,
-strict Clippy, all-feature tests and build. Point `HITOKOTO_TEST_BINARY` to
-the debug executable. Run serially with `HITOKOTO_TEST_REDIS=0` and
-`HITOKOTO_TEST_RUST=1`. Add `HITOKOTO_TEST_LOCAL=1` for the
-[local runtime suite](../../../apps/api/test/blackbox_http/runtime.test.mjs).
+strict Clippy, all-feature tests and build. The [runtime suite](../../../tests/test_runtime.py)
+now runs with the [executable tests](../../development/README.md#test-the-executable).
 
 | Area | Evidence |
 | --- | --- |
@@ -221,9 +201,8 @@ and [rollback](../../migration-rust.md#roll-back-safely).
   cover precedence, numeric-looking strings, lists, dedicated process controls,
   legacy isolation and invalid values.
 - [x] Update [Rust CI](../../../.github/workflows/rust.yml), startup integration
-  and [migration instructions](../../migration-rust.md). Set `HITOKOTO_TEST_RUST=1`
-  for Rust black-box runs. The shared fixture translates explicit test settings
-  and excludes inherited prefixed variables. Node and Bun retain v2 settings.
+  and [migration instructions](../../migration-rust.md). The [launcher](../../../tests/support.py)
+  excludes inherited `HITOKOTO_` settings and uses isolated test data.
 
 ## Deferred NetEase extension
 
@@ -232,7 +211,7 @@ and [rollback](../../migration-rust.md#roll-back-safely).
   and fallback eviction after recovery. Cache resets and shutdown must preserve
   counters. Keep local cache files off by default.
 
-Match the [16 controllers and three inline routes](../../../apps/api/adapter/routes.ts).
+Match the [16 controllers and three inline routes](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/adapter/routes.ts).
 Capture each v2 contract with fixed upstream responses before replacing it.
 
 | Group | Paths under `/nm` |
@@ -243,7 +222,7 @@ Capture each v2 contract with fixed upstream responses before replacing it.
 | Inline (3) | `/url/mv/:mvid` redirects with 301 to `/nm/mv/:mvid`. `/record/:uid` and `/user/dj/:uid` return 503. |
 
 - [ ] Test success, parameter errors and details, redirects, timeouts, upstream
-  errors, hits, expiry and disabled routes. Run [live smoke tests](../../../apps/api/test/upstream/netease.test.mjs)
+  errors, hits, expiry and disabled routes. Run [live smoke tests](https://github.com/hitokoto-osc/hitokoto-api-node/blob/cf5f71708622a12281c2e0178867dc654aee1b33/apps/api/test/upstream/netease.test.mjs)
   separately and note regional differences. Keep deterministic fixtures.
 - [ ] Move the Rust binary outside the checkout without Node, Bun or
   `node_modules`. Verify all routes and assets before retiring split routing.
@@ -362,7 +341,8 @@ steady median. Confirm the deployment baseline and tolerance before sign-off.
 
 #### Reproduce on Windows
 
-From the repository root use pnpm, Node, the Bun version in `.bun-version`,
+For the v2 comparison only, check out [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node) at `cf5f717` next to this repository.
+Use pnpm, Node, the Bun version in the v2 checkout’s `.bun-version`,
 the pinned Rust toolchain, Go 1.25+ and Python with psutil. The run used
 Go 1.27.3, Python 3.15.2 and psutil 7.0.0. Adjust both affinity groups in
 [the harness](../../../tools/bench/windows.py) if CPUs 0–15 are unavailable.
@@ -377,9 +357,12 @@ $env:TEMP = "$work/tmp"
 $env:TMP = $env:TEMP
 $env:TMPDIR = $env:TEMP
 $env:GOCACHE = "$work/go-cache"
-pnpm install --frozen-lockfile
 cargo build --release --locked
+$env:HITOKOTO_V2_ROOT = (Resolve-Path ../hitokoto-api-node).Path
+Push-Location $env:HITOKOTO_V2_ROOT
+pnpm install --frozen-lockfile
 bun build --compile --minify --target=bun-windows-x64 --loader .yml:file --loader .ico:file apps/api/entry.ts --outfile "$work/hitokoto-v2.exe"
+Pop-Location
 go build -o "$work/load.exe" tools/bench/load.go
 python -u tools/bench/windows.py --scratch G:\ | Tee-Object -FilePath "$work/results.jsonl"
 ```
@@ -406,10 +389,10 @@ with `--import-requests` before restarting Rust.
 #### Preview builds
 
 The [preview workflow](../../../.github/workflows/rust-preview.yml) rehearses
-packaging on PRs targeting `rewrite/rust`. Linux x64/arm64, macOS x64/arm64
+packaging on PRs targeting `main` or `rewrite/rust`. Linux x64/arm64, macOS x64/arm64
 and Windows x64 run `cargo build --release --locked` natively and test each
 executable offline before signing. Linux x64 regenerates the schema from that
-commit, compares bytes and validates with Ajv. The collector checks five
+commit, compares bytes and validates with [jsonschema](../../../tools/test-schema.py). The collector checks five
 executables, `config.schema.json` and `config.example.yml` before generating
 and verifying `SHA256SUMS`. Extract `rust-distribution`, run
 `sha256sum -c SHA256SUMS` and grant execute permission on Unix. Replace the
@@ -422,7 +405,7 @@ create a draft prerelease. Keep the prerelease flag to isolate v2 releases.
 ### Preview containers
 
 Rust v3.0 is in preview. The Cargo package still reports `2.0.0`.
-[Dockerfile.rust](../../../Dockerfile.rust) expects a context containing one
+[Dockerfile](../../../Dockerfile) expects a context containing one
 native executable named `hitokoto-api`. The default Debian 13 slim target uses
 the same GNU executable as the native download. Alpine 3.23 requires a static
 musl build for its own CPU. Keep it outside `preview/` so the seven-file
@@ -470,14 +453,14 @@ Select `hitokoto-local:alpine` instead to exercise Alpine.
 ```sh
 context=$(mktemp -d)
 install -m 0755 target/release/hitokoto-api "$context/hitokoto-api"
-docker build -f Dockerfile.rust -t hitokoto-local:debian "$context"
+docker build -f Dockerfile -t hitokoto-local:debian "$context"
 install -m 0755 "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api" "$context/hitokoto-api"
-docker build -f Dockerfile.rust --build-arg VARIANT=alpine -t hitokoto-local:alpine "$context"
+docker build -f Dockerfile --build-arg VARIANT=alpine -t hitokoto-local:alpine "$context"
 rm "$context/hitokoto-api"
 rmdir "$context"
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
   --mount type=volume,src=hitokoto-preview,dst=/data \
-  -v "$PWD/packages/test-fixtures/bundle/v1.0.1:/bundle:ro" \
+  -v "$PWD/tests/fixtures/bundle/v1.0.1:/bundle:ro" \
   -e HITOKOTO_SENTENCES__LOCAL_DIR=/bundle \
   -p 127.0.0.1:8010:8000 hitokoto-local:debian
 ```

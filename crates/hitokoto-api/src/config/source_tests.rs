@@ -20,7 +20,7 @@ fn editor_schema_references_do_not_change_runtime_settings() {
         assert!(config.requests.hosts.is_empty());
         assert_eq!(
             config.sentences.local_dir,
-            std::path::Path::new("packages/test-fixtures/bundle/v1.0.1")
+            std::path::Path::new("tests/fixtures/bundle/v1.0.1")
         );
     }
 }
@@ -145,7 +145,7 @@ fn v2_yaml_works_with_a_fixed_cli_surface() {
     let dir = tempfile::tempdir().expect("test directory");
     fs::write(
         dir.path().join("config.yml"),
-        include_str!("../../../../apps/api/config.example.yml"),
+        include_str!("../../../../tests/fixtures/v2-config.yml"),
     )
     .expect("example");
     let args = super::command()

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main, rewrite/rust]
   push:
-    branches: [rewrite/rust]
+    branches: [main, rewrite/rust]
 
 permissions:
   contents: read
@@ -31,32 +31,13 @@ jobs:
         run: |
           cargo run --locked --manifest-path tools/banner-assets/Cargo.toml --target-dir target/banner-assets -- --check
           python3 tools/test-banner.py ./target/debug/hitokoto-api
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-python@v6
         with:
-          node-version: 26.x
-      - uses: pnpm/action-setup@v6
-      - run: pnpm install --frozen-lockfile
-      - name: Offline HTTP contracts (NetEase deferred)
+          python-version: '3.13'
+      - name: Offline HTTP, persistence, startup recovery and hot updates
         env:
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}
-          HITOKOTO_TEST_LOCAL: '1'
-          HITOKOTO_TEST_RUST: '1'
-          HITOKOTO_TEST_REDIS: '0'
-        run: >-
-          pnpm -F @hitokoto/api test
-          blackbox_http/routes.test blackbox_http/snapshots.test
-          blackbox_http/accept.test blackbox_http/offline.test
-          blackbox_http/requests.test blackbox_http/runtime.test unit/request-counter.test
-          --no-file-parallelism
-      - name: HTTP mirror, startup recovery and hot updates
-        env:
-          HITOKOTO_TEST_RUST: '1'
-          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}
-          HITOKOTO_TEST_REDIS: '0'
-        run: >-
-          pnpm -F @hitokoto/api test
-          blackbox_http/startup.test blackbox_http/hot-update.test
-          --no-file-parallelism
+        run: python -m unittest discover -s tests -v
       - name: Verify clean SIGTERM exit
         timeout-minutes: 2
         if: runner.os == 'Linux'
@@ -64,7 +45,7 @@ jobs:
         run: |
           export HITOKOTO_DATA_DIR="$(mktemp -d)"
           export HITOKOTO_NO_UPDATE_CHECK=1
-          env 'HITOKOTO_SENTENCES__LOCAL_DIR=packages/test-fixtures/bundle/v1.0.1' \
+          env 'HITOKOTO_SENTENCES__LOCAL_DIR=tests/fixtures/bundle/v1.0.1' \
               'HITOKOTO_REQUESTS__SAVE_INTERVAL_MS=600000' \
               'HITOKOTO_SERVER__HOSTS=127.0.0.1' ./target/debug/hitokoto-api &
           pid=$!

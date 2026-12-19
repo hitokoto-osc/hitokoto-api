@@ -19,7 +19,7 @@ from tempfile import TemporaryDirectory
 import psutil
 
 ROOT = Path(__file__).resolve().parents[2]
-BUNDLES = ROOT / "packages/test-fixtures/bundle"
+BUNDLES = ROOT / "tests/fixtures/bundle"
 WORK = ROOT / "target/m5"
 HOST = "127.0.0.1"
 COUNT_HOST = "v1.hitokoto.cn"
@@ -107,7 +107,10 @@ time.sleep(0.2)
 @contextmanager
 def server(kind, directory, port, origin, local=None):
     exe = {
-        "node": [shutil.which("node"), ROOT / "apps/api/entry.ts"],
+        "node": [
+            shutil.which("node"),
+            Path(os.environ["HITOKOTO_V2_ROOT"]) / "apps/api/entry.ts",
+        ],
         "bun": [WORK / "hitokoto-v2.exe"],
         "rust": [directory / "api.exe"],
     }[kind]

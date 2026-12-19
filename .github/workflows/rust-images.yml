@@ -13,7 +13,8 @@ on:
     paths:
       - .github/workflows/deploy_to_dockerhub_*.yml
       - .github/workflows/rust-images.yml
-      - Dockerfile.rust
+      - Dockerfile
+      - tests/fixtures/bundle/**
       - tools/build-rust-musl.sh
       - tools/test-rust-docker.sh
 

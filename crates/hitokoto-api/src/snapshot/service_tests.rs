@@ -21,7 +21,7 @@ use crate::sentence_bundle::IntegrityMode;
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/test-fixtures/bundle")
+        .join("../../tests/fixtures/bundle")
         .join(name)
 }
 
@@ -299,8 +299,7 @@ async fn remote_faults_and_inflated_bytes_are_rejected_before_publication() {
         .route(
             "/version.json",
             get(|| async {
-                include_bytes!("../../../../packages/test-fixtures/bundle/v1.0.1/version.json")
-                    .as_slice()
+                include_bytes!("../../../../tests/fixtures/bundle/v1.0.1/version.json").as_slice()
             }),
         )
         .route(
