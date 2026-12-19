@@ -1,0 +1,160 @@
+name: Rust container images
+
+on:
+  workflow_call:
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: true
+      DOCKERHUB_TOKEN:
+        required: true
+  # Rehearse native export and multi-platform assembly without login.
+  pull_request:
+    branches: [master, rewrite/rust]
+    paths:
+      - .github/workflows/deploy_to_dockerhub_*.yml
+      - .github/workflows/rust-images.yml
+      - Dockerfile.rust
+      - tools/build-rust-musl.sh
+      - tools/test-rust-docker.sh
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Test and export (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, os: ubuntu-24.04 }
+          - { arch: arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check stable release against the tagged crate
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/hitokoto-api/Cargo.toml", "rb"))["package"]["version"])')
+          [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ $TAG == "v$version" && $GITHUB_REF == "refs/tags/$TAG" ]]
+      - name: Build GNU and static musl binaries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          cargo build --release --locked
+          bash tools/build-rust-musl.sh
+      - name: Test both variants and save the tested images
+        env:
+          RUST_IMAGE_DIR: ${{ runner.temp }}/images
+        run: |
+          bash tools/test-rust-docker.sh target/release/hitokoto-api \
+            "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: images-${{ matrix.arch }}
+          path: ${{ runner.temp }}/images/*.tar
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  assemble:
+    needs: native
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: images-*
+          path: input
+      - name: Assemble both OCI indexes and verify their platforms
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman skopeo
+          mkdir output
+          for variant in debian alpine; do
+            list="localhost/hitokoto:$variant"
+            podman manifest create "$list"
+            for arch in amd64 arm64; do
+              podman manifest add "$list" "docker-archive:input/images-$arch/$variant.tar"
+            done
+            layout="oci:output/$variant:tested"
+            podman manifest push --all --format oci "$list" "$layout"
+            skopeo inspect --raw "$layout" |
+              jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64", "linux/arm64"]'
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tested-indexes
+          path: output/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  publish:
+    needs: assemble
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' && !github.event.deleted) ||
+      (github.event_name == 'release' && github.event.action == 'released' &&
+       !github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tested-indexes
+          path: output
+      - name: Install registry client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+      # No repository checkout or application execution in this job.
+      - name: Copy the verified indexes without rebuilding
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          publish() {
+            skopeo copy --all --preserve-digests "oci:output/$1:tested" "docker://docker.io/hitokoto/api:$2"
+          }
+          printf '%s' "$DOCKERHUB_TOKEN" | skopeo login --username "$DOCKERHUB_USERNAME" --password-stdin docker.io
+          unset DOCKERHUB_TOKEN
+          trap 'skopeo logout docker.io' EXIT
+
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            head=$(gh api "$repo/commits/master" --jq '.sha')
+            if [[ $head != "$GITHUB_SHA" ]]; then
+              echo "Skipping superseded master commit."
+              exit 0
+            fi
+            publish debian alpha
+            publish alpine alpha-alpine
+          elif [[ $GITHUB_EVENT_NAME == release ]]; then
+            # Recheck the live tag and release after waiting for the publishing lock.
+            release=$(gh api "$repo/releases/$RELEASE_ID")
+            jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false' <<< "$release"
+            commit=$(gh api "$repo/commits/$TAG" --jq '.sha')
+            [[ $commit == "$GITHUB_SHA" ]]
+            publish debian "$TAG"
+            publish alpine "$TAG-alpine"
+            latest=$(gh api "$repo/releases/latest" --jq '.id')
+            if [[ $latest != "$RELEASE_ID" ]]; then
+              echo "Only the current stable release can move floating tags."
+              exit 0
+            fi
+            publish debian latest
+            publish alpine latest-alpine
+            publish debian release
+          else
+            exit 1
+          fi

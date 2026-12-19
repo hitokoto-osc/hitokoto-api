@@ -24,7 +24,7 @@
 
 | Version | Where to start | What to expect |
 | --- | --- | --- |
-| **Stable v2** | [Releases](https://github.com/hitokoto-osc/hitokoto-api/releases), `master` or the public Docker image | Node.js service, Bun executables, optional NetEase Cloud Music extension and opt-in telemetry |
+| **Stable v2** | [Releases](https://github.com/hitokoto-osc/hitokoto-api/releases), the `v2.0.0` source tag or a pinned v2 image | Node.js service, Bun executables, optional NetEase Cloud Music extension and opt-in telemetry |
 | **Rust v3.0 preview** | `rewrite/rust` | One process with a shared sentence index, local request history and offline recovery. The music extension is deferred. |
 
 Both versions can serve quotes without Redis. They support category and length
@@ -51,6 +51,10 @@ data directory the server needs access to a sentence bundle before it can start.
 
 ### Docker
 
+The example assumes `release` still points to v2. Pin your known v2 image
+by digest before the first stable Rust release moves that alias. The Rust
+containers use a different data path. See [container migration](docs/migration-rust.md#move-a-container-deployment).
+
 ```sh
 docker run --name hitokoto --rm -p 127.0.0.1:8000:8000 \
   -v hitokoto-data:/usr/src/app/data hitokoto/api:release
@@ -68,7 +72,7 @@ Use Node.js 24.12 or later and [pnpm](https://pnpm.io/installation). Use the
 package manager pinned in [package.json](package.json) with the workspace lockfile.
 
 ```sh
-git clone --branch master https://github.com/hitokoto-osc/hitokoto-api.git
+git clone --branch v2.0.0 https://github.com/hitokoto-osc/hitokoto-api.git
 cd hitokoto-api
 pnpm install --frozen-lockfile
 mkdir -p apps/api/data
@@ -125,7 +129,9 @@ keep persistent state under `/data`. The public v2 image above uses a different
 mount path. Use a new volume for preview tests.
 
 See [native image builds, checks and tags](docs/spec/2026-12-18-rust-rewrite/tasks.md#preview-containers)
-for local commands. Preview CI builds both images without pushing them.
+for local commands. PRs and preview tags never push images. After cutover,
+successful `master` pushes update `hitokoto/api:alpha` and `hitokoto/api:alpha-alpine`.
+Only a stable GitHub Release can move `latest`, `latest-alpine` or `release`.
 The Rust crate still reports `2.0.0` until the separate version change.
 
 ## Documentation

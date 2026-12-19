@@ -489,15 +489,11 @@ for HTTP drain and the last counter commit. See [container migration](../../migr
 
 #### Image publication at cutover
 
-The current [master workflow](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
-owns `hitokoto/api:latest`. The [release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
-owns `hitokoto/api:release`. Both still build v2. Rust preview PRs and
-`rust-preview-v*` tags build and test locally on the runners. They never log
-in to Docker Hub or move public image tags.
-
-At the v3.0 master cutover replace both v2 publishers together. Enable the
-following mapping only after agreeing on the release version and updating
-the deployment paths. The table lists tags under `hitokoto/api`.
+The [master workflow](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
+and [stable release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
+call the same [native image pipeline](../../../.github/workflows/rust-images.yml).
+Their triggers take effect at the master cutover. The table lists tags under
+`hitokoto/api`. Keep the previous v2 digests and volume backups before switching.
 
 | Event after cutover | Debian | Alpine |
 | --- | --- | --- |
@@ -505,14 +501,20 @@ the deployment paths. The table lists tags under `hitokoto/api`.
 | Published stable GitHub Release for a validated `vX.Y.Z` tag | `<tag>`, `latest`, `release` | `<tag>-alpine`, `latest-alpine` |
 | Pull request, tag push alone, draft, prerelease or preview | No push | No push |
 
-Build from the event commit or exact released tag. Verify the tag matches
-the crate version and reject drafts, prereleases and preview tags. Require
-both native architectures and both variants to pass before publishing.
-In a separate trusted publisher, assemble each multi-platform manifest from
-tested digests. Publish version tags first and retain `release` as the Debian
-compatibility alias. Serialize updates per channel and recheck the current
-master head or latest stable release before moving floating tags so a stale
-retry cannot roll them back. Preserve the prior digests for rollback.
+Each channel serializes runs without cancelling an active publish. Both
+native runners export the exact Docker images that passed the volume handoff
+tests. Podman combines those archives into one OCI index per variant. Skopeo
+checks that both indexes contain precisely Linux amd64 and arm64. Relevant PRs
+exercise assembly without a registry login. The separate publishing job
+downloads the verified layouts and copies all manifests with digest preservation.
+
+Before publishing alpha, recheck the current master head against the tested SHA.
+For a stable release, require a tag matching the crate version on the released
+commit. Recheck release state and the tag target before copying version tags.
+Only GitHub's current latest stable release may move the floating aliases.
+Tag updates are separate registry writes. After any partial failure verify both
+architectures and all aliases before retrying the run. Preview tags and draft
+releases never trigger the Docker Hub publisher.
 
 ### Preview signing and notarization
 

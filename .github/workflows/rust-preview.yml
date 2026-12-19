@@ -3,7 +3,7 @@ name: Rust preview
 # Exercise the full package on Rust PRs. Only dedicated tags can create a draft.
 on:
   pull_request:
-    branches: [rewrite/rust]
+    branches: [master, rewrite/rust]
   push:
     tags: ['rust-preview-v*']
 
