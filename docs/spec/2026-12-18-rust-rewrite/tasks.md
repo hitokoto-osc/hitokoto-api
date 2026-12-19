@@ -231,7 +231,7 @@ python -u tools/bench/windows.py --scratch G:\ | Tee-Object -FilePath "$work/res
 
 #### 预览构建和容器检查
 
-[独立工作流](../../../.github/workflows/rust-preview.yml) 在面向 `rewrite/rust` 的 PR 上演练打包。Linux x64、Linux arm64、macOS x64、macOS arm64、Windows x64 均原生执行 `cargo build --release --locked`，并直接针对待分发文件跑离线黑盒。Linux x64 从该提交重新生成 Schema、逐字节检查并用 Ajv 校验。汇总作业核对五个二进制、`config.schema.json` 和 `config.example.yml`，生成并复核 `SHA256SUMS`。下载 `rust-distribution` 后，在解压目录执行 `sha256sum -c SHA256SUMS`，Unix 还需给目标文件加执行权限。示例指向仓库内测试包，独立部署时需更换 `sentences.local_dir` 或显式配置镜像。
+[独立工作流](../../../.github/workflows/rust-preview.yml) 在面向 `rewrite/rust` 的 PR 上演练打包。Linux x64、Linux arm64、macOS x64、macOS arm64、Windows x64 均原生执行 `cargo build --release --locked`，并在签名前针对原生文件跑离线黑盒。Linux x64 从该提交重新生成 Schema、逐字节检查并用 Ajv 校验。汇总作业核对五个二进制、`config.schema.json` 和 `config.example.yml`，生成并复核 `SHA256SUMS`。下载 `rust-distribution` 后，在解压目录执行 `sha256sum -c SHA256SUMS`，Unix 还需给目标文件加执行权限。示例指向仓库内测试包，独立部署时需更换 `sentences.local_dir` 或显式配置镜像。
 
 专用标签格式为 `rust-preview-v<crate 版本>-<正整数>`，例如 `rust-preview-v2.0.0-1`。仅匹配标签推送且全部检查成功后才允许创建预发布草稿。保留预发布标记，避免进入 v2 正式版流程。本次未创建标签、发布版本或切换流量。
 
@@ -243,3 +243,32 @@ bash tools/test-rust-docker.sh target/release/hitokoto-api
 ```
 
 [容器测试](../../../tools/test-rust-docker.sh) 仅发布到回环随机端口。第一轮以只读根文件系统和只读句库启动，检查 `/ping`、`/` 和 `/status`，发送 SIGTERM，要求退出码 0。统计间隔为 600 秒，停服后用独立容器导出计数。第二轮移除句库挂载，只复用数据卷，重复检查并核对累计数增加。脚本退出时清理本次容器和临时卷。
+
+#### 预览签名与公证
+
+截至 2026-12-19，仓库级 Actions Secrets 和部署环境均为 0。组织向此仓库授权了 `DOCKERHUB_TOKEN`、`DOCKERHUB_USERNAME`、`NPM_RELEASE_TOKEN`、`PKG_RELEASE_TOKEN`，均与签名无关。下列 **9 项全部缺失**，真实签名和公证尚未验收。可用 `gh secret list`、`gh secret list --env release-signing` 和 `gh api repos/hitokoto-osc/hitokoto-api/actions/organization-secrets --jq '.secrets[].name'` 在仓库内复核名称。
+
+由维护者先配置 [GitHub 环境](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) `release-signing`，仅允许 `rust-preview-v*` 标签部署，设置必要审核人，并用标签规则限制创建和更新。批准前核对标签指向的提交、工作流及构建记录。将下表各项作为环境 Secrets 保存，避免其他工作流直接读取。证书和私钥的 Base64 使用单行编码，切勿写入仓库、日志或 PR。
+
+| 平台 | Secret | 用途 |
+| --- | --- | --- |
+| Windows | `CERTUM_USER` | SimplySign 登录账号 |
+| Windows | `CERTUM_OTPAUTH_URI` | 含 TOTP 种子和参数的完整 `otpauth://totp/` URI |
+| Windows | `CERTUM_CERT_SHA1` | 代码签名证书的 40 位十六进制指纹，无空格。文件与时间戳摘要均使用 SHA-256 |
+| macOS | `APPLE_CERTIFICATE_BASE64` | 包含 Developer ID Application 证书及私钥的 PKCS#12 文件 |
+| macOS | `APPLE_CERTIFICATE_PASSWORD` | PKCS#12 导出密码 |
+| macOS | `APPLE_TEAM_ID` | 证书所属开发者团队 ID |
+| macOS | `APPLE_API_KEY_BASE64` | 同一团队具备公证权限的 App Store Connect 团队 API 私钥（.p8） |
+| macOS | `APPLE_API_KEY_ID` | 上述 API 密钥 ID |
+| macOS | `APPLE_API_ISSUER_ID` | 上述团队的 Issuer ID |
+
+PR 不进入签名环境，也不创建草稿。标签的版本和序号校验通过、五平台构测成功后，Windows 和 macOS 在独立作业中按平台判断凭据。整组缺失时，保留未做发布签名的原件并在摘要和草稿中标记 `false`。部分缺失、签名或公证失败、签名产物缺失都会阻止生成草稿。汇总作业先替换已签名的文件，再计算七项摘要。请以 `rust-distribution` 或草稿附件为准，`rust-preview-*` 构建产物未经过发布签名。
+
+**首次带凭据的预览验收**
+
+1. 维护者从已审核提交推送符合上述格式的新标签，审核环境部署。核对 Windows 登录、签名、验签及退出步骤成功，两个 macOS 公证请求均为 `Accepted`，草稿两项签名标记均为 `true`。在对外发布前完成以下核验。
+2. 下载同一份草稿的全部附件，在 Linux 执行 `sha256sum -c SHA256SUMS` 或在 macOS 执行 `shasum -a 256 -c SHA256SUMS`，确认七项均通过。
+3. 在 Windows SDK 终端执行 [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) 命令 `signtool verify /pa /all /tw hitokoto-api-windows-x64.exe`，要求退出码 0。用 `Get-AuthenticodeSignature .\hitokoto-api-windows-x64.exe` 核实状态为 `Valid`，签名证书指纹与预期一致且存在时间戳证书。
+4. 在两种 macOS 主机上为对应的文件添加执行权限，执行 `codesign --verify --strict "$file"` 和 `codesign --display --verbose=4 "$file"`（`file` 指向下载的二进制），核对 Developer ID Application、TeamIdentifier、runtime 和 Timestamp。联网检查带隔离属性的下载文件能通过 Gatekeeper，并在各平台运行 `--version`。
+
+[Apple 公证流程](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)允许通过 ZIP 提交单文件 Mach-O，但无法直接将票据装订到该可执行文件或 ZIP。工作流通过 [notarytool](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool) 分别提交两个 ZIP，等待并核对结果，只分发同一份已签名的可执行文件。Gatekeeper 首次检查可能需要联网获取票据。如需离线验票，应另行提供已公证并装订票据的 DMG 或 PKG。
