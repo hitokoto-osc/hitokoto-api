@@ -563,12 +563,24 @@ binary's SHA-256 and creates one ZIP per architecture. It uploads both with
 and prints each submission ID as soon as the upload finishes. Keep the IDs
 and hashes with the run so that a slow submission can be investigated.
 
-Both `notarytool wait` calls run concurrently with a 60-minute limit each.
-The job allows 80 minutes for signing, uploads, waits and final verification.
-Apple may continue processing after a local timeout. If a wait fails or times
-out, the job queries `notarytool info` for that same ID. Any result other
-than `Accepted` triggers a `notarytool log` request. The log may be unavailable
-while processing continues. Check the original ID before resubmitting.
+Both `notarytool wait` calls run concurrently under one **120-minute deadline**
+measured from the start of the waits. The job allows 150 minutes for signing,
+uploads, polling and final verification. A stalled wait is stopped two minutes
+before the deadline to leave time for status checks and diagnostics.
+
+After a timeout, network interruption or pending result, the job queries
+`notarytool info` for the original ID. Each lookup has a 30-second limit.
+Pending results and transient failures trigger retries after 5, 10, 20, 40
+and then 60 seconds, with a final lookup in the last minute. Neither the
+deadline nor the submission ID changes on retry.
+
+An `Accepted` result ends that submission's wait. An `Invalid` or `Rejected`
+result stops both waits immediately. A mismatched ID, malformed response,
+permanent error or unconfirmed final status also fails the job. The job tries
+`notarytool log` up to three times for each failed submission, with eight
+seconds per attempt and delays of two and four seconds within the same
+deadline. Apple can keep processing after a local timeout. Check the original
+ID before resubmitting.
 
 Both IDs must be accepted. The job then rechecks the recorded hashes and
 signatures before uploading `signed-macos`. A pending, invalid or unverifiable
