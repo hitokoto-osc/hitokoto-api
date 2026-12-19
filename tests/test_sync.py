@@ -12,7 +12,8 @@ from support import NEW, OLD, ApiTest, port, read, serving
 
 class Mirror(BaseHTTPRequestHandler):
     def do_GET(self):
-        root = self.server.bundle
+        # Temporary paths may contain a Windows short name or a macOS symlink.
+        root = self.server.bundle.resolve(strict=True)
         path = (root / urlsplit(self.path).path.lstrip("/")).resolve()
         if not path.is_relative_to(root) or not path.is_file():
             self.send_error(404)
