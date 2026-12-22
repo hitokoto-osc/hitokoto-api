@@ -2,7 +2,7 @@
   <img src="./img/logo.png" width="160" alt="Hitokoto" />
 </p>
 
-<h1 align="center">Hitokoto API v3 (Rust)</h1>
+<h1 align="center">Hitokoto API v3.0.0 (Rust)</h1>
 
 <p align="center">
   Serve a random quote from your own collection, online or offline.
@@ -23,8 +23,7 @@
 </p>
 
 > [!NOTE]
-> **v3 is in preview.** The crate and executable still report `2.0.0`.
-> Use the `alpha` images or build from `main` to try Rust.
+> **[v3.0.0 stable](https://github.com/hitokoto-osc/hitokoto-api/releases/tag/v3.0.0)** is the first stable Rust release.
 > For **v2 (Node.js)**, including the NetEase music routes, see
 > [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node).
 > Read the [migration guide](docs/migration-rust.md) before reusing any data.
@@ -43,7 +42,7 @@
 
 ### Docker
 
-Choose `hitokoto/api:alpha` for Debian slim or `hitokoto/api:alpha-alpine`
+Choose `hitokoto/api:3.0.0` for Debian slim or `hitokoto/api:3.0.0-alpine`
 for Alpine. Both support Linux amd64 and arm64. The first run downloads a
 sentence bundle. Keep the named volume for subsequent starts.
 
@@ -51,7 +50,7 @@ sentence bundle. Keep the named volume for subsequent starts.
 docker run --rm --name hitokoto \
   -p 127.0.0.1:8000:8000 \
   -v hitokoto-data:/data \
-  hitokoto/api:alpha
+  hitokoto/api:3.0.0
 ```
 
 The container writes to `/data` as UID/GID 10001. Give each running instance
@@ -59,6 +58,14 @@ its own volume. Stop it with `docker stop hitokoto` before switching variants.
 Pin the image digest if you need repeatable deployments.
 
 ### Standalone binary
+
+Download the [v3.0.0 executable](https://github.com/hitokoto-osc/hitokoto-api/releases/tag/v3.0.0)
+for Linux or macOS (x64 or arm64) or Windows (x64). Check its SHA-256 against
+`SHA256SUMS`. On Unix, run `chmod +x` on the file before starting it.
+Both macOS downloads have Developer ID signatures. Apple notarization is
+pending team configuration, so Gatekeeper may block them.
+
+### Build from source
 
 With [rustup](https://rustup.rs/) installed, run these commands in the
 repository root. The build uses the pinned toolchain and lockfile.
@@ -124,7 +131,7 @@ sets `server.port`. Only the `.env` next to the selected YAML file is read.
 | [Development](docs/development/README.md) | Local setup, tests, configuration and troubleshooting |
 | [Architecture](docs/development/architecture.md) | Request handling, index updates and storage ownership |
 | [Rust conventions](docs/development/rust.md) | Code review, error handling and workspace checks |
-| [Preview builds](docs/spec/2026-12-18-rust-rewrite/tasks.md#preview-builds) | Native targets, checksums and signing |
-| [Container builds](docs/spec/2026-12-18-rust-rewrite/tasks.md#preview-containers) | GNU and musl binaries, image tests and tags |
+| [Release builds](docs/spec/2026-12-18-rust-rewrite/tasks.md#release-builds) | Native targets, checksums and signing |
+| [Container builds](docs/spec/2026-12-18-rust-rewrite/tasks.md#container-builds) | GNU and musl binaries, image tests and tags |
 
 [License](LICENSE)

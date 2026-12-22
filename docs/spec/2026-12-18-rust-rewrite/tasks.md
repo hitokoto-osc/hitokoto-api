@@ -1,4 +1,4 @@
-# Rust v3.0 preview · Implementation and acceptance
+# Rust v3.0.0 · Implementation and acceptance
 
 2026-12-18 · [Design](design.md) · [Architecture](../../development/architecture.md)
 
@@ -14,7 +14,7 @@ coverage, omissions and explanations for differences in each PR.
 | [M2](#m2-offline-queries) | Match offline query behavior. |
 | [M3](#m3-sync-and-recovery) | Exercise updates and interrupted commits. |
 | [M4](#m4-runtime-and-persistence) | Verify runtime behavior and statistics. |
-| [M5](#m5-performance-preview-and-rollback) | Measure, rehearse and decide on cutover. |
+| [M5](#m5-performance-release-and-rollback) | Measure, rehearse and decide on cutover. |
 
 Deployments using `/nm/*` must continue routing those requests to v2 until the
 [separate extension migration](#deferred-netease-extension). Keep the two
@@ -227,7 +227,7 @@ Capture each v2 contract with fixed upstream responses before replacing it.
 - [ ] Move the Rust binary outside the checkout without Node, Bun or
   `node_modules`. Verify all routes and assets before retiring split routing.
 
-## M5 Performance, preview and rollback
+## M5 Performance, release and rollback
 
 - [ ] **Storage.** Across five native targets with identical release options
   and lockfile, record executable size, logical and allocated database and log
@@ -244,8 +244,7 @@ Capture each v2 contract with fixed upstream responses before replacing it.
   Repeat at the same target rate and retain each run and median. Require P99,
   steady memory and update peaks within budget, explained contract differences
   and demonstrated rollback. Investigate regressions before accepting.
-- [ ] **Actual preview.** The pipeline and checks exist. No preview tag was
-  created in this exercise. Run native release black-box tests on all five
+- [ ] **Stable release.** Run native release black-box tests on all five
   platforms and check Docker volumes, read-only resources, ports and shutdown.
   Retain v2.0.0 executables, image and configuration backups.
 - [ ] **Traffic switch.** Begin with a small share. Stop expansion for a
@@ -386,9 +385,9 @@ only this exercise. Stop writes before export. After v2 accepts traffic,
 stop it and [import updated totals](../../migration-rust.md#roll-back-safely)
 with `--import-requests` before restarting Rust.
 
-#### Preview builds
+#### Release builds
 
-The [preview workflow](../../../.github/workflows/rust-preview.yml) rehearses
+The [release workflow](../../../.github/workflows/rust-preview.yml) rehearses
 packaging on PRs targeting `main` or `rewrite/rust`. Linux x64/arm64, macOS x64/arm64
 and Windows x64 run `cargo build --release --locked` natively and test each
 executable offline before signing. Linux x64 regenerates the schema from that
@@ -398,13 +397,14 @@ and verifying `SHA256SUMS`. Extract `rust-distribution`, run
 `sha256sum -c SHA256SUMS` and grant execute permission on Unix. Replace the
 example's test fixture in `sentences.local_dir` or configure a mirror.
 
-Use `rust-preview-v<crate version>-<positive integer>`, for example
-`rust-preview-v2.0.0-1`. Only a matching tag push with successful checks can
-create a draft prerelease. Keep the prerelease flag to isolate v2 releases.
+The crate and executable report `3.0.0`. A matching `v3.0.0` tag push creates
+a stable draft after all checks pass. Review the notes, signatures and hashes
+before publishing. Mark it as the latest release to update floating image tags.
+Use `rust-preview-v<crate version>-<positive integer>` for a draft prerelease,
+for example `rust-preview-v3.0.0-1`. Keep the prerelease flag when publishing it.
 
-### Preview containers
+### Container builds
 
-Rust v3.0 is in preview. The Cargo package still reports `2.0.0`.
 [Dockerfile](../../../Dockerfile) expects a context containing one
 native executable named `hitokoto-api`. The default Debian 13 slim target uses
 the same GNU executable as the native download. Alpine 3.23 requires a static
@@ -459,7 +459,7 @@ docker build -f Dockerfile --build-arg VARIANT=alpine -t hitokoto-local:alpine "
 rm "$context/hitokoto-api"
 rmdir "$context"
 docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid \
-  --mount type=volume,src=hitokoto-preview,dst=/data \
+  --mount type=volume,src=hitokoto-v3,dst=/data \
   -v "$PWD/tests/fixtures/bundle/v1.0.1:/bundle:ro" \
   -e HITOKOTO_SENTENCES__LOCAL_DIR=/bundle \
   -p 127.0.0.1:8010:8000 hitokoto-local:debian
@@ -475,14 +475,13 @@ for HTTP drain and the last counter commit. See [container migration](../../migr
 The [push workflow for `main`](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
 and [stable release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
 call the same [native image pipeline](../../../.github/workflows/rust-images.yml).
-Both workflows take effect once the default branch `main` contains the Rust rewrite.
 The table lists tags under `hitokoto/api`. Keep the previous v2 digests and
 volume backups before switching.
 
 | Event after cutover | Debian | Alpine |
 | --- | --- | --- |
 | Successful push build on `main` | `alpha` | `alpha-alpine` |
-| Published stable GitHub Release for a validated `vX.Y.Z` tag | `<tag>`, `latest`, `release` | `<tag>-alpine`, `latest-alpine` |
+| Published stable GitHub Release for a validated `vX.Y.Z` tag | `X.Y.Z`, `latest`, `release` | `X.Y.Z-alpine`, `latest-alpine` |
 | Pull request, tag push alone, draft, prerelease or preview | No push | No push |
 
 Each channel serializes runs without cancelling an active publish. Both
@@ -500,11 +499,10 @@ Tag updates are separate registry writes. After any partial failure verify both
 architectures and all aliases before retrying the run. Preview tags and draft
 releases never trigger the Docker Hub publisher.
 
-### Preview signing and notarization
+### Release signing and notarization
 
-On 2026-12-19 the names of **four variables and five secrets** matched the
-`release-signing` environment. Values, live signatures and notarization still
-require a release rehearsal. List names only from the repository root.
+Use the `release-signing` environment for tag builds. List names only from
+the repository root.
 
 ```sh
 gh variable list --env release-signing --json name --jq '.[].name'
@@ -512,7 +510,7 @@ gh secret list --env release-signing --json name --jq '.[].name'
 ```
 
 Restrict [environment deployments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
-to approved release tag patterns including `rust-preview-v*`. Require reviewers
+to approved release tag patterns `v*` and `rust-preview-v*`. Require reviewers
 and restrict tag creation and updates. Check the target commit, workflow and
 build before approving. Encode certificates and private keys as single-line
 Base64. Never put credentials in source, logs or PRs.
@@ -530,19 +528,19 @@ Base64. Never put credentials in source, logs or PRs.
 | macOS | Variable | `APPLE_API_ISSUER_ID` | Team issuer identifier |
 
 PRs skip the signing environment and draft creation. After tag validation and
-five native builds, separate jobs check each platform's settings. An entirely
-absent group keeps the unsigned input and marks the summary and draft `false`.
-Partial configuration, failed signing or notarization, failed verification or
+five native builds, stable releases require both Certum and Developer ID
+signatures. Only previews allow an entirely absent signing configuration
+for a platform. The summary and draft identify any unsigned downloads.
+Incomplete required settings, failed signing, failed verification or
 missing replacements block the draft. Hash the final seven files after replacing
 signed assets. Use `rust-distribution` or draft attachments. Intermediate
 `rust-preview-*` artifacts have no release signature.
 
-**First live verification**
+**Verify a release draft**
 
 1. Push a new matching tag on an approved commit and review the deployments.
-   Check SimplySign login, signing, verification and logout, two `Accepted`
-   Apple submissions and two `true` flags in the draft. Finish checks before
-   publishing.
+   Check SimplySign login, signing, verification and logout. Confirm that the
+   draft reports both signing results and the actual notarization status.
 2. Download all assets from that draft. Verify all seven files with
    `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS.
 3. In a Windows SDK shell run [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
@@ -555,10 +553,20 @@ signed assets. Use `rust-distribution` or draft attachments. Intermediate
    TeamIdentifier, runtime and Timestamp. Test Gatekeeper online with the
    quarantine attribute intact. Run `--version` on every platform.
 
-#### Track both Apple submissions
+#### Apple notarization
 
-The macOS job signs and strictly verifies x64 and arm64, logs each signed
-binary's SHA-256 and creates one ZIP per architecture. It uploads both with
+For v3.0.0, `ENABLE_APPLE_NOTARIZATION` is `"false"` pending Apple team
+configuration (status 7000). The job skips the API credentials, ZIP creation
+and submission. Gatekeeper may block the downloads. Both architectures still
+require timestamped Developer ID signatures with the Hardened Runtime, a
+matching Team ID and strict verification. Before uploading `signed-macos`,
+the job checks both SHA-256 hashes recorded after signing and repeats strict
+signature verification.
+
+Once Apple enables the team, set `ENABLE_APPLE_NOTARIZATION` to `"true"` in
+[the release workflow](../../../.github/workflows/rust-preview.yml). The job
+then requires all three App Store Connect settings for signed builds and
+creates one ZIP per architecture. It uploads both with
 [`notarytool submit --no-wait`](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool)
 and prints each submission ID as soon as the upload finishes. Keep the IDs
 and hashes with the run so that a slow submission can be investigated.

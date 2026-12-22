@@ -1,6 +1,6 @@
-# Migrate from v2 to the Rust v3.0 preview
+# Migrate from v2 to Hitokoto API v3.0.0 (Rust)
 
-**Rename environment variables before starting the preview.** Rust ignores
+**Rename environment variables before starting v3.** Rust ignores
 unprefixed v2 overrides. Losing `server.hosts` can expose the service on every
 interface. Losing `sentences.local_dir` can send an offline installation to a
 remote mirror. Check the service manager, Compose file, container environment
@@ -10,20 +10,20 @@ See [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node) for t
 Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
-Music extension and telemetry transport are unavailable in this preview.
+Music extension and telemetry transport are unavailable in v3.0.0.
 
 ## Move a container deployment
 
-The v3.0 preview currently keeps the crate version at `2.0.0`. Identify test
-images by their build commit and variant. Successful `main`
-builds update `hitokoto/api:alpha` and `hitokoto/api:alpha-alpine`. Keep
-your v2 digest for rollback before a stable Rust release updates `release`
-and `latest`. A preview tag leaves all Docker Hub tags alone.
+**Save your v2 image digest for rollback before pulling `latest` or `release`.**
+Both tags track stable Debian builds. Use `hitokoto/api:3.0.0` for Debian or
+`hitokoto/api:3.0.0-alpine` for Alpine to select this release. The Alpine
+equivalent of `latest` is `latest-alpine`. The `alpha` and `alpha-alpine` tags
+track successful builds on `main`.
 
 1. Stop the v2 writer. Copy the volume mounted at `/usr/src/app/data` into a
-   separate preview volume. Keep the original for rollback. Make the copy
+   separate v3 volume. Keep the original for rollback. Make the copy
    writable by UID/GID 10001 and mount it at `/data` in the Rust container.
-2. Start with the [Debian or Alpine build](spec/2026-12-18-rust-rewrite/tasks.md#preview-containers)
+2. Start with the [Debian or Alpine build](spec/2026-12-18-rust-rewrite/tasks.md#container-builds)
    for the host architecture. Keep the root filesystem read-only and pass
    the renamed settings below. For a published Docker port, bind the service
    to the container interfaces and restrict access at the host port mapping.
