@@ -1,4 +1,4 @@
-# Rust v3.0.0 · Implementation and acceptance
+# Rust v3 · Implementation and acceptance
 
 2026-12-18 · [Design](design.md) · [Architecture](../../development/architecture.md)
 
@@ -397,11 +397,11 @@ and verifying `SHA256SUMS`. Extract `rust-distribution`, run
 `sha256sum -c SHA256SUMS` and grant execute permission on Unix. Replace the
 example's test fixture in `sentences.local_dir` or configure a mirror.
 
-The crate and executable report `3.0.0`. A matching `v3.0.0` tag push creates
-a stable draft after all checks pass. Review the notes, signatures and hashes
+Push a `vX.Y.Z` tag matching the crate version to create a stable draft
+after all checks pass. Review the notes, signatures and hashes
 before publishing. Mark it as the latest release to update floating image tags.
-Use `rust-preview-v<crate version>-<positive integer>` for a draft prerelease,
-for example `rust-preview-v3.0.0-1`. Keep the prerelease flag when publishing it.
+Use `rust-preview-v<crate version>-<positive integer>` for a draft prerelease.
+Keep the prerelease flag when publishing it.
 
 ### Container builds
 
@@ -470,19 +470,22 @@ data directory must allow that identity to write. Keep a single writer per
 volume. Use `docker stop --timeout 20` with the container ID to allow time
 for HTTP drain and the last counter commit. See [container migration](../../migration-rust.md#move-a-container-deployment).
 
-#### Image publication at cutover
+#### Image publication
 
 The [push workflow for `main`](../../../.github/workflows/deploy_to_dockerhub_latest.yml)
 and [stable release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
 call the same [native image pipeline](../../../.github/workflows/rust-images.yml).
-The table lists tags under `hitokoto/api`. Keep the previous v2 digests and
-volume backups before switching.
+The table lists tags under `hitokoto/api`. Use `latest` for stable deployments
+by default. See [Docker image tags](../../../readme.md#docker-image-tags)
+for variant and version selection. Keep the previous v2 digests and volume
+backups before switching.
 
-| Event after cutover | Debian | Alpine |
+| Event | Debian | Alpine |
 | --- | --- | --- |
 | Successful push build on `main` | `alpha` | `alpha-alpine` |
-| Published stable GitHub Release for a validated `vX.Y.Z` tag | `X.Y.Z`, `latest`, `release` | `X.Y.Z-alpine`, `latest-alpine` |
-| Pull request, tag push alone, draft, prerelease or preview | No push | No push |
+| Published stable GitHub Release for a validated `vX.Y.Z` tag | `X.Y.Z` | `X.Y.Z-alpine` |
+| That release is also GitHub's latest stable release | `latest`, `release` | `latest-alpine` |
+| Pull request, tag push alone, draft or prerelease | No push | No push |
 
 Each channel serializes runs without cancelling an active publish. Both
 native runners export the exact Docker images that passed the volume handoff
@@ -555,11 +558,12 @@ signed assets. Use `rust-distribution` or draft attachments. Intermediate
 
 #### Apple notarization
 
-For v3.0.0, `ENABLE_APPLE_NOTARIZATION` is `"false"` pending Apple team
-configuration (status 7000). The job skips the API credentials, ZIP creation
-and submission. Gatekeeper may block the downloads. Both architectures still
-require timestamped Developer ID signatures with the Hardened Runtime, a
-matching Team ID and strict verification. Before uploading `signed-macos`,
+The v3.0.0 release set `ENABLE_APPLE_NOTARIZATION` to `"false"` pending
+Apple team configuration (status 7000). With this setting, the job skips
+the API credentials, ZIP creation and submission. Gatekeeper may block
+the downloads. Both architectures still require timestamped Developer ID
+signatures with the Hardened Runtime, a matching Team ID and strict
+verification. Before uploading `signed-macos`,
 the job checks both SHA-256 hashes recorded after signing and repeats strict
 signature verification.
 

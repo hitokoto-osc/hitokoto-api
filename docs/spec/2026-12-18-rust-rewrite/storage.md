@@ -2,7 +2,7 @@
 
 2026-12-18 · [Decisions D3, D5 and D6](design.md#compatibility-decisions) · [Architecture](../../development/architecture.md) · [Acceptance](tasks.md)
 
-**Keep request history independent of disposable cache entries.** Version 3.0.0
+**Keep request history independent of disposable cache entries.** The service
 batches local redb commits every ten seconds by default. Responses can precede
 those commits. Guaranteeing a durable count for every released response would
 require waiting for storage before sending headers, increasing latency and
