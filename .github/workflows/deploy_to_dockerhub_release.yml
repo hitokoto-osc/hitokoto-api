@@ -2,7 +2,7 @@ name: Rust Docker stable
 
 on:
   release:
-    types: [released]
+    types: [published]
 
 permissions:
   contents: read

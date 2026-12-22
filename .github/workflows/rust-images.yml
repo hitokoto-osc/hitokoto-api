@@ -101,7 +101,7 @@ jobs:
     needs: assemble
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.deleted) ||
-      (github.event_name == 'release' && github.event.action == 'released' &&
+      (github.event_name == 'release' && github.event.action == 'published' &&
        !github.event.release.draft && !github.event.release.prerelease)
     runs-on: ubuntu-24.04
     steps:
@@ -146,8 +146,9 @@ jobs:
             jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .prerelease == false' <<< "$release"
             commit=$(gh api "$repo/commits/$TAG" --jq '.sha')
             [[ $commit == "$GITHUB_SHA" ]]
-            publish debian "$TAG"
-            publish alpine "$TAG-alpine"
+            version=${TAG#v}
+            publish debian "$version"
+            publish alpine "$version-alpine"
             latest=$(gh api "$repo/releases/latest" --jq '.id')
             if [[ $latest != "$RELEASE_ID" ]]; then
               echo "Only the current stable release can move floating tags."

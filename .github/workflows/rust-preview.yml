@@ -1,11 +1,11 @@
-name: Rust preview
+name: Rust release
 
 # Exercise the full package on Rust PRs. Only dedicated tags can create a draft.
 on:
   pull_request:
     branches: [main, rewrite/rust]
   push:
-    tags: ['rust-preview-v*']
+    tags: ['v*', 'rust-preview-v*']
 
 permissions:
   contents: read
@@ -18,15 +18,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify the preview tag format and crate version
+      - name: Verify the stable or preview tag against the crate version
         env:
           REF_NAME: ${{ github.ref_name }}
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/hitokoto-api/Cargo.toml", "rb"))["package"]["version"])')
-          prefix="rust-preview-v$version-"
-          tag="$REF_NAME"
-          if [[ "$GITHUB_EVENT_NAME" = pull_request ]]; then tag="${prefix}1"; fi
-          [[ "$tag" == "$prefix"* && "${tag#"$prefix"}" =~ ^[1-9][0-9]*$ ]]
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          valid_tag() {
+            local prefix="rust-preview-v$version-"
+            [[ $1 == "v$version" || ( $1 == "$prefix"* && ${1#"$prefix"} =~ ^[1-9][0-9]*$ ) ]]
+          }
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            valid_tag "v$version"
+            valid_tag "rust-preview-v$version-1"
+          else
+            valid_tag "$REF_NAME"
+          fi
 
   build:
     needs: validate
@@ -91,7 +98,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # Restrict release-signing to reviewed preview tags. Signing jobs never
+  # Restrict release-signing to reviewed stable and preview tags. Signing jobs never
   # check out the application, run its binaries or install its dependencies.
   windows:
     name: Sign Windows with Certum
@@ -106,7 +113,7 @@ jobs:
     outputs:
       signed: ${{ steps.policy.outputs.ready }}
     steps:
-      - name: Require all or none of the Certum credentials
+      - name: Require Certum signing for stable releases
         id: policy
         shell: bash
         env:
@@ -117,6 +124,7 @@ jobs:
           case "$USER_SET/$OTP_SET/$CERT_SET" in
             true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
             false/false/false)
+              [[ $GITHUB_REF_NAME == rust-preview-v* ]] || { echo "::error::Stable releases require Certum signing"; exit 1; }
               echo "::warning::No Certum credentials. Windows will be unsigned."
               echo "ready=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Incomplete Certum configuration"; exit 1 ;;
@@ -206,16 +214,20 @@ jobs:
           overwrite: true
 
   macos:
-    name: Sign and notarize both macOS binaries
+    name: Sign and verify both macOS binaries
     needs: build
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     environment: release-signing
     runs-on: macos-latest
     timeout-minutes: 150
+    env:
+      # Set to "true" once Apple enables notarization for the team (status 7000).
+      ENABLE_APPLE_NOTARIZATION: "false"
     outputs:
       signed: ${{ steps.policy.outputs.ready }}
+      notarized: ${{ steps.notary.outcome == 'success' }}
     steps:
-      - name: Require all or none of the Apple credentials
+      - name: Require Developer ID signing for stable releases
         id: policy
         shell: bash
         env:
@@ -226,9 +238,15 @@ jobs:
           ID_SET: ${{ vars.APPLE_API_KEY_ID != '' }}
           ISSUER_SET: ${{ vars.APPLE_API_ISSUER_ID != '' }}
         run: |
-          case "$CERT_SET/$PASSWORD_SET/$TEAM_SET/$KEY_SET/$ID_SET/$ISSUER_SET" in
-            true/true/true/true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
-            false/false/false/false/false/false)
+          case "$ENABLE_APPLE_NOTARIZATION" in
+            true) api="$KEY_SET/$ID_SET/$ISSUER_SET" ;;
+            false) api=disabled ;;
+            *) echo "::error::Invalid notarization switch"; exit 1 ;;
+          esac
+          case "$CERT_SET/$PASSWORD_SET/$TEAM_SET/$api" in
+            true/true/true/disabled|true/true/true/true/true/true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
+            false/false/false/disabled|false/false/false/false/false/false)
+              [[ $GITHUB_REF_NAME == rust-preview-v* ]] || { echo "::error::Stable releases require Developer ID signing"; exit 1; }
               echo "::warning::No Apple credentials. macOS will be unsigned and not notarized."
               echo "ready=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Incomplete Apple configuration"; exit 1 ;;
@@ -239,16 +257,13 @@ jobs:
           pattern: rust-preview-darwin-*
           merge-multiple: true
           path: input
-      - name: Sign with Developer ID Application and require two accepted submissions
+      - name: Sign both architectures with Developer ID Application
         if: steps.policy.outputs.ready == 'true'
         shell: bash
         env:
           APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
-          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
-          APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
         run: |
           set -euo pipefail
           umask 077
@@ -272,8 +287,7 @@ jobs:
           password=$(openssl rand -hex 32)
           echo "::add-mask::$password"
           printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$tmp/identity.p12"
-          printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$tmp/AuthKey.p8"
-          unset APPLE_CERTIFICATE_BASE64 APPLE_API_KEY_BASE64
+          unset APPLE_CERTIFICATE_BASE64
           security create-keychain -p "$password" "$keychain"
           # codesign also consults the user search list with --keychain.
           search=("$keychain")
@@ -306,7 +320,25 @@ jobs:
             grep -q '^Timestamp=' <<< "$details"
             grep -q 'flags=.*runtime' <<< "$details"
 
-            shasum -a 256 "$file" | tee -a "$tmp/SHA256SUMS"
+            shasum -a 256 "$file" | tee -a "$RUNNER_TEMP/signed-macos.sha256"
+          done
+      - name: Require two accepted Apple submissions
+        id: notary
+        if: steps.policy.outputs.ready == 'true' && env.ENABLE_APPLE_NOTARIZATION == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ vars.APPLE_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d "$RUNNER_TEMP/notary.XXXXXX")
+          trap 'rm -rf "$tmp"' EXIT
+          printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$tmp/AuthKey.p8"
+          unset APPLE_API_KEY_BASE64
+          for platform in x64 arm64; do
+            file="input/hitokoto-api-darwin-$platform"
             # The ZIP is for submission only. A standalone Mach-O cannot be stapled.
             ditto -c -k --keepParent "$file" "$tmp/$platform.zip"
           done
@@ -453,7 +485,19 @@ jobs:
 
           asyncio.run(main(*sys.argv[1:]))
           PY
-          shasum -a 256 -c "$tmp/SHA256SUMS"
+      - name: Recheck both signed binaries before upload
+        if: steps.policy.outputs.ready == 'true'
+        shell: bash
+        env:
+          NOTARY_RESULT: ${{ steps.notary.outcome }}
+        run: |
+          set -euo pipefail
+          case "$ENABLE_APPLE_NOTARIZATION/$NOTARY_RESULT" in
+            false/skipped) echo "Apple notarization skipped pending team configuration." ;;
+            true/success) ;;
+            *) echo "::error::Unexpected notarization result"; exit 1 ;;
+          esac
+          shasum -a 256 -c "$RUNNER_TEMP/signed-macos.sha256"
           for platform in x64 arm64; do
             codesign --verify --strict "input/hitokoto-api-darwin-$platform"
           done
@@ -498,23 +542,36 @@ jobs:
         env:
           WINDOWS: ${{ needs.windows.outputs.signed }}
           MACOS: ${{ needs.macos.outputs.signed }}
+          NOTARIZED: ${{ needs.macos.outputs.notarized }}
         run: |
           set -euo pipefail
           if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
             echo "PR build. Release signing is disabled." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          if [[ $GITHUB_REF_NAME == v* && "$WINDOWS/$MACOS" != true/true ]]; then
+            echo "::error::Stable releases require both signatures"
+            exit 1
+          fi
           case "$WINDOWS" in
-            true) install -m 755 signed-windows/hitokoto-api-windows-x64.exe release/ ;;
-            false) ;;
+            true)
+              install -m 755 signed-windows/hitokoto-api-windows-x64.exe release/
+              signing="The Windows executable carries a timestamped Certum signature." ;;
+            false) signing="The Windows executable is unsigned." ;;
             *) exit 1 ;;
           esac
-          case "$MACOS" in
-            true) install -m 755 signed-macos/hitokoto-api-darwin-{x64,arm64} release/ ;;
-            false) ;;
+          case "$MACOS/$NOTARIZED" in
+            true/true|true/false)
+              install -m 755 signed-macos/hitokoto-api-darwin-{x64,arm64} release/
+              signing+=" Both macOS executables have timestamped Developer ID Application signatures and use the Hardened Runtime."
+              if [[ $NOTARIZED == true ]]; then
+                signing+=" Apple accepted both notarization submissions."
+              else
+                signing+=" **Apple notarization was skipped pending team configuration.** Gatekeeper may block these downloads."
+              fi ;;
+            false/false) signing+=" The macOS executables are unsigned and have no notarization." ;;
             *) exit 1 ;;
           esac
-          signing="Windows Certum signed: $WINDOWS. macOS Developer ID signed and notarized: $MACOS."
           echo "$signing" >> "$GITHUB_STEP_SUMMARY"
           echo "signing=$signing" >> "$GITHUB_OUTPUT"
       - name: Check the seven expected assets and record their digests
@@ -534,7 +591,7 @@ jobs:
           overwrite: true
 
   draft:
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref_name, 'rust-preview-v')
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     needs: checksums
     runs-on: ubuntu-24.04
     permissions:
@@ -544,14 +601,35 @@ jobs:
         with:
           name: rust-distribution
           path: release
-      - name: Create a draft prerelease on the existing preview tag only
+      - name: Create a draft on the validated stable or preview tag
         env:
           SIGNING: ${{ needs.checksums.outputs.signing }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           test -n "$SIGNING"
           (cd release && sha256sum --check SHA256SUMS)
+          flags=(--draft --verify-tag --title "$TAG")
+          case "$TAG" in
+            v*) heading="Hitokoto API $TAG (stable)" ;;
+            rust-preview-v*)
+              heading="Hitokoto API Rust preview"
+              flags+=(--prerelease --latest=false) ;;
+            *) exit 1 ;;
+          esac
+          cat > notes.md <<EOF
+          ## $heading
+
+          This Rust release serves quotes from a shared in-memory index, restores snapshots offline and keeps request history locally.
+
+          **Upgrading from v2?** [Migrate your environment variables and data volume](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-rust.md) before starting the service. The NetEase Cloud Music extension and telemetry transport are unavailable in v3.0.0.
+
+          ## Downloads
+
+          Choose Linux or macOS for x64 or arm64, or Windows for x64. Verify the download against \`SHA256SUMS\` and grant execute permission on Unix. The example configuration uses a test bundle. Set your own local directory or remove \`sentences.local_dir\` to use a mirror.
+
+          $SIGNING
+          EOF
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
-            --draft --prerelease --latest=false --verify-tag --title "$TAG" \
-            --notes "Rust preview. $SIGNING Verify SHA256SUMS and mark Unix binaries executable. See docs/migration-rust.md before upgrading."
+            "${flags[@]}" --notes-file notes.md

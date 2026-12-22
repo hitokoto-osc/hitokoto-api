@@ -16,7 +16,7 @@ The [migration guide](../migration-rust.md) covers data and configuration change
 | Writing or reviewing Rust | [Rust code style](rust.md) |
 | ArcSwap, the upstream parser and interrupted updates | [Snapshot design](../spec/2026-12-18-rust-rewrite/design.md) |
 | Disposable caches, durable counters and page cache | [Storage](../spec/2026-12-18-rust-rewrite/storage.md) |
-| Compatibility evidence, benchmarks and preview releases | [Implementation and acceptance](../spec/2026-12-18-rust-rewrite/tasks.md) |
+| Compatibility evidence, benchmarks and releases | [Implementation and acceptance](../spec/2026-12-18-rust-rewrite/tasks.md) |
 | Environment changes, counter import and rollback | [Migration](../migration-rust.md) |
 
 Keep standing rules here. Record decisions, open questions and acceptance
@@ -157,6 +157,6 @@ when crossing the v2 boundary.
 
 Development mode (`-D`) enables `/test` and a controlled `/crash` (500).
 Diagnostics expose only allowed headers and limited CPU details. Telemetry
-settings currently produce a warning. The preview has no telemetry transport
+settings currently produce a warning. Version 3.0.0 has no telemetry transport
 or program update check. `HITOKOTO_NO_UPDATE_CHECK=1` leaves sentence sync
 active. Use `sentences.local_dir` for an offline deployment.
