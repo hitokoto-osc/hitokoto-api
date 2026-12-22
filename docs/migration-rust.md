@@ -1,4 +1,4 @@
-# Migrate from v2 to Hitokoto API v3.0.0 (Rust)
+# Migrate from v2 to Hitokoto API v3 (Rust)
 
 **Rename environment variables before starting v3.** Rust ignores
 unprefixed v2 overrides. Losing `server.hosts` can expose the service on every
@@ -10,15 +10,16 @@ See [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node) for t
 Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
-Music extension and telemetry transport are unavailable in v3.0.0.
+Music extension and telemetry transport are unavailable in v3.
 
 ## Move a container deployment
 
 **Save your v2 image digest for rollback before pulling `latest` or `release`.**
-Both tags track stable Debian builds. Use `hitokoto/api:3.0.0` for Debian or
-`hitokoto/api:3.0.0-alpine` for Alpine to select this release. The Alpine
-equivalent of `latest` is `latest-alpine`. The `alpha` and `alpha-alpine` tags
-track successful builds on `main`.
+We recommend `hitokoto/api:latest` for stable Debian deployments.
+`hitokoto/api:release` is a compatibility alias for the same image.
+Use `hitokoto/api:latest-alpine` for stable Alpine deployments.
+See [Docker image tags](../readme.md#docker-image-tags) to pin a release
+or test a build from `main`.
 
 1. Stop the v2 writer. Copy the volume mounted at `/usr/src/app/data` into a
    separate v3 volume. Keep the original for rollback. Make the copy

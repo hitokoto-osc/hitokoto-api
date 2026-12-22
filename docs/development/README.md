@@ -157,6 +157,6 @@ when crossing the v2 boundary.
 
 Development mode (`-D`) enables `/test` and a controlled `/crash` (500).
 Diagnostics expose only allowed headers and limited CPU details. Telemetry
-settings currently produce a warning. Version 3.0.0 has no telemetry transport
+settings currently produce a warning. Hitokoto API v3 has no telemetry transport
 or program update check. `HITOKOTO_NO_UPDATE_CHECK=1` leaves sentence sync
 active. Use `sentences.local_dir` for an offline deployment.

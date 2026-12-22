@@ -2,7 +2,7 @@
   <img src="./img/logo.png" width="160" alt="Hitokoto" />
 </p>
 
-<h1 align="center">Hitokoto API v3.0.0 (Rust)</h1>
+<h1 align="center">Hitokoto API v3 (Rust)</h1>
 
 <p align="center">
   Serve a random quote from your own collection, online or offline.
@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
-  <a href="https://hub.docker.com/r/hitokoto/api/tags">Docker images</a> ·
+  <a href="#docker-image-tags">Docker image tags</a> ·
   <a href="https://developer.hitokoto.cn/">API reference</a> ·
   <a href="docs/migration-rust.md">Upgrade from v2</a> ·
   <a href="https://github.com/hitokoto-osc/hitokoto-api/issues/new">Report an issue</a>
@@ -23,10 +23,10 @@
 </p>
 
 > [!NOTE]
-> **[v3.0.0 stable](https://github.com/hitokoto-osc/hitokoto-api/releases/tag/v3.0.0)** is the first stable Rust release.
+> **Upgrading from v2?** Read the [migration guide](docs/migration-rust.md)
+> before reusing any data.
 > For **v2 (Node.js)**, including the NetEase music routes, see
 > [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node).
-> Read the [migration guide](docs/migration-rust.md) before reusing any data.
 
 ## Features
 
@@ -42,28 +42,48 @@
 
 ### Docker
 
-Choose `hitokoto/api:3.0.0` for Debian slim or `hitokoto/api:3.0.0-alpine`
-for Alpine. Both support Linux amd64 and arm64. The first run downloads a
-sentence bundle. Keep the named volume for subsequent starts.
+**Start with `hitokoto/api:latest`**, the recommended stable image based on
+Debian slim. The first run downloads a sentence bundle. Keep the named volume
+for subsequent starts.
 
 ```sh
 docker run --rm --name hitokoto \
   -p 127.0.0.1:8000:8000 \
   -v hitokoto-data:/data \
-  hitokoto/api:3.0.0
+  hitokoto/api:latest
 ```
 
 The container writes to `/data` as UID/GID 10001. Give each running instance
 its own volume. Stop it with `docker stop hitokoto` before switching variants.
-Pin the image digest if you need repeatable deployments.
+
+#### Docker image tags
+
+All v3 images on [Docker Hub](https://hub.docker.com/r/hitokoto/api/tags)
+support Linux on amd64 and arm64.
+
+| Image | When to use it |
+| --- | --- |
+| `hitokoto/api:latest` | **Recommended for production.** Tracks the latest stable release on Debian slim. |
+| `hitokoto/api:latest-alpine` | Use the latest stable release on lightweight Alpine Linux with musl. |
+| `hitokoto/api:release` | Compatibility alias for `latest` on Debian. |
+| `hitokoto/api:<version>` | Stay on a specific stable release on Debian. |
+| `hitokoto/api:<version>-alpine` | Stay on a specific stable release on Alpine. |
+| `hitokoto/api:alpha` | Test changes from `main` on Debian before release. |
+| `hitokoto/api:alpha-alpine` | Test changes from `main` on Alpine before release. |
+
+For `<version>`, use the release number without the leading `v`.
+Pin the image digest for repeatable deployments.
+
+Each push to `main` triggers a build of both `alpha` images. These previews
+can change between releases. Use a stable tag for production.
 
 ### Standalone binary
 
-Download the [v3.0.0 executable](https://github.com/hitokoto-osc/hitokoto-api/releases/tag/v3.0.0)
+Download the [latest stable executable](https://github.com/hitokoto-osc/hitokoto-api/releases/latest)
 for Linux or macOS (x64 or arm64) or Windows (x64). Check its SHA-256 against
 `SHA256SUMS`. On Unix, run `chmod +x` on the file before starting it.
-Both macOS downloads have Developer ID signatures. Apple notarization is
-pending team configuration, so Gatekeeper may block them.
+For macOS, check the release notes for Developer ID signing and notarization
+status. Gatekeeper may block downloads without notarization.
 
 ### Build from source
 
