@@ -21,8 +21,8 @@ dotenvy = "0.15.7"
 encoding_rs = "0.8"
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false }
-hitokoto-bundle-parser = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false, features = ["fs", "http"] }
-hitokoto-bundle-schema = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false }
+hitokoto-bundle-parser = { version = "0.1.0", default-features = false, features = ["fs", "http"] }
+hitokoto-bundle-schema = { version = "1.0.0", default-features = false }
 rand = "0.10"
 redb = "5.0.1"
 redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"] }

@@ -834,7 +834,8 @@ dependencies = [
 [[package]]
 name = "hitokoto-bundle-parser"
 version = "0.1.0"
-source = "git+https://github.com/hitokoto-osc/sentence-generator.git?rev=9f3ebc7f39eec9439daf030764a1b74cb10288f3#9f3ebc7f39eec9439daf030764a1b74cb10288f3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d532a3956fcefe48f04355b60d36930c2e20498ac422eb8c2f35bd640897cb17"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -854,7 +855,8 @@ dependencies = [
 [[package]]
 name = "hitokoto-bundle-schema"
 version = "1.0.0"
-source = "git+https://github.com/hitokoto-osc/sentence-generator.git?rev=9f3ebc7f39eec9439daf030764a1b74cb10288f3#9f3ebc7f39eec9439daf030764a1b74cb10288f3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "600329ebc24e8af7000629b4b9bc7cc3e551892fdbc3ff00ea57cdd2f501a8d3"
 dependencies = [
  "serde",
  "serde_json",
