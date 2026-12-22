@@ -14,7 +14,7 @@ during updates. Measure peak memory and the effect of slow clients.
 | HTTP and concurrency | Multithreaded Tokio, tokio-util, Axum, Tower, tower-http and tower-helmet 0.3.0 share listener state. Set headers, request IDs, CORS, compression, parameter errors, 404 and 405 explicitly against Koa. |
 | Selection | Contiguous `Box<[Payload]>`, trimmed offsets, smallvec 1.16.6 and injectable `rand` integer draws preserve manifest order and repeated keys. |
 | Publication | `ArcSwap<IndexedSentences>` pins data and metadata together. Sync owns disk transactions and ordering. |
-| Bundle and version | Pin `hitokoto-bundle-parser` and `hitokoto-bundle-schema` to one revision. Use `semver` for downgrade protection. The API controls mirroring and integrity policy. |
+| Bundle and version | Use the published parser and schema versions recorded in `Cargo.lock`. Use `semver` for downgrade protection. The API controls mirroring and integrity policy. |
 | Encoding | Serde, serde_json, `bytes::Bytes` and encoding_rs produce ordered compact JSON and text. Independent row buffers keep slow clients from retaining the bundle. Test GBK substitutions against v2. |
 | Configuration and timing | clap, Serde, yaml_serde 0.10.7, config 0.15.27 without default features and dotenvy 0.15.7. Validate six-field cron, time zones and next deadlines with croner and chrono-tz. The scheduler only signals sync. |
 | Statistics | `StatsStore`, redb, a fixed ring, `tokio::sync::watch` and sysinfo. One writer publishes summaries each second and batches durable writes separately. |
@@ -111,14 +111,14 @@ fix key order, escaping, MIME, charset and whitespace.
 
 ## Parser and mirror boundary
 
-The [upstream v2.2.0 parser](https://github.com/hitokoto-osc/sentence-generator/tree/9f3ebc7f39eec9439daf030764a1b74cb10288f3/crates/bundle-parser)
-sets `publish = false`. M2 used only `fs`. M3 added HTTP and a direct schema
-dependency for `RecordPath` without the generator or database.
+The API uses [hitokoto-bundle-parser](https://crates.io/crates/hitokoto-bundle-parser)
+for filesystem and HTTP sources. It imports `RecordPath` directly from
+[hitokoto-bundle-schema](https://crates.io/crates/hitokoto-bundle-schema).
 
 ```toml
 [dependencies]
-hitokoto-bundle-parser = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false, features = ["fs", "http"] }
-hitokoto-bundle-schema = { git = "https://github.com/hitokoto-osc/sentence-generator.git", rev = "9f3ebc7f39eec9439daf030764a1b74cb10288f3", default-features = false }
+hitokoto-bundle-parser = { version = "0.1.0", default-features = false, features = ["fs", "http"] }
+hitokoto-bundle-schema = { version = "1.0.0", default-features = false }
 ```
 
 `SyncService::update_if_changed` returns `Result<Option<StagedBundle>, SyncError>`.
@@ -129,7 +129,7 @@ failure. The parser reads and validates bundles.
 1. **Discover.** A nonempty `sentences.local_dir` selects `FsSource` exclusively.
    Otherwise use `HttpSource::try_new` with `index_url` and optional `files_url`
    supporting `{bundle_version}`. Convert an empty URL override to `None`.
-   [Bundle::open](https://github.com/hitokoto-osc/sentence-generator/blob/9f3ebc7f39eec9439daf030764a1b74cb10288f3/crates/bundle-parser/src/bundle.rs)
+   [Bundle::open](https://docs.rs/crate/hitokoto-bundle-parser/0.1.0/source/src/bundle.rs)
    reads one manifest. Check stable 1.0.x protocol, bundle version, paths and
    duplicate category keys. Clone the source to reuse its private HTTP client.
 2. **Compare.** [SemVer precedence](https://docs.rs/semver/latest/semver/struct.Version.html#method.cmp_precedence)
@@ -142,7 +142,7 @@ failure. The parser reads and validates bundles.
    manifest. It does not authenticate that manifest.
 4. **Mirror.** Create private `.staging-*` on the data filesystem. Serialize
    the opened `version()` to `version.json`. For every `Location::Record`,
-   call [Source::open](https://github.com/hitokoto-osc/sentence-generator/blob/9f3ebc7f39eec9439daf030764a1b74cb10288f3/crates/bundle-parser/src/source/mod.rs)
+   call [Source::open](https://docs.rs/crate/hitokoto-bundle-parser/0.1.0/source/src/source/mod.rs)
    with the same bundle version. Write original decompressed bytes exactly
    once. Reject traversal, escaping links, duplicate destinations and manifest
    collisions.
