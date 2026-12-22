@@ -63,7 +63,7 @@ jobs:
           cp "target/release/hitokoto-api${{ matrix.ext }}" "preview/$FILE"
           "preview/$FILE" --version
           wc -c "preview/$FILE"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Exercise the release executable
