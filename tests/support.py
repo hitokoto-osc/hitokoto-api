@@ -50,7 +50,7 @@ class ApiTest(unittest.TestCase):
         self.proc = None
         self.addCleanup(self.stop)
 
-    def command(self, *args, **options):
+    def command(self, *args, stderr=None, **options):
         env = {
             k: v for k, v in os.environ.items() if not k.upper().startswith("HITOKOTO_")
         }
@@ -76,6 +76,7 @@ class ApiTest(unittest.TestCase):
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
+            stderr=stderr,
         )
 
     def check_exit(self, code, *args, **options):

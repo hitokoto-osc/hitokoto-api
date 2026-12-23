@@ -14,6 +14,18 @@ impl ObservationEnv {
         fn get(name: &str) -> Option<String> {
             std::env::var_os(name).map(|s| s.into_string().unwrap_or_default())
         }
+        if [
+            "HITOKOTO_TELEMETRY__DEBUG",
+            "HITOKOTO_TELEMETRY__ERROR",
+            "HITOKOTO_TELEMETRY__PERFORMANCE",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some())
+        {
+            eprintln!(
+                "HITOKOTO_TELEMETRY__DEBUG, HITOKOTO_TELEMETRY__ERROR and HITOKOTO_TELEMETRY__PERFORMANCE are deprecated and ignored"
+            );
+        }
         Self {
             enabled: get("HITOKOTO_MANAGEMENT__ENABLED"),
             port: get("HITOKOTO_MANAGEMENT__PORT"),

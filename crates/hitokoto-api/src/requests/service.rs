@@ -111,7 +111,7 @@ impl Accounting {
             &self.head.totals,
             self.head.origin == Origin::RedisPending,
         );
-        result.observation = self.observation.clone();
+        result.observation = self.observation.clone().map(Arc::new);
         Arc::new(result)
     }
 

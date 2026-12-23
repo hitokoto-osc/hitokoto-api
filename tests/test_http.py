@@ -78,6 +78,18 @@ class Http(ApiTest):
         ]:
             self.assertIn(part, self.request("/?c=k&encode=js&" + query)[2])
 
+    def test_typed_jsonp_and_charset(self):
+        for path, code in [("/ping?", 200), ("/status?", 200), ("/?c=zzz&", 400)]:
+            _, headers, raw = self.request(path + "callback=cb&charset=gbk", code)
+            self.assertEqual(headers["Content-Type"], "text/javascript; charset=gbk")
+            self.assertTrue(raw.startswith(b";cb({") and raw.endswith(b"});"))
+            payload = json.loads(raw[4:-2].decode("gbk"))
+            if path.startswith("/status"):
+                self.assertNotIn("coverage", payload["requests"])
+            else:
+                self.assertEqual(payload["status"], code)
+                self.assertEqual(payload["data"], {} if code == 200 else [])
+
     def test_headers(self):
         expected = {
             "content-security-policy": (

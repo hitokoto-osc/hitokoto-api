@@ -2,6 +2,7 @@
 import http.client
 import json
 import socket
+import subprocess
 import time
 
 from support import ApiTest, HOST, port
@@ -16,6 +17,14 @@ class Management(ApiTest):
             self.assertEqual(reply.status, expected)
             self.assertNotIn("Access-Control-Allow-Origin", reply.headers)
             self.assertNotIn("X-Server-Id", reply.headers)
+            if expected == 405:
+                self.assertEqual(reply.headers.get_all("Allow"), ["GET"])
+            if expected == 200:
+                self.assertEqual(reply.headers["Cache-Control"], "no-store")
+                if path == "/snapshot":
+                    self.assertEqual(reply.headers["Content-Type"], "application/json")
+                if path == "/metrics":
+                    self.assertEqual(reply.headers["Vary"], "Accept")
             return reply.headers.get("Content-Type"), reply.read().decode()
         finally:
             conn.close()
@@ -54,6 +63,21 @@ class Management(ApiTest):
                 self.assertEqual(json.loads(body)["server_id"], expected)
                 self.assertEqual(self.snapshot()["server_id"], expected)
                 self.stop()
+
+    def test_retired_telemetry_keys_warn_once_without_values(self):
+        keys = ["TELEMETRY__DEBUG", "TELEMETRY__ERROR", "TELEMETRY__PERFORMANCE"]
+        (self.root / ".env").write_text("HITOKOTO_TELEMETRY__ERROR=true\n")
+        for selected in [[], *[[key] for key in keys], keys]:
+            with self.subTest(selected=selected):
+                options = {key: "private-marker" for key in selected}
+                with self.command(
+                    MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0,
+                    stderr=subprocess.PIPE, **options
+                ) as child:
+                    _, stderr = child.communicate(timeout=30)
+                    self.assertEqual(child.returncode, 1)
+                self.assertEqual(stderr.count(b"deprecated and ignored"), int(bool(selected)))
+                self.assertNotIn(b"private-marker", stderr)
 
     def test_invalid_port_and_bind_collision(self):
         self.check_exit(1, MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0)
@@ -98,14 +122,24 @@ class Management(ApiTest):
         self.request("/", headers={"Host": HOST})
         self.request("/not-a-label", 404, headers={"Host": HOST + ":80"})
         self.request("/status", 405, method="DELETE")
-        self.admin("/metrics", 405, "HEAD")
-        self.admin("/snapshot", 405, "POST")
+        for path in ["/metrics", "/snapshot"]:
+            for method in ["HEAD", "POST", "DELETE", "OPTIONS"]:
+                self.admin(path, 405, method)
         self.admin("/ping", 404)
         self.admin("/metrics", 406, accept="application/xml")
         self.until(lambda: self.snapshot()["requests"]["all"]["total"] == 4)
         self.until(lambda: self.snapshot()["durable"] is not None)
         snap = self.snapshot()
+        self.assertEqual(set(snap), {
+            "schema_version", "server_id", "version", "system_sampled_at_s",
+            "server_status", "requests", "pending_import", "sample", "anchors", "durable",
+        })
+        self.assertEqual(snap["schema_version"], 1)
+        self.assertEqual(set(snap["server_status"]), {"memory", "load", "hitokoto"})
+        self.assertEqual(set(snap["server_status"]["hitokoto"]), {"category", "total", "last_updated"})
         self.assertIn("coverage", snap["requests"])
+        self.assertNotIn("total", snap["requests"]["coverage"]["all"])
+        self.assertNotIn("five_minutes_map", snap["requests"]["coverage"]["hosts"][HOST])
         self.assertEqual(snap["sample"]["process"], {"all": 4, "sites": {HOST: 1, "other": 3}})
         self.assertEqual(snap["sample"]["process"], snap["sample"]["lifetime"])
         self.assertLessEqual(snap["durable"]["through_sample_seq"], snap["sample"]["sample_seq"])

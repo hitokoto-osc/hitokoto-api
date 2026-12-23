@@ -29,6 +29,25 @@ environments. Regenerate generated files with their owning tool.
   synchronization points to force update interleavings and check what old
   and new readers see. Keep tests off production services.
 
+## HTTP responses and data models
+
+- Define known fields in Rust structs and derive `Serialize`. Use typed enums
+  for alternatives and typed maps for variable keys such as hostnames.
+  Do not assemble known HTTP payloads or internal models with
+  `serde_json::Value`, `json!()`, dynamic `any` or `object` values, or untyped
+  maps. Keep genuinely open-ended data at the boundary that requires it.
+- Return JSON through a typed response wrapper that implements
+  `IntoResponse`. Keep serialization, content type, cache policy and any
+  JSONP or charset conversion in that wrapper. Do not build a header tuple
+  and call `body.to_string()` in a handler.
+- Return `Result<T, E>` from fallible handlers. Both the success type and
+  the error type must implement `IntoResponse`. For example, return
+  `Result<NoStoreJson<Snapshot>, ManagementError>` from `/snapshot`. Map
+  errors to status codes and sanitized bodies in the error implementation.
+- Test the serialized contract, including omitted fields, explicit `null`,
+  and empty objects and arrays. Preserve existing response headers on
+  success and error paths.
+
 ## Model errors with snafu
 
 Derive `Debug, Snafu` for module error enums. Match variants to decide what

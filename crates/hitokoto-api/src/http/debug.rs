@@ -3,14 +3,14 @@ use std::collections::BTreeMap;
 
 use axum::extract::{Request, State};
 use axum::http::uri::Authority;
-use axum::response::IntoResponse;
 use axum::{Router, routing};
 use chrono::Utc;
-use serde_json::json;
+use serde::Serialize;
 
 use super::error::HttpError;
+use super::response::JsonResponse;
 use super::routes::AppState;
-use super::status::StatusState;
+use super::status::{Cpu, StatusState, SystemStatus};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -18,7 +18,48 @@ pub(super) fn router() -> Router<AppState> {
         .route("/crash", routing::get(|| async { HttpError::Crash }))
 }
 
-async fn test(State(state): State<StatusState>, req: Request) -> impl IntoResponse {
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Parameter {
+    Single(String),
+    Repeated(Vec<String>),
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum QueryLength {
+    Count(usize),
+    Empty(&'static str),
+}
+
+#[derive(Serialize)]
+struct DebugStatus {
+    #[serde(flatten)]
+    system: SystemStatus,
+    cpu: Option<Vec<Cpu>>,
+}
+
+#[derive(Serialize)]
+struct Diagnostics {
+    header: BTreeMap<&'static str, String>,
+    host: String,
+    server_id: String,
+    server_status: DebugStatus,
+    hostname: String,
+    #[serde(rename = "URL")]
+    absolute_url: String,
+    url: String,
+    origin: String,
+    #[serde(rename = "originalUrl")]
+    original_url: String,
+    #[serde(rename = "queryParams")]
+    query_params: BTreeMap<String, Parameter>,
+    #[serde(rename = "queryLength")]
+    query_length: QueryLength,
+    now: String,
+}
+
+async fn test(State(state): State<StatusState>, req: Request) -> JsonResponse<Diagnostics> {
     let headers: BTreeMap<_, _> = [
         "host",
         "accept",
@@ -28,9 +69,9 @@ async fn test(State(state): State<StatusState>, req: Request) -> impl IntoRespon
         "x-request-id",
     ]
     .into_iter()
-    .filter_map(|key| Some((key, req.headers().get(key)?.to_str().ok()?)))
+    .filter_map(|key| Some((key, req.headers().get(key)?.to_str().ok()?.to_owned())))
     .collect();
-    let host = headers.get("host").copied().unwrap_or_default();
+    let host = headers.get("host").cloned().unwrap_or_default();
     let authority = host.parse::<Authority>().ok();
     let hostname = authority.as_ref().map_or("", Authority::host);
     let origin = format!("http://{host}");
@@ -43,36 +84,38 @@ async fn test(State(state): State<StatusState>, req: Request) -> impl IntoRespon
             .or_default()
             .push(v.into_owned());
     }
-    let length = match params.get("c").map(Vec::as_slice) {
-        Some([s]) if !s.is_empty() => json!(s.encode_utf16().count()),
-        Some(values) if values.len() > 1 => json!(values.len()),
-        _ => json!(""),
+    let query_length = match params.get("c").map(Vec::as_slice) {
+        Some([s]) if !s.is_empty() => QueryLength::Count(s.encode_utf16().count()),
+        Some(values) if values.len() > 1 => QueryLength::Count(values.len()),
+        _ => QueryLength::Empty(""),
     };
-    let query: BTreeMap<_, _> = params
+    let query_params = params
         .into_iter()
-        .map(|(k, v)| {
-            let value = if let [s] = v.as_slice() {
-                json!(s)
+        .map(|(k, mut values)| {
+            let param = if values.len() == 1 {
+                Parameter::Single(values.remove(0))
             } else {
-                json!(v)
+                Parameter::Repeated(values)
             };
-            (k, value)
+            (k, param)
         })
         .collect();
-    let sample = state.sampler.borrow();
-    let mut system = sample.status.clone();
-    system["cpu"] = sample.cpu.clone();
-    (
-        [(
-            axum::http::header::CONTENT_TYPE,
-            "application/json; charset=utf-8",
-        )],
-        json!({
-            "header":headers, "host":host,"server_id":state.server_id(),
-            "server_status":system,"hostname":hostname,"URL":format!("{origin}{url}"),
-            "url":url,"origin":origin,"originalUrl":url,"queryParams":query,"queryLength":length,
-            "now":Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
-        })
-        .to_string(),
-    )
+    let sample = state.sampler.borrow().clone();
+    JsonResponse::new(Diagnostics {
+        header: headers,
+        host,
+        server_id: state.server_id().to_owned(),
+        server_status: DebugStatus {
+            system: sample.status,
+            cpu: sample.cpu.clone(),
+        },
+        hostname: hostname.to_owned(),
+        absolute_url: format!("{origin}{url}"),
+        url: url.to_owned(),
+        origin,
+        original_url: url.to_owned(),
+        query_params,
+        query_length,
+        now: Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
+    })
 }

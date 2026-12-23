@@ -10,14 +10,17 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::Utc;
 use hyper_util::{rt::TokioIo, service::TowerToHyperService};
-use serde_json::json;
+use serde::Serialize;
+use snafu::Snafu;
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use super::metrics::{Gauges, Metrics};
-use super::status::StatusState;
+use super::response::NoStoreJson;
+use super::status::{ServerStatus, StatusState};
 use crate::config::ConfigError;
+use crate::requests::{Observation, RequestSummary};
 
 pub(crate) fn port(enabled: Option<&str>, port: Option<&str>) -> Result<Option<u16>, ConfigError> {
     match enabled.unwrap_or("false") {
@@ -60,6 +63,7 @@ impl Management {
         let router = Router::new()
             .route("/metrics", get(metrics).head(disallow))
             .route("/snapshot", get(snapshot).head(disallow))
+            .method_not_allowed_fallback(disallow)
             .with_state(self);
         let mut tasks = JoinSet::new();
         loop {
@@ -90,49 +94,98 @@ impl Management {
         Ok(())
     }
 }
-async fn disallow() -> impl IntoResponse {
-    (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "GET")])
+
+#[derive(Debug, Snafu)]
+enum ManagementError {
+    #[snafu(display("observation unavailable"))]
+    Unavailable,
+    #[snafu(display("unsupported metrics format"))]
+    NotAcceptable,
+    #[snafu(display("method not allowed"))]
+    Method,
 }
 
-async fn snapshot(State(state): State<Management>) -> Response {
-    let source = state.source;
-    let summary = source.summary.borrow().clone();
-    let sample = source.sampler.borrow().clone();
-    let Some(view) = &summary.observation else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
-    let mut system = sample.status.clone();
-    system["hitokoto"] = source.reader.read(
-        |b| json!({"category":b.meta.categories,"total":b.total,"last_updated":b.meta.updated_at}),
-    );
-    let mut body = json!(view);
-    let id = source.server_id();
-    body["schema_version"] = json!(1);
-    body["server_id"] = json!(id);
-    body["version"] = json!(env!("CARGO_PKG_VERSION"));
-    body["system_sampled_at_s"] = json!(sample.sampled_at_s);
-    body["server_status"] = system;
-    body["requests"] = summary.render(true);
-    body["pending_import"] = json!(summary.pending_import);
-    (
-        [
-            (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        body.to_string(),
-    )
-        .into_response()
+impl IntoResponse for ManagementError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            Self::NotAcceptable => StatusCode::NOT_ACCEPTABLE.into_response(),
+            Self::Method => {
+                (StatusCode::METHOD_NOT_ALLOWED, [(header::ALLOW, "GET")]).into_response()
+            }
+        }
+    }
 }
 
-async fn metrics(State(state): State<Management>, headers: HeaderMap) -> Response {
-    let Some(om) = negotiate(&headers) else {
-        return StatusCode::NOT_ACCEPTABLE.into_response();
-    };
+async fn disallow() -> ManagementError {
+    ManagementError::Method
+}
+
+#[derive(Serialize)]
+struct Snapshot {
+    #[serde(flatten)]
+    observation: Arc<Observation>,
+    schema_version: u8,
+    server_id: String,
+    version: &'static str,
+    system_sampled_at_s: i64,
+    server_status: ServerStatus,
+    requests: RequestSummary,
+    pending_import: bool,
+}
+
+async fn snapshot(
+    State(state): State<Management>,
+) -> Result<NoStoreJson<Snapshot>, ManagementError> {
     let source = state.source;
-    let summary = source.summary.borrow().clone();
-    let Some(view) = &summary.observation else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    };
+    let summary = Arc::clone(&source.summary.borrow());
+    let observation = summary
+        .observation
+        .clone()
+        .ok_or(ManagementError::Unavailable)?;
+    let sample = Arc::clone(&source.sampler.borrow());
+    Ok(NoStoreJson(Snapshot {
+        observation,
+        schema_version: 1,
+        server_id: source.server_id().to_owned(),
+        version: env!("CARGO_PKG_VERSION"),
+        system_sampled_at_s: sample.sampled_at_s,
+        server_status: source.server_status(&sample),
+        requests: summary.render(true),
+        pending_import: summary.pending_import,
+    }))
+}
+
+struct MetricsResponse {
+    content: &'static str,
+    body: String,
+}
+
+impl IntoResponse for MetricsResponse {
+    fn into_response(self) -> Response {
+        (
+            [
+                (header::CONTENT_TYPE, self.content),
+                (header::VARY, "Accept"),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            self.body,
+        )
+            .into_response()
+    }
+}
+
+async fn metrics(
+    State(state): State<Management>,
+    headers: HeaderMap,
+) -> Result<MetricsResponse, ManagementError> {
+    let om = negotiate(&headers).ok_or(ManagementError::NotAcceptable)?;
+    let source = state.source;
+    let summary = Arc::clone(&source.summary.borrow());
+    let view = summary
+        .observation
+        .as_deref()
+        .ok_or(ManagementError::Unavailable)?;
     let rss = source.sampler.borrow().rss;
     let (updated_ms, sentences) = source.reader.read(|b| (b.meta.updated_at, b.total as u64));
     let content = if om {
@@ -151,15 +204,7 @@ async fn metrics(State(state): State<Management>, headers: HeaderMap) -> Respons
             now: Utc::now().timestamp(),
         },
     );
-    (
-        [
-            (header::CONTENT_TYPE, content),
-            (header::VARY, "Accept"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        body,
-    )
-        .into_response()
+    Ok(MetricsResponse { content, body })
 }
 
 // Prefer an explicit media range over a wildcard, including explicit q=0.
@@ -226,7 +271,24 @@ fn negotiate(headers: &HeaderMap) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HeaderMap, header, negotiate, port};
+    use super::{HeaderMap, IntoResponse, ManagementError, StatusCode, header, negotiate, port};
+
+    #[test]
+    fn errors_keep_the_management_wire_contract() {
+        for (error, status) in [
+            (ManagementError::NotAcceptable, StatusCode::NOT_ACCEPTABLE),
+            (
+                ManagementError::Unavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (ManagementError::Method, StatusCode::METHOD_NOT_ALLOWED),
+        ] {
+            let response = error.into_response();
+            assert_eq!(response.status(), status);
+            assert!(!response.headers().contains_key(header::CONTENT_TYPE));
+        }
+    }
+
     #[test]
     fn explicit_enable_only() {
         assert_eq!(port(None, Some("42")).unwrap(), None);

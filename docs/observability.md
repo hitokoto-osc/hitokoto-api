@@ -4,7 +4,11 @@ Local metrics and sampled request traces are independent and off by default.
 Set these options in the **process environment** before starting the service.
 The application's own `.env` loader ignores them. File-based `management` and
 `telemetry` sections are ignored with a warning, even when set to false.
-CLI help, version and offline statistics commands start neither facility.
+The retired process variables `HITOKOTO_TELEMETRY__DEBUG`,
+`HITOKOTO_TELEMETRY__ERROR` and `HITOKOTO_TELEMETRY__PERFORMANCE` have
+no effect. Setting any of them produces one warning on stderr without
+printing their values. CLI help, version and offline statistics commands
+start neither facility.
 
 Every business response includes `X-Server-Id` even when observation is
 disabled. Cross-origin clients can read it alongside `X-Request-Id`.
