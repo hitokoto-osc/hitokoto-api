@@ -261,11 +261,11 @@ impl<S: StatsStore> Service<S> {
                 if accounting.changed {
                     let (batch, confirmation) = accounting.batch().context(CapacitySnafu)?;
                     let cancel = stop.clone();
-                    writer.spawn(app_scope!(Persist, async move {
+                    writer.spawn(async move {
                         persist(store, batch, cancel)
                             .await
                             .map(|store| (store, confirmation))
-                    }));
+                    });
                 } else {
                     idle = Some(store);
                 }
@@ -303,7 +303,7 @@ async fn persist<S: StatsStore>(
     let mut failure = None;
     loop {
         let result;
-        (store, batch, result) = app_blocking!(move || {
+        (store, batch, result) = tokio::task::spawn_blocking(move || {
             let result = if verifying {
                 store.verify(&batch)
             } else {
@@ -312,7 +312,7 @@ async fn persist<S: StatsStore>(
             let result = result.map_err(|source| StatsError::Storage {
                 source,
                 #[cfg(feature = "sentry")]
-                stack: crate::reporting::Stack::at(crate::reporting::Site::Persist),
+                stack: crate::reporting::Stack::if_enabled(),
             });
             (store, batch, result)
         })

@@ -74,9 +74,6 @@ fn quoted(text: &str) -> String {
 
 pub(super) struct JsonResponse<T> {
     body: T,
-    // Axum calls IntoResponse after the handler's scope has returned.
-    #[cfg(feature = "sentry")]
-    origin: Option<crate::reporting::Stack>,
     query: Option<Query>,
     status: StatusCode,
 }
@@ -85,8 +82,6 @@ impl<T> JsonResponse<T> {
     pub(super) fn new(body: T) -> Self {
         Self {
             body,
-            #[cfg(feature = "sentry")]
-            origin: crate::reporting::enabled().then(crate::reporting::Stack::current),
             query: None,
             status: StatusCode::OK,
         }
@@ -107,12 +102,10 @@ impl<T: Serialize> IntoResponse for JsonResponse<T> {
     fn into_response(self) -> Response {
         let Ok(data) = serde_json::to_vec(&self.body) else {
             #[cfg(feature = "sentry")]
-            if let Some(origin) = self.origin {
-                use crate::reporting::{Classification, Site};
+            if crate::reporting::enabled() {
+                use crate::reporting::{Classification, Stack};
                 return (
-                    axum::Extension(Classification::Serialization(
-                        origin.with_site(Site::Serialize),
-                    )),
+                    axum::Extension(Classification::Serialization(Stack::capture())),
                     StatusCode::INTERNAL_SERVER_ERROR,
                 )
                     .into_response();

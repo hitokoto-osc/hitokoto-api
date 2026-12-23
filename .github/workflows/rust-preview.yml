@@ -55,17 +55,15 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
-      - run: cargo build --release --locked
-      - name: Stage the native executable
-        shell: bash
-        run: |
-          mkdir -p preview
-          cp "target/release/hitokoto-api${{ matrix.ext }}" "preview/$FILE"
-          "preview/$FILE" --version
-          wc -c "preview/$FILE"
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
+      - name: Build standard and Sentry binaries with matching symbol archives
+        run: python tools/stage-rust-release.py ${{ matrix.platform }}
+      - name: Exercise the Sentry executable with export disabled
+        env:
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/hitokoto-api-sentry-${{ matrix.platform }}${{ matrix.ext }}
+        run: python -m unittest discover -s tests -p test_management.py -v
       - name: Exercise the release executable
         env:
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/${{ env.FILE }}
@@ -192,14 +190,15 @@ jobs:
           THUMBPRINT: ${{ vars.CERTUM_CERT_SHA1 }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          $file = 'input/hitokoto-api-windows-x64.exe'
           $tool = $env:CERTUM_SIGNTOOL_PATH
           if (!$tool) { throw 'Windows SDK SignTool not found' }
-          & $tool sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $file
-          & $tool verify /pa /all /tw $file
-          $sig = Get-AuthenticodeSignature -LiteralPath $file
-          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) {
-            throw 'Missing timestamp or invalid Authenticode signer'
+          foreach ($file in 'input/hitokoto-api-windows-x64.exe', 'input/hitokoto-api-sentry-windows-x64.exe') {
+            & $tool sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $file
+            & $tool verify /pa /all /tw $file
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) {
+              throw 'Missing timestamp or invalid Authenticode signer'
+            }
           }
       - name: Sign out of SimplySign
         if: always() && (steps.login.outcome == 'success' || steps.login.outcome == 'failure' || steps.login.outcome == 'cancelled')
@@ -209,7 +208,9 @@ jobs:
         if: steps.policy.outputs.ready == 'true'
         with:
           name: signed-windows
-          path: input/hitokoto-api-windows-x64.exe
+          path: |
+            input/hitokoto-api-windows-x64.exe
+            input/hitokoto-api-sentry-windows-x64.exe
           if-no-files-found: error
           overwrite: true
 
@@ -306,8 +307,8 @@ jobs:
             exit 1
           fi
 
-          for platform in x64 arm64; do
-            file="input/hitokoto-api-darwin-$platform"
+          for file in input/hitokoto-api{,-sentry}-darwin-{x64,arm64}; do
+            platform=${file##*-}
             arch=$platform
             if [[ $platform == x64 ]]; then arch=x86_64; fi
             lipo "$file" -verify_arch "$arch"
@@ -338,9 +339,10 @@ jobs:
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$tmp/AuthKey.p8"
           unset APPLE_API_KEY_BASE64
           for platform in x64 arm64; do
-            file="input/hitokoto-api-darwin-$platform"
-            # The ZIP is for submission only. A standalone Mach-O cannot be stapled.
-            ditto -c -k --keepParent "$file" "$tmp/$platform.zip"
+            # Submit both signed variants together per architecture.
+            mkdir "$tmp/$platform"
+            cp input/hitokoto-api{,-sentry}-darwin-"$platform" "$tmp/$platform/"
+            ditto -c -k "$tmp/$platform" "$tmp/$platform.zip"
           done
 
           auth=(--key "$tmp/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
@@ -498,8 +500,8 @@ jobs:
             *) echo "::error::Unexpected notarization result"; exit 1 ;;
           esac
           shasum -a 256 -c "$RUNNER_TEMP/signed-macos.sha256"
-          for platform in x64 arm64; do
-            codesign --verify --strict "input/hitokoto-api-darwin-$platform"
+          for file in input/hitokoto-api{,-sentry}-darwin-{x64,arm64}; do
+            codesign --verify --strict "$file"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.policy.outputs.ready == 'true'
@@ -508,6 +510,8 @@ jobs:
           path: |
             input/hitokoto-api-darwin-x64
             input/hitokoto-api-darwin-arm64
+            input/hitokoto-api-sentry-darwin-x64
+            input/hitokoto-api-sentry-darwin-arm64
           if-no-files-found: error
           overwrite: true
 
@@ -555,15 +559,15 @@ jobs:
           fi
           case "$WINDOWS" in
             true)
-              install -m 755 signed-windows/hitokoto-api-windows-x64.exe release/
-              signing="The Windows executable carries a timestamped Certum signature." ;;
-            false) signing="The Windows executable is unsigned." ;;
+              install -m 755 signed-windows/hitokoto-api{,-sentry}-windows-x64.exe release/
+              signing="Both Windows executables carry timestamped Certum signatures." ;;
+            false) signing="Both Windows executables are unsigned." ;;
             *) exit 1 ;;
           esac
           case "$MACOS/$NOTARIZED" in
             true/true|true/false)
-              install -m 755 signed-macos/hitokoto-api-darwin-{x64,arm64} release/
-              signing+=" Both macOS executables have timestamped Developer ID Application signatures and use the Hardened Runtime."
+              install -m 755 signed-macos/hitokoto-api{,-sentry}-darwin-{x64,arm64} release/
+              signing+=" All four macOS executables have timestamped Developer ID Application signatures and use the Hardened Runtime."
               if [[ $NOTARIZED == true ]]; then
                 signing+=" Apple accepted both notarization submissions."
               else
@@ -574,11 +578,16 @@ jobs:
           esac
           echo "$signing" >> "$GITHUB_STEP_SUMMARY"
           echo "signing=$signing" >> "$GITHUB_OUTPUT"
-      - name: Check the seven expected assets and record their digests
+      - name: Check all binaries, symbol archives and editor assets and record their digests
         working-directory: release
         run: |
-          files=(hitokoto-api-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,windows-x64.exe}
-                 config.schema.json config.example.yml)
+          files=(config.schema.json config.example.yml)
+          for stem in hitokoto-api{,-sentry}-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,windows-x64}; do
+            ext=
+            if [[ $stem == *-windows-* ]]; then ext=.exe; fi
+            files+=("$stem$ext" "$stem-symbols.zip")
+            unzip -tq "$stem-symbols.zip"
+          done
           test "$(find . -type f | wc -l)" -eq "${#files[@]}"
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
@@ -589,6 +598,42 @@ jobs:
           path: release/
           if-no-files-found: error
           overwrite: true
+
+  symbols:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: checksums
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check optional Sentry configuration
+        id: config
+        env:
+          CONFIGURED: ${{ secrets.SENTRY_AUTH_TOKEN != '' && (vars.SENTRY_ORG != '' || secrets.SENTRY_ORG != '') && (vars.SENTRY_PROJECT != '' || secrets.SENTRY_PROJECT != '') }}
+        run: |
+          echo "ready=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [[ $CONFIGURED != true ]]; then
+            echo "Sentry upload skipped. Symbol archives remain in the release." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: steps.config.outputs.ready == 'true'
+        with:
+          name: rust-distribution
+          path: release
+      - name: Verify archives and install pinned Sentry CLI
+        if: steps.config.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum --check SHA256SUMS)
+          curl -fsSL --retry 3 https://github.com/getsentry/sentry-cli/releases/download/3.8.4/sentry-cli-Linux-x86_64 -o sentry-cli
+          echo "a5adb21837465fad4ac0b12648d2f8b82456cd55f2a80c293f6a342ee8b51374  sentry-cli" | sha256sum -c -
+          chmod +x sentry-cli
+      - name: Upload debug files without source bundles
+        if: steps.config.outputs.ready == 'true'
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG || secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT || secrets.SENTRY_PROJECT }}
+        run: ./sentry-cli debug-files upload release/*-symbols.zip
 
   draft:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
@@ -623,11 +668,13 @@ jobs:
 
           This Rust release serves quotes from a shared in-memory index, restores snapshots offline and keeps request history locally.
 
-          **Upgrading from v2?** [Migrate your environment variables and data volume](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-rust.md) before starting the service. The NetEase Cloud Music extension and telemetry transport are unavailable in v3.0.0.
+          **Upgrading from v2?** [Migrate your environment variables and data volume](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-rust.md) before starting the service. The NetEase Cloud Music extension is unavailable in v3.0.0.
 
           ## Downloads
 
           Choose Linux or macOS for x64 or arm64, or Windows for x64. Verify the download against \`SHA256SUMS\` and grant execute permission on Unix. The example configuration uses a test bundle. Set your own local directory or remove \`sentences.local_dir\` to use a mirror.
+
+          The standard binaries exclude Sentry. Choose the matching \`-sentry-\` binary to opt in to [error reporting](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/observability.md). Keep its matching symbols ZIP for debugging.
 
           $SIGNING
           EOF

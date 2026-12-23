@@ -18,6 +18,10 @@ use crate::requests::{Service, StatsError};
 use crate::snapshot::{Reader, SyncError, SyncService};
 use crate::storage::{self, Store, StoreError};
 
+pub(crate) const CREATE_RUNTIME: &str = "create runtime";
+pub(crate) const SERVE_HTTP: &str = "serve HTTP";
+pub(crate) const WAIT_SHUTDOWN: &str = "wait for shutdown";
+
 /// Failure at the composition boundary. Display messages exclude configuration values.
 #[derive(Debug, Snafu)]
 pub enum Error {
@@ -30,21 +34,21 @@ pub enum Error {
         source: StoreError,
         #[cfg(feature = "sentry")]
         #[snafu(implicit)]
-        stack: crate::reporting::Failure,
+        stack: crate::reporting::Stack,
     },
     #[snafu(display("statistics task: {source}"))]
     Writer {
         source: StatsError<StoreError>,
         #[cfg(feature = "sentry")]
         #[snafu(implicit)]
-        stack: crate::reporting::Failure,
+        stack: crate::reporting::Stack,
     },
     #[snafu(display("bundle: {source}"))]
     Bundle {
         source: SyncError,
         #[cfg(feature = "sentry")]
         #[snafu(implicit)]
-        stack: crate::reporting::Failure,
+        stack: crate::reporting::Stack,
     },
     #[snafu(display("{operation} failed: {source}"))]
     Io {
@@ -52,14 +56,14 @@ pub enum Error {
         source: io::Error,
         #[cfg(feature = "sentry")]
         #[snafu(implicit)]
-        stack: crate::reporting::Failure,
+        stack: crate::reporting::Stack,
     },
     #[snafu(display("supervised task failed"))]
     Task {
         source: JoinError,
         #[cfg(feature = "sentry")]
         #[snafu(implicit)]
-        stack: crate::reporting::Failure,
+        stack: crate::reporting::Stack,
     },
     #[snafu(display("service stopped before shutdown"))]
     UnexpectedExit,
@@ -126,8 +130,6 @@ pub fn run() -> Result<(), Error> {
         }
         reporter
     });
-    #[cfg(feature = "sentry")]
-    let _run = crate::reporting::enter(crate::reporting::Site::Run);
     let mut runtime = Builder::new_multi_thread();
     if config.workers != 0 {
         runtime.worker_threads(usize::from(config.workers));
@@ -136,13 +138,12 @@ pub fn run() -> Result<(), Error> {
         .enable_all()
         .build()
         .context(IoSnafu {
-            operation: "create runtime",
+            operation: CREATE_RUNTIME,
         })
         .and_then(|runtime| {
             runtime.block_on(async {
-                let app =
-                    app_scope!(Bind, App::bind(&config, addresses, port, start, &guard)).await?;
-                app_scope!(Serve, app.serve(&config, started)).await
+                let app = App::bind(&config, addresses, port, start, &guard).await?;
+                app.serve(&config, started).await
             })
         });
     if let Err(error) = &result {
@@ -194,11 +195,12 @@ impl App {
         let dir = config.data_dir.clone();
         let requests = config.requests.clone();
         let redis_enabled = !config.redis.host.is_empty();
-        let mut stats =
-            app_blocking!(move || { Service::new(Store::open(&dir, redis_enabled)?, requests) })
-                .await
-                .context(TaskSnafu)?
-                .context(StatisticsSnafu)?;
+        let mut stats = tokio::task::spawn_blocking(move || {
+            Service::new(Store::open(&dir, redis_enabled)?, requests)
+        })
+        .await
+        .context(TaskSnafu)?
+        .context(StatisticsSnafu)?;
         let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
         if private.is_some() {
             stats.enable_observation(&config.requests.hosts);
@@ -258,25 +260,23 @@ impl App {
         }
         let mut background = JoinSet::new();
         let cancel = stop.child_token();
-        background.spawn(app_scope!(Sync, async move {
+        background.spawn(async move {
             self.sync
                 .run(self.reader, cancel, due)
                 .await
                 .context(BundleSnafu)
-        }));
+        });
         let cancel = stop.child_token();
-        background.spawn(app_scope!(Sampler, async move {
-            self.sampler.run(cancel).await.context(TaskSnafu)
-        }));
+        background.spawn(async move { self.sampler.run(cancel).await.context(TaskSnafu) });
         let stats_stop = CancellationToken::new();
         let cancel = stats_stop.child_token();
         let mut writers = JoinSet::new();
-        writers.spawn(app_scope!(Writer, async move {
+        writers.spawn(async move {
             self.stats
                 .run(cancel, storage::legacy(self.redis))
                 .await
                 .context(WriterSnafu)
-        }));
+        });
         let elapsed = started.elapsed();
         tracing::info!(listeners = servers.len(), "HTTP ready");
         let signal = async {
@@ -307,7 +307,7 @@ impl App {
 
 fn listener_result(result: Result<io::Result<()>, JoinError>) -> Result<(), Error> {
     result.context(TaskSnafu)?.context(IoSnafu {
-        operation: "serve HTTP",
+        operation: SERVE_HTTP,
     })
 }
 
@@ -322,7 +322,7 @@ async fn supervise(
     deadline: Duration,
 ) -> Result<(), Error> {
     let mut first = tokio::select! {
-        result = signal => result.context(IoSnafu { operation: "wait for shutdown" }).err(),
+        result = signal => result.context(IoSnafu { operation: WAIT_SHUTDOWN }).err(),
         Some(result) = background.join_next() => Some(result.context(TaskSnafu)
             .and_then(|result|result).err().unwrap_or(Error::UnexpectedExit)),
         Some(result) = writers.join_next() => Some(result.context(TaskSnafu).and_then(|result|result).err().unwrap_or(Error::UnexpectedExit)),

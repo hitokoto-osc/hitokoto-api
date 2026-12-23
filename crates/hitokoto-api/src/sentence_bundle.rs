@@ -170,7 +170,7 @@ impl SentenceBundle {
             }
             ensure!(stream.summary().is_some(), IncompleteSnafu);
             // Await each job before opening the next file to limit peak scratch space.
-            let category = app_blocking!(move || {
+            let category = tokio::task::spawn_blocking(move || {
                 let mut rows = Vec::with_capacity(sentences.len());
                 for sentence in sentences {
                     let json = serde_json::to_vec(&sentence).context(EncodeSnafu)?;

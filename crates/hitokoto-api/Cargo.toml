@@ -8,7 +8,7 @@ publish = false
 
 [features]
 default = []
-sentry = ["dep:sentry", "reqwest/blocking"]
+sentry = ["dep:backtrace", "dep:sentry", "reqwest/blocking"]
 otlp = [
     "dep:opentelemetry", "dep:opentelemetry-otlp", "dep:opentelemetry_sdk",
     "dep:tracing-opentelemetry", "reqwest/blocking",
@@ -18,6 +18,7 @@ otlp = [
 anstyle = "1"
 arc-swap = "1"
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "matched-path"] }
+backtrace = { version = "0.3", optional = true }
 backon = { version = "1.7.1", default-features = false, features = ["std", "tokio-sleep", "std-blocking-sleep"] }
 bytes = "1"
 chrono = "0.4"
@@ -42,7 +43,7 @@ redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"]
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "stream"] }
 rolling-file = "0.2.0"
 semver = { version = "1", features = ["serde"] }
-sentry = { version = "0.49.6", optional = true, default-features = false, features = ["httpdate"] }
+sentry = { version = "0.49.6", optional = true, default-features = false, features = ["httpdate", "backtrace", "debug-images"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_with = { version = "3.25", default-features = false, features = ["alloc"] }

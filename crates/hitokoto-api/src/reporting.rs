@@ -8,16 +8,16 @@ mod worker;
 use axum::response::Response;
 use tokio::task::JoinError;
 
-use self::event::{Kind, PanicSite, Report};
+use self::event::{Kind, Report, Subsystem};
 pub(crate) use self::settings::Settings;
-pub(crate) use self::stack::{Failure, Site, Stack, enter, inherit, scope};
+pub(crate) use self::stack::Stack;
 pub(crate) use self::worker::{Guard, enabled};
-use crate::bootstrap::Error;
+use crate::bootstrap::{CREATE_RUNTIME, Error, SERVE_HTTP, WAIT_SHUTDOWN};
 use crate::http::Route;
 use crate::requests::StatsError;
 use crate::snapshot::SyncError;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Classification {
     Expected,
     Serialization(Stack),
@@ -37,9 +37,9 @@ fn classify(route: Route, response: &mut Response) -> Option<Report> {
     let report = match response.extensions_mut().remove::<Classification>() {
         Some(Classification::Expected) => return None,
         Some(Classification::Serialization(stack)) => {
-            Report::new(Kind::Serialization(route), stack, true)
+            Report::new(Kind::Serialization(route), stack)
         }
-        None => Report::new(Kind::Http(route, status), Stack::current(), false),
+        None => Report::new(Kind::Http(route, status), Stack::capture()),
     };
     Some(report)
 }
@@ -73,34 +73,30 @@ pub(crate) fn stopped(error: &Error) {
         Error::Writer {
             source: StatsError::Storage { stack, .. },
             ..
-        } => ("statistics", "write_failed", *stack),
+        } => (Subsystem::Statistics, "write_failed", stack.clone()),
         Error::Writer { source, stack } => (
-            "statistics",
+            Subsystem::Statistics,
             match source {
                 StatsError::Capacity { .. } => "capacity",
                 _ => "writer_stopped",
             },
-            stack.stack(),
+            stack.clone(),
         ),
-        Error::Statistics { stack, .. } => ("statistics", "open_failed", stack.stack()),
-        Error::Bundle { stack, source } => ("bundle", source.code(), stack.stack()),
+        Error::Statistics { stack, .. } => (Subsystem::Statistics, "open_failed", stack.clone()),
+        Error::Bundle { stack, source } => (Subsystem::Bundle, source.code(), stack.clone()),
         Error::Io {
             stack, operation, ..
         } => match *operation {
-            "create runtime" => ("runtime", "create_failed", stack.stack()),
-            "wait for shutdown" => ("runtime", "signal_failed", stack.stack()),
-            "serve HTTP" => ("listener", "serve_failed", stack.stack()),
-            _ => ("listener", "bind_failed", stack.stack()),
+            CREATE_RUNTIME => (Subsystem::Runtime, "create_failed", stack.clone()),
+            WAIT_SHUTDOWN => (Subsystem::Runtime, "signal_failed", stack.clone()),
+            SERVE_HTTP => (Subsystem::Listener, "serve_failed", stack.clone()),
+            _ => (Subsystem::Listener, "bind_failed", stack.clone()),
         },
-        Error::Task { stack, .. } => ("runtime", "task_failed", stack.stack()),
-        Error::UnexpectedExit => ("runtime", "unexpected_exit", Stack::current()),
-        Error::DrainTimeout => ("listener", "drain_timeout", Stack::current()),
+        Error::Task { stack, .. } => (Subsystem::Runtime, "task_failed", stack.clone()),
+        Error::UnexpectedExit => (Subsystem::Runtime, "unexpected_exit", Stack::capture()),
+        Error::DrainTimeout => (Subsystem::Listener, "drain_timeout", Stack::capture()),
     };
-    worker::offer(Report::new(
-        Kind::Stopped { subsystem, reason },
-        stack,
-        false,
-    ));
+    worker::offer(Report::new(Kind::Stopped { subsystem, reason }, stack));
 }
 
 #[cfg(test)]
@@ -137,6 +133,10 @@ mod tests {
             report.kind,
             Kind::Http(_, StatusCode::BAD_GATEWAY)
         ));
-        assert!(!report.origin);
+        let event = report.event(super::settings::Environment::Development);
+        assert_eq!(
+            event.tags[super::event::STACK_SOURCE],
+            super::event::StackSource::Boundary.into_str()
+        );
     }
 }

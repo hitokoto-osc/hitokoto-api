@@ -140,10 +140,10 @@ HTTP drains.
 
 ## Report errors to Sentry
 
-Build with `cargo build --release --locked --features sentry`. Use
-`--features otlp,sentry` to include both exporters. The standard and OTLP
-release artifacts do not include Sentry. The client starts only in server
-mode after configuration succeeds.
+Choose the `hitokoto-api-sentry-<platform>` release binary (`.exe` on Windows).
+The standard binary and OTLP-only builds exclude Sentry. For a custom build,
+use `--features sentry` or `--features otlp,sentry`. The client starts only
+in server mode after configuration succeeds.
 
 | Process variable | Behavior |
 | --- | --- |
@@ -164,14 +164,23 @@ excludes 4xx responses, the legacy charset error, the development crash
 response, management responses and recoverable retries. A task panic
 reaching the supervisor does not produce another event.
 
-Each event carries a fixed exception title and classification, release,
-environment and up to eight application frames. These frames record observed
-call boundaries, not a native backtrace. `stack_source` distinguishes an
-observed origin, a boundary and an unavailable stack. Explicit fingerprints
-group by stable error category and subsystem or route. Unclassified HTTP
-errors also include the numeric status. Line numbers and release changes
-do not split groups. Reports exclude raw error text, panic payloads, request
-data, logs, thread details and absolute paths.
+Each event carries a fixed exception title, classification, release and
+environment. The reporting thread uses the [Sentry debug image API](https://docs.rs/sentry-debug-images/0.49.6/sentry_debug_images/)
+to identify the executable by a code address. It keeps only that image in
+`debug_meta`, replaces local filenames with fixed package names and omits
+unrelated libraries. The faulting thread unwinds up to 64 native frames
+without resolving symbols. Only instruction addresses inside that image
+can reach the exception stacktrace. An async stack covers the current poll.
+It cannot reconstruct tasks that scheduled the work.
+
+The `stack_source` tag is `origin` for a panic hook or serialization failure,
+`boundary` for an unexpected response or service failure, and `unavailable`
+if no usable frame or image ID remains. In the last case the report omits
+both stack and image. Reports exclude error text, panic payloads, request
+data, logs, thread details, local symbols and absolute paths. HTTP errors
+group by category and route, plus status for unclassified responses. Fatal
+errors group by subsystem and reason. The panic fingerprint combines the
+application category with Sentry's default grouping of the symbolicated stack.
 
 The worker prioritizes eight panic and fatal slots over 128 ordinary slots.
 In a rolling minute it allows five attempts per ordinary fingerprint and
@@ -181,3 +190,30 @@ Each attempt has a one-second timeout. Once the service drains, the worker
 gets up to two additional seconds to finish. Overload, network failures
 and abrupt exit can lose reports. Use full metrics for alerts. To roll back,
 remove the DSN and restart the process.
+
+### Match release symbols
+
+Keep the `<binary-stem>-symbols.zip` from the **same tag, platform and
+feature variant** as the executable. Verify both against `SHA256SUMS`.
+Linux archives contain a separate `.debug` file, macOS archives a `.dSYM`
+bundle and Windows archives an MSVC `.pdb`. The executable retains its
+debug identifier. The symbol archives are public release assets and can
+contain build paths, function names and line information. They are not
+required on the running node.
+
+The tag workflow attaches both variants' archives to the GitHub release
+draft. Set the repository secret `SENTRY_AUTH_TOKEN` and the repository
+variables `SENTRY_ORG` and `SENTRY_PROJECT` for automatic upload. The
+latter two also accept repository secrets if the variables are unset.
+Pull requests never upload to Sentry. If any setting is absent the upload
+is skipped. A configured upload failure is visible in the symbols job and
+does not prevent draft creation. The job uses a checksum-pinned
+[Sentry CLI](https://github.com/getsentry/sentry-cli/releases/tag/3.8.4)
+and does not request source bundles.
+
+For a custom deployment, run `python tools/stage-rust-release.py <platform>`
+on the target OS with its native build tools. Use the executable and archive
+from `preview/` together. With the destination configured in a trusted
+environment, run `sentry-cli debug-files upload <archive>`. Rebuilding the
+same version can change its debug ID. An unmatched event can show raw
+addresses until the receiver has the corresponding symbols.

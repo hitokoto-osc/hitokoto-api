@@ -10,7 +10,7 @@ use sentry::TracesSamplingStrategy;
 use sentry::protocol::Envelope;
 
 use super::{Limits, Reporter, Settings};
-use crate::reporting::event::{Kind, PanicSite, Report};
+use crate::reporting::event::{Kind, Report, STACK_SOURCE, StackSource};
 use crate::reporting::settings::{Environment, TEST_DSN};
 use crate::reporting::stack::Stack;
 use crate::reporting::worker::Control;
@@ -30,7 +30,7 @@ fn sliding_limits_reserve_space_for_severe_errors() {
         assert!(limits.admit(ordinary(code), now));
     }
     assert!(!limits.admit(ordinary(548), now));
-    let severe = Kind::Panic(PanicSite::Unknown);
+    let severe = Kind::Panic;
     for _ in 0..8 {
         assert!(limits.admit(severe, now));
     }
@@ -49,7 +49,7 @@ fn respects_receiver_backoff() {
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(key, value.parse().unwrap());
         limits.update(StatusCode::from_u16(status).unwrap(), &headers);
-        assert!(!limits.admit(Kind::Panic(PanicSite::Unknown), Instant::now()));
+        assert!(!limits.admit(Kind::Panic, Instant::now()));
     }
 }
 
@@ -71,7 +71,8 @@ fn loopback_receives_only_the_approved_error() {
         reporter.client.options().traces_sampling_strategy,
         TracesSamplingStrategy::Disabled
     ));
-    let report = Report::new(Kind::Panic(PanicSite::Unknown), Stack::default(), false);
+    assert!(!reporter.client.options().send_default_pii);
+    let report = Report::new(Kind::Panic, Stack::capture());
     let expected = report.event(reporter.environment);
     *reporter.transport.approved.lock().unwrap() = Some((report.kind, expected.clone()));
     let mut tainted = expected.clone();
@@ -129,7 +130,7 @@ fn loopback_receives_only_the_approved_error() {
         "private-marker",
         "example.invalid",
         "public",
-        "trace",
+        "\"trace\"",
         "sdk",
         "user",
         "server_name",
@@ -145,6 +146,29 @@ fn loopback_receives_only_the_approved_error() {
     assert_eq!(envelope.items().count(), 1);
     let event = envelope.event().unwrap();
     assert_eq!(event.fingerprint, expected.fingerprint);
-    assert_eq!(event.tags["stack_source"], "unavailable");
+    assert_eq!(event.tags[STACK_SOURCE], StackSource::Origin.into_str());
+    assert!(event.contexts.is_empty() && event.user.is_none() && event.request.is_none());
+    let [sentry::protocol::DebugImage::Symbolic(image)] = event.debug_meta.images.as_slice() else {
+        panic!("expected one native executable");
+    };
+    assert!(!image.id.is_nil());
+    assert!(!image.name.contains(['/', '\\']));
+    assert!(
+        image
+            .debug_file
+            .as_deref()
+            .is_none_or(|name| !name.contains(['/', '\\']))
+    );
+    let frames = &event.exception.values[0]
+        .stacktrace
+        .as_ref()
+        .unwrap()
+        .frames;
+    assert!(!frames.is_empty());
+    for frame in frames {
+        let ip = frame.instruction_addr.unwrap().0;
+        assert!((image.image_addr.0..image.image_addr.0 + image.image_size).contains(&ip));
+        assert!(frame.filename.is_none() && frame.abs_path.is_none() && frame.function.is_none());
+    }
     assert_eq!(event.environment.as_deref(), Some("staging"));
 }

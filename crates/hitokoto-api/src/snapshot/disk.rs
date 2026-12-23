@@ -211,7 +211,7 @@ pub(super) async fn recover(
     config: &Sentences,
 ) -> Result<(Option<Arc<IndexedSentences>>, Option<Revision>), SyncError> {
     let root = config.root.clone();
-    let pointer = app_blocking!(move || {
+    let pointer = tokio::task::spawn_blocking(move || {
         let dir = root.join("snapshots");
         retry(|| directory::create_all(&dir))?;
         if !fs::symlink_metadata(&dir)?.is_dir() {
@@ -236,7 +236,7 @@ pub(super) async fn recover(
         }
     }
     let root = config.root.clone();
-    let entries = app_blocking!(move || revisions(&root))
+    let entries = tokio::task::spawn_blocking(move || revisions(&root))
         .await
         .context(TaskSnafu)?
         .context(IoSnafu {
@@ -250,7 +250,7 @@ pub(super) async fn recover(
             Ok(index) => {
                 let root = config.root.clone();
                 let repaired = Pointer::new(&index.meta)?;
-                app_blocking!(move || replace(&root, &repaired))
+                tokio::task::spawn_blocking(move || replace(&root, &repaired))
                     .await
                     .context(TaskSnafu)??;
                 tracing::warn!(version = %revision.bundle_version, "repaired current from local snapshot");
@@ -367,7 +367,7 @@ pub(super) async fn commit_with(
             }
         }
     };
-    app_blocking!(move || {
+    tokio::task::spawn_blocking(move || {
         let io = IoSnafu {
             operation: "install snapshot",
         };
@@ -426,7 +426,7 @@ pub(super) async fn cleanup(config: &Sentences, current: Revision) {
 pub(super) async fn cleanup_at(config: &Sentences, current: Revision, now: SystemTime) {
     let root = config.root.clone();
     let retain = config.retain;
-    if app_blocking!(move || finish(&root, &current, retain, now, directory::sync))
+    if tokio::task::spawn_blocking(move || finish(&root, &current, retain, now, directory::sync))
         .await
         .is_err()
     {
