@@ -1,9 +1,11 @@
 # Node observability
 
-Local metrics and sampled request traces are independent and off by default.
+Local metrics, sampled request traces and error reports are independent
+and off by default.
 Set these options in the **process environment** before starting the service.
-The application's own `.env` loader ignores them. File-based `management` and
-`telemetry` sections are ignored with a warning, even when set to false.
+The application's own `.env` loader ignores them. File-based `management`,
+`telemetry` and `sentry` sections are ignored with a warning, even when set
+to false.
 The retired process variables `HITOKOTO_TELEMETRY__DEBUG`,
 `HITOKOTO_TELEMETRY__ERROR` and `HITOKOTO_TELEMETRY__PERFORMANCE` have
 no effect. Setting any of them produces one warning on stderr without
@@ -118,3 +120,47 @@ A bounded 2048-span queue sends batches of up to 256 spans every second over
 HTTP/protobuf. Slow or unavailable collectors may lose spans. Export never
 waits on the request path. Shutdown allows up to three seconds to flush after
 HTTP drains.
+
+## Report errors to Sentry
+
+Build with `cargo build --release --locked --features sentry`. Use
+`--features otlp,sentry` to include both exporters. The standard and OTLP
+release artifacts do not include Sentry. The client starts only in server
+mode after configuration succeeds.
+
+| Process variable | Behavior |
+| --- | --- |
+| `HITOKOTO_SENTRY__DSN` | Supply an HTTPS project DSN through the service secret store. Omit it to disable reporting. Private keys, query strings and fragments are rejected. |
+| `HITOKOTO_SENTRY__ENVIRONMENT` | Set `production`, `staging` or `development` (default). Use separate projects to isolate environments. |
+| `HITOKOTO_SENTRY__SAMPLE_RATE` | Error probability from 0 to 1, default 1. Zero disables the client. This also applies to panics. |
+
+Invalid settings disable reporting. Generic Sentry environment variables,
+upstream sampling headers and log levels do not control this client.
+Tracing, profiling and sessions are disabled. Delivery uses direct HTTPS
+with certificate verification, no proxy, no redirects and no retries.
+The receiver can see the node's egress IP. Use an approved receiver and
+review its retention and privacy settings before enabling reports.
+
+The service reports panics (including caught panics), unexpected business
+5xx responses and the first internal fault that stops the service. It
+excludes 4xx responses, the legacy charset error, the development crash
+response, management responses and recoverable retries. A task panic
+reaching the supervisor does not produce another event.
+
+Each event carries a fixed exception title and classification, release,
+environment and up to eight application frames. These frames record observed
+call boundaries, not a native backtrace. `stack_source` distinguishes an
+observed origin, a boundary and an unavailable stack. Explicit fingerprints
+group by stable error category and subsystem or route. Unclassified HTTP
+errors also include the numeric status. Line numbers and release changes
+do not split groups. Reports exclude raw error text, panic payloads, request
+data, logs, thread details and absolute paths.
+
+The worker prioritizes eight panic and fatal slots over 128 ordinary slots.
+In a rolling minute it allows five attempts per ordinary fingerprint and
+60 overall, reserving eight for severe failures. It also honors
+[receiver rate limits](https://develop.sentry.dev/sdk/foundations/transport/rate-limiting/).
+Each attempt has a one-second timeout. Once the service drains, the worker
+gets up to two additional seconds to finish. Overload, network failures
+and abrupt exit can lose reports. Use full metrics for alerts. To roll back,
+remove the DSN and restart the process.

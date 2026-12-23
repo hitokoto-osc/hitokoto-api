@@ -19,6 +19,7 @@ fn schema() -> String {
     for (key, prefix) in [
         ("management", "HITOKOTO_MANAGEMENT__"),
         ("telemetry", "HITOKOTO_TELEMETRY__"),
+        ("sentry", "HITOKOTO_SENTRY__"),
     ] {
         document["properties"][key] = serde_json::json!({
             "deprecated": true,

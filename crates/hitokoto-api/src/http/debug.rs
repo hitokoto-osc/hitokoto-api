@@ -60,6 +60,8 @@ struct Diagnostics {
 }
 
 async fn test(State(state): State<StatusState>, req: Request) -> JsonResponse<Diagnostics> {
+    #[cfg(feature = "sentry")]
+    let _scope = crate::reporting::enter(crate::reporting::Site::Debug);
     let headers: BTreeMap<_, _> = [
         "host",
         "accept",

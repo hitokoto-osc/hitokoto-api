@@ -3,6 +3,8 @@ mod error;
 mod favicon;
 pub(crate) mod management;
 mod metrics;
+#[cfg(feature = "sentry")]
+pub(crate) use metrics::Route;
 mod middleware;
 #[cfg(feature = "otlp")]
 pub(crate) mod telemetry;

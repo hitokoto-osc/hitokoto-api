@@ -8,7 +8,7 @@ use chrono::{Datelike, Local};
 use serde::Serialize;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::sync::watch;
-use tokio::task::{self, JoinError};
+use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 
 use super::debug;
@@ -131,7 +131,7 @@ pub(crate) struct Sampler {
 
 impl Sampler {
     pub(crate) async fn start(dev: bool) -> Result<Self, JoinError> {
-        let initial = task::spawn_blocking(move || sample_system(dev)).await?;
+        let initial = app_blocking!(move || sample_system(dev)).await?;
         let (tx, _) = watch::channel(Arc::new(initial));
         Ok(Self { tx, dev })
     }
@@ -147,7 +147,7 @@ impl Sampler {
                 _ = stop.cancelled() => return Ok(()),
                 _ = tokio::time::sleep(Duration::from_secs(1)) => (),
             }
-            let sample = task::spawn_blocking(move || sample_system(dev)).await?;
+            let sample = app_blocking!(move || sample_system(dev)).await?;
             self.tx.send_replace(Arc::new(sample));
         }
     }
@@ -220,6 +220,8 @@ async fn status(
     State(state): State<StatusState>,
     query: Query,
 ) -> (HeaderMap, JsonResponse<Status>) {
+    #[cfg(feature = "sentry")]
+    let _scope = crate::reporting::enter(crate::reporting::Site::Status);
     let sample = Arc::clone(&state.sampler.borrow());
     let summary = Arc::clone(&state.summary.borrow());
     let now = Local::now();

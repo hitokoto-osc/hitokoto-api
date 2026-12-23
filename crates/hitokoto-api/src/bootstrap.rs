@@ -26,18 +26,41 @@ pub enum Error {
     #[snafu(display("logging: {source}"))]
     Logging { source: LogError },
     #[snafu(display("statistics: {source}"))]
-    Statistics { source: StoreError },
+    Statistics {
+        source: StoreError,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("statistics task: {source}"))]
-    Writer { source: StatsError<StoreError> },
+    Writer {
+        source: StatsError<StoreError>,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("bundle: {source}"))]
-    Bundle { source: SyncError },
+    Bundle {
+        source: SyncError,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("{operation} failed: {source}"))]
     Io {
         operation: &'static str,
         source: io::Error,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
     },
     #[snafu(display("supervised task failed"))]
-    Task { source: JoinError },
+    Task {
+        source: JoinError,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("service stopped before shutdown"))]
     UnexpectedExit,
     #[snafu(display("HTTP shutdown exceeded its deadline"))]
@@ -67,6 +90,12 @@ pub fn run() -> Result<(), Error> {
     let started = Instant::now();
     let start = chrono::Utc::now().timestamp();
     let env = config::ObservationEnv::capture();
+    #[cfg(feature = "sentry")]
+    let reporting = crate::reporting::Settings::capture();
+    #[cfg(not(feature = "sentry"))]
+    if std::env::var_os("HITOKOTO_SENTRY__DSN").is_some_and(|dsn| !dsn.is_empty()) {
+        eprintln!("HITOKOTO_SENTRY__DSN ignored, Sentry unavailable in this build");
+    }
     let config = config::load().context(ConfigurationSnafu)?;
     if let Some(command) = config.stats_command {
         return storage::maintenance(&config.data_dir, command)
@@ -89,6 +118,16 @@ pub fn run() -> Result<(), Error> {
     if std::env::var_os("HITOKOTO_NO_UPDATE_CHECK").is_some() {
         tracing::debug!("application update checks disabled");
     }
+    #[cfg(feature = "sentry")]
+    let _reporter = reporting.and_then(|settings| {
+        let reporter = crate::reporting::Guard::start(settings);
+        if reporter.is_none() {
+            tracing::warn!("Sentry unavailable, continuing without reporting");
+        }
+        reporter
+    });
+    #[cfg(feature = "sentry")]
+    let _run = crate::reporting::enter(crate::reporting::Site::Run);
     let mut runtime = Builder::new_multi_thread();
     if config.workers != 0 {
         runtime.worker_threads(usize::from(config.workers));
@@ -101,11 +140,14 @@ pub fn run() -> Result<(), Error> {
         })
         .and_then(|runtime| {
             runtime.block_on(async {
-                let app = App::bind(&config, addresses, port, start, &guard).await?;
-                app.serve(&config, started).await
+                let app =
+                    app_scope!(Bind, App::bind(&config, addresses, port, start, &guard)).await?;
+                app_scope!(Serve, app.serve(&config, started)).await
             })
         });
     if let Err(error) = &result {
+        #[cfg(feature = "sentry")]
+        crate::reporting::stopped(error);
         tracing::error!(target: "hitokoto_api::fatal", code = error.code(), %error, "service stopped");
     }
     result
@@ -152,12 +194,11 @@ impl App {
         let dir = config.data_dir.clone();
         let requests = config.requests.clone();
         let redis_enabled = !config.redis.host.is_empty();
-        let mut stats = tokio::task::spawn_blocking(move || {
-            Service::new(Store::open(&dir, redis_enabled)?, requests)
-        })
-        .await
-        .context(TaskSnafu)?
-        .context(StatisticsSnafu)?;
+        let mut stats =
+            app_blocking!(move || { Service::new(Store::open(&dir, redis_enabled)?, requests) })
+                .await
+                .context(TaskSnafu)?
+                .context(StatisticsSnafu)?;
         let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
         if private.is_some() {
             stats.enable_observation(&config.requests.hosts);
@@ -217,23 +258,25 @@ impl App {
         }
         let mut background = JoinSet::new();
         let cancel = stop.child_token();
-        background.spawn(async move {
+        background.spawn(app_scope!(Sync, async move {
             self.sync
                 .run(self.reader, cancel, due)
                 .await
                 .context(BundleSnafu)
-        });
+        }));
         let cancel = stop.child_token();
-        background.spawn(async move { self.sampler.run(cancel).await.context(TaskSnafu) });
+        background.spawn(app_scope!(Sampler, async move {
+            self.sampler.run(cancel).await.context(TaskSnafu)
+        }));
         let stats_stop = CancellationToken::new();
         let cancel = stats_stop.child_token();
         let mut writers = JoinSet::new();
-        writers.spawn(async move {
+        writers.spawn(app_scope!(Writer, async move {
             self.stats
                 .run(cancel, storage::legacy(self.redis))
                 .await
                 .context(WriterSnafu)
-        });
+        }));
         let elapsed = started.elapsed();
         tracing::info!(listeners = servers.len(), "HTTP ready");
         let signal = async {
