@@ -1,5 +1,7 @@
 //! Request accounting is independent of HTTP and the database engine.
 mod model;
+mod observation;
+pub(crate) use observation::Observation;
 mod service;
 mod window;
 #[cfg(test)]

@@ -1,0 +1,108 @@
+"""Check the business/management boundary with real loopback listeners."""
+import http.client
+import json
+import socket
+import time
+
+from support import ApiTest, HOST, port
+
+
+class Management(ApiTest):
+    def admin(self, path, expected=200, method="GET", accept="*/*"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.private, timeout=5)
+        try:
+            conn.request(method, path, headers={"Accept": accept})
+            reply = conn.getresponse()
+            self.assertEqual(reply.status, expected)
+            self.assertNotIn("Access-Control-Allow-Origin", reply.headers)
+            return reply.headers.get("Content-Type"), reply.read().decode()
+        finally:
+            conn.close()
+
+    def snapshot(self):
+        return json.loads(self.admin("/snapshot")[1])
+
+    def test_disabled_and_file_overrides(self):
+        self.private = port()
+        (self.root / "config.yml").write_text(
+            "management: {enabled: true}\ntelemetry: {error: false}\n"
+        )
+        (self.root / ".env").write_text("HITOKOTO_MANAGEMENT__ENABLED=true\n")
+        self.start(MANAGEMENT__PORT=self.private)
+        with self.assertRaises(ConnectionRefusedError):
+            self.snapshot()
+        self.request("/metrics", 404)
+        self.request("/snapshot", 404)
+
+    def test_invalid_port_and_bind_collision(self):
+        self.check_exit(1, MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen()
+            self.check_exit(1, MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=sock.getsockname()[1])
+
+    def test_all_sites_are_bounded_and_process_counters_reset(self):
+        self.private = port()
+        options = dict(
+            MANAGEMENT__ENABLED="true",
+            MANAGEMENT__PORT=self.private,
+            REQUESTS__HOSTS=json.dumps([
+                HOST, "international.v1.hitokoto.cn", "api.a632079.me",
+                "legacy.api.a632079.me", "api.hitokoto.cn", "sslapi.hitokoto.cn",
+                "not-a-label.invalid",
+            ]),
+        )
+        self.start(**options)
+        self.request("/", headers={"Host": "not-a-label.invalid"})
+        self.until(lambda: self.snapshot()["requests"]["all"]["total"] == 2)
+        self.until(lambda: self.snapshot()["durable"] is not None and
+                   self.snapshot()["durable"]["through_sample_seq"] >= 1)
+        _, data = self.admin("/metrics")
+        self.assertNotIn("not-a-label", data)
+        self.assertEqual(sum(not line.startswith("#") for line in data.splitlines()), 92)
+        sample = self.snapshot()["sample"]
+        self.until(lambda: self.snapshot()["durable"]["through_sample_seq"] >= sample["sample_seq"])
+        self.stop()
+        self.start(**options)
+        self.until(lambda: self.snapshot()["sample"] is not None)
+        after = self.snapshot()["sample"]
+        self.assertEqual(after["instance_id"], sample["instance_id"])
+        self.assertGreater(after["generation"], sample["generation"])
+        self.assertEqual(after["process"]["all"], 1)
+        self.assertEqual(after["lifetime"]["all"], 3)
+
+    def test_private_traffic_is_invisible(self):
+        self.private = port()
+        self.start(MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=self.private)
+        self.request("/", headers={"Host": HOST})
+        self.request("/not-a-label", 404, headers={"Host": HOST + ":80"})
+        self.request("/status", 405, method="DELETE")
+        self.admin("/metrics", 405, "HEAD")
+        self.admin("/snapshot", 405, "POST")
+        self.admin("/ping", 404)
+        self.admin("/metrics", 406, accept="application/xml")
+        self.until(lambda: self.snapshot()["requests"]["all"]["total"] == 4)
+        self.until(lambda: self.snapshot()["durable"] is not None)
+        snap = self.snapshot()
+        self.assertIn("coverage", snap["requests"])
+        self.assertEqual(snap["sample"]["process"], {"all": 4, "sites": {HOST: 1, "other": 3}})
+        self.assertEqual(snap["sample"]["process"], snap["sample"]["lifetime"])
+        self.assertLessEqual(snap["durable"]["through_sample_seq"], snap["sample"]["sample_seq"])
+        for _ in range(10):
+            self.snapshot()
+            self.admin("/metrics")
+        content, data = self.admin("/metrics")
+        self.assertIn("text/plain; version=0.0.4", content)
+        self.assertNotIn("# EOF", data)
+        self.assertNotIn("not-a-label", data)
+        self.assertIn('hitokoto_http_requests_total{route="unknown",code_class="4xx"} 1', data)
+        self.assertIn('hitokoto_http_requests_total{route="status",code_class="4xx"} 1', data)
+        self.assertIn('hitokoto_site_requests_total{site="other"} 3', data)
+        self.assertIn('hitokoto_http_request_duration_seconds_count{route="sentence"} 1', data)
+        content, data = self.admin("/metrics", accept="application/openmetrics-text;version=1.0.0")
+        self.assertIn("application/openmetrics-text", content)
+        self.assertTrue(data.endswith("# EOF\n"))
+        self.assertIn("# TYPE hitokoto_http_requests counter", data)
+        self.assertLessEqual(sum(not line.startswith("#") for line in data.splitlines()), 92)
+        time.sleep(1.1)
+        self.assertEqual(self.snapshot()["requests"]["all"]["total"], 4)

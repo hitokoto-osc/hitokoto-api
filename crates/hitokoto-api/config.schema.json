@@ -46,16 +46,16 @@
     "redis": {
       "$ref": "#/definitions/Redis"
     },
-    "telemetry": {
-      "description": "Compatibility settings. The Rust service currently keeps telemetry disabled.",
-      "allOf": [
-        {
-          "$ref": "#/definitions/Telemetry"
-        }
-      ]
-    },
     "$schema": {
       "type": "string"
+    },
+    "management": {
+      "deprecated": true,
+      "description": "Ignored in files. Use HITOKOTO_MANAGEMENT__* process environment variables only."
+    },
+    "telemetry": {
+      "deprecated": true,
+      "description": "Ignored in files. Use HITOKOTO_TELEMETRY__* process environment variables only."
     }
   },
   "additionalProperties": false,
@@ -241,24 +241,6 @@
             "null"
           ],
           "default": null
-        }
-      },
-      "additionalProperties": false
-    },
-    "Telemetry": {
-      "type": "object",
-      "properties": {
-        "error": {
-          "type": "boolean",
-          "default": false
-        },
-        "performance": {
-          "type": "boolean",
-          "default": false
-        },
-        "debug": {
-          "type": "boolean",
-          "default": false
         }
       },
       "additionalProperties": false

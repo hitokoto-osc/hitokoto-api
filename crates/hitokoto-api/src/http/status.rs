@@ -23,7 +23,7 @@ use crate::snapshot::Reader;
 pub(super) struct StatusState {
     pub(super) reader: Reader,
     pub(super) sampler: watch::Receiver<Arc<SystemSample>>,
-    summary: watch::Receiver<Arc<Summary>>,
+    pub(super) summary: watch::Receiver<Arc<Summary>>,
     pub(super) api_name: Arc<str>,
 }
 
@@ -53,6 +53,8 @@ pub(super) fn router(dev: bool) -> Router<AppState> {
 }
 
 pub(crate) struct SystemSample {
+    pub(super) sampled_at_s: i64,
+    pub(super) rss: u64,
     pub(super) status: Value,
     pub(super) cpu: Value,
 }
@@ -118,7 +120,12 @@ fn sample_system(dev: bool) -> SystemSample {
         },
         "load": [load.one, load.five, load.fifteen],
     });
-    SystemSample { status, cpu }
+    SystemSample {
+        status,
+        cpu,
+        sampled_at_s: chrono::Utc::now().timestamp(),
+        rss,
+    }
 }
 
 async fn status(State(state): State<StatusState>, query: Query) -> Response {

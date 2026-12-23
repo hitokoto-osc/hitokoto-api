@@ -10,7 +10,9 @@ See [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node) for t
 Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
-Music extension and telemetry transport are unavailable in v3.
+Music extension is unavailable in v3. Remove the old `telemetry` block.
+[Node metrics and sampled OTLP traces](observability.md) use separate,
+process-only opt-ins. Neither inherits v2 settings.
 
 ## Move a container deployment
 

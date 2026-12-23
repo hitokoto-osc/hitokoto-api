@@ -42,6 +42,8 @@ pub enum ConfigError {
     InvalidHosts,
     #[snafu(display("invalid requests.save_interval_ms, requests.hosts or redis.database"))]
     InvalidStatistics,
+    #[snafu(display("invalid management environment (expected true/false and port 1..=65535)"))]
+    Management,
 }
 
 // Config::try_from (the serializer) omits empty lists. Directly deserialize
@@ -74,6 +76,7 @@ fn setting_name(key: &str) -> bool {
     };
     !matches!(name, "DATA_DIR" | "NO_UPDATE_CHECK" | "BANNER")
         && !name.starts_with("TEST_")
+        && !matches!(name.split("__").next(), Some("TELEMETRY" | "MANAGEMENT"))
         && name.split("__").all(|part| {
             !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         })
@@ -186,7 +189,7 @@ fn resolve(
             migrate(&legacy, file)?;
         }
     }
-    let yaml = match fs::read(file) {
+    let mut yaml = match fs::read(file) {
         Ok(bytes) => yaml_serde::from_slice::<Option<Map<String, Setting>>>(&bytes)
             .context(YamlSnafu)?
             .unwrap_or_default(),
@@ -198,6 +201,7 @@ fn resolve(
             });
         }
     };
+    strip_observability(&mut yaml);
     // Use a sibling even for a custom -c path. Do not traverse parents
     // or mutate the process environment (including in concurrent tests).
     let dotenv = file.with_file_name(".env");
@@ -257,6 +261,22 @@ fn resolve(
         .log_path
         .get_or_insert_with(|| dir.join("logs/hitokoto_error.log"));
     Ok(config)
+}
+
+// Filter before merging, including explicit false, null and legacy JSON keys.
+fn strip_observability<T>(values: &mut Map<String, T>) {
+    let before = values.len();
+    values.retain(|key, _| {
+        !matches!(
+            key.to_ascii_lowercase().as_str(),
+            "management" | "telemetry"
+        )
+    });
+    if values.len() != before {
+        eprintln!(
+            "ignoring management/telemetry in configuration file; use process environment variables HITOKOTO_MANAGEMENT__* and HITOKOTO_TELEMETRY__*"
+        );
+    }
 }
 
 fn migrate(legacy: &Path, target: &Path) -> Result<(), ConfigError> {

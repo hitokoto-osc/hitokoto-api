@@ -117,6 +117,9 @@ curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
+For out-of-band scrapes and optional sampled traces, see
+[Node observability](docs/observability.md). Both are off by default.
+
 ## Configuration
 
 Set `HITOKOTO_DATA_DIR` to choose where to keep the configuration, snapshots,

@@ -1,6 +1,8 @@
+mod observability;
 #[cfg(test)]
 mod schema;
 mod settings;
+pub(crate) use observability::ObservationEnv;
 mod source;
 mod values;
 

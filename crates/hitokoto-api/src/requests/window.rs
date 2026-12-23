@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::model::{SLOTS, Totals};
 
-const LIMITED_HOSTS: [&str; 6] = [
+pub(super) const LIMITED_HOSTS: [&str; 6] = [
     "v1.hitokoto.cn",
     "international.v1.hitokoto.cn",
     "api.a632079.me",
@@ -14,6 +14,7 @@ const LIMITED_HOSTS: [&str; 6] = [
 ];
 
 pub(crate) struct Summary {
+    pub(crate) observation: Option<super::Observation>,
     counts: Value,
     coverage: Value,
     pub(crate) pending_import: bool,
@@ -150,6 +151,7 @@ impl History {
             }
         }
         Summary {
+            observation: None,
             counts,
             coverage,
             pending_import,

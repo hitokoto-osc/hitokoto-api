@@ -8,7 +8,7 @@ use tokio::sync::watch;
 use super::error::HttpError;
 use super::status::{StatusState, SystemSample};
 use super::{middleware, ping, sentence, status};
-use crate::requests::{Counters, Summary};
+use crate::requests::Summary;
 use crate::snapshot::Reader;
 
 #[derive(Clone)]
@@ -33,7 +33,7 @@ pub(crate) fn router(
     api_name: String,
     compress: bool,
     dev: bool,
-    counters: Arc<Counters>,
+    traffic: middleware::Traffic,
     summary: watch::Receiver<Arc<Summary>>,
     sampler: watch::Receiver<Arc<SystemSample>>,
 ) -> Router {
@@ -46,5 +46,5 @@ pub(crate) fn router(
         .method_not_allowed_fallback(|| async { HttpError::Method })
         .fallback(|| async { HttpError::NotFound })
         .with_state(state);
-    middleware::apply(app, counters, compress)
+    middleware::apply(app, traffic, compress)
 }
