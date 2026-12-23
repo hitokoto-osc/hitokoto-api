@@ -1,4 +1,5 @@
 """Check the business/management boundary with real loopback listeners."""
+import hashlib
 import http.client
 import json
 import socket
@@ -31,6 +32,36 @@ class Management(ApiTest):
 
     def snapshot(self):
         return json.loads(self.admin("/snapshot")[1])
+
+    def test_embedded_favicon_uses_business_middleware(self):
+        self.private = port()
+        self.start(MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=self.private)
+        self.admin("/favicon.ico", 404)
+        for method in ["GET", "HEAD"]:
+            _, headers, body = self.request(
+                "/favicon.ico", method=method,
+                headers={"Host": HOST, "Accept-Encoding": "gzip", "X-Server-Id": "spoofed"},
+            )
+            self.assertEqual(headers["Content-Type"], "image/x-icon")
+            self.assertEqual(headers["Cache-Control"], "public, max-age=86400")
+            self.assertEqual(headers["Content-Length"], "9662")
+            self.assertNotIn("Content-Encoding", headers)
+            self.assertEqual(headers["X-Server-Id"], "sh-01-X23Hwoc")
+            if method == "GET":
+                self.assertEqual(
+                    hashlib.sha256(body).hexdigest(),
+                    "c0c93a62f8bb1085135a3f71290540ffa185c03f194269142468aa9d175efe3d",
+                )
+            else:
+                self.assertEqual(body, b"")
+        self.request("/favicon.ico", 405, method="POST")
+        # The readiness ping, two icon reads and one rejected method all count.
+        self.until(lambda: self.snapshot()["requests"]["all"]["total"] == 4)
+        self.assertEqual(self.snapshot()["requests"]["hosts"][HOST]["total"], 2)
+        _, metrics = self.admin("/metrics")
+        self.assertIn('hitokoto_http_requests_total{route="unknown",code_class="2xx"} 2', metrics)
+        self.assertIn('hitokoto_http_requests_total{route="unknown",code_class="4xx"} 1', metrics)
+        self.assertNotIn("favicon", metrics)
 
     def test_disabled_and_file_overrides(self):
         self.private = port()

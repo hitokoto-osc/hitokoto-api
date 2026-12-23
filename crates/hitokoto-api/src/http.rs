@@ -1,5 +1,6 @@
 mod debug;
 mod error;
+mod favicon;
 pub(crate) mod management;
 mod metrics;
 mod middleware;

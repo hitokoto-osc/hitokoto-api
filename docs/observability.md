@@ -54,7 +54,8 @@ Scrape each instance independently and attach stable target labels at the agent.
 | `hitokoto_bundle_updated_timestamp_seconds`, `hitokoto_bundle_sentences` | Timestamp and sentence count of the active bundle. |
 | `hitokoto_requests_checkpoint_age_seconds` | Age of the last confirmed accounting cutoff, omitted until known. |
 
-Routes are `sentence`, `ping`, `status`, `debug` and `unknown`. Status classes
+Routes are `sentence`, `ping`, `status`, `debug` and `unknown`. Requests to
+`/favicon.ico` count as business traffic under `unknown`. Status classes
 range from 1xx to 5xx. Sites use the exact Host match shared with accounting,
 limited to configured names on the six-site status allowlist plus `other`.
 Route and site totals describe the same traffic at different sample times.
