@@ -20,7 +20,7 @@ process-only opt-ins. Neither inherits v2 settings.
 We recommend `hitokoto/api:latest` for stable Debian deployments.
 `hitokoto/api:release` is a compatibility alias for the same image.
 Use `hitokoto/api:latest-alpine` for stable Alpine deployments.
-See [Docker image tags](../readme.md#docker-image-tags) to pin a release
+See [Docker image tags](../README.md#docker-image-tags) to pin a release
 or test a build from `main`.
 
 1. Stop the v2 writer. Copy the volume mounted at `/usr/src/app/data` into a

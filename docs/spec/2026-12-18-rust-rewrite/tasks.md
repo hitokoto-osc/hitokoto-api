@@ -476,7 +476,7 @@ The [push workflow for `main`](../../../.github/workflows/deploy_to_dockerhub_la
 and [stable release workflow](../../../.github/workflows/deploy_to_dockerhub_release.yml)
 call the same [native image pipeline](../../../.github/workflows/rust-images.yml).
 The table lists tags under `hitokoto/api`. Use `latest` for stable deployments
-by default. See [Docker image tags](../../../readme.md#docker-image-tags)
+by default. See [Docker image tags](../../../README.md#docker-image-tags)
 for variant and version selection. Keep the previous v2 digests and volume
 backups before switching.
 

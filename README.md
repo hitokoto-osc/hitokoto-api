@@ -22,6 +22,8 @@
   <a href="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust-preview.yml"><img alt="Release packaging" src="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust-preview.yml/badge.svg?branch=main" /></a>
 </p>
 
+<p><strong>English</strong> &middot; <a href="README-zh.md">简体中文</a></p>
+
 > [!NOTE]
 > **Upgrading from v2?** Read the [migration guide](docs/migration-rust.md)
 > before reusing any data.
