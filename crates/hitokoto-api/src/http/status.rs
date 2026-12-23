@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::{Router, routing};
 use chrono::{Datelike, Local};
@@ -19,24 +19,45 @@ use super::routes::AppState;
 use crate::requests::Summary;
 use crate::snapshot::Reader;
 
+const UNALLOCATED: &str = "unallocated";
+
+// Build once for both routers. Reject opaque bytes and surrounding OWS so
+// the wire value and the JSON identifier agree after HTTP parsing.
+fn server_header(name: &str) -> HeaderValue {
+    if !name.is_empty() {
+        if name.trim() == name
+            && let Ok(value) = HeaderValue::from_str(name)
+            && value.to_str().is_ok()
+        {
+            return value;
+        }
+        tracing::warn!("invalid api_name for X-Server-Id; using unallocated");
+    }
+    HeaderValue::from_static(UNALLOCATED)
+}
+
 #[derive(Clone)]
-pub(super) struct StatusState {
+pub(crate) struct StatusState {
     pub(super) reader: Reader,
     pub(super) sampler: watch::Receiver<Arc<SystemSample>>,
     pub(super) summary: watch::Receiver<Arc<Summary>>,
-    pub(super) api_name: Arc<str>,
+    pub(super) server_header: HeaderValue,
 }
 
 impl StatusState {
-    pub(super) fn new(
+    pub(super) fn server_id(&self) -> &str {
+        self.server_header.to_str().unwrap_or(UNALLOCATED)
+    }
+
+    pub(crate) fn new(
         reader: Reader,
-        api_name: String,
+        api_name: &str,
         summary: watch::Receiver<Arc<Summary>>,
         sampler: watch::Receiver<Arc<SystemSample>>,
     ) -> Self {
         Self {
             reader,
-            api_name: api_name.into(),
+            server_header: server_header(api_name),
             summary,
             sampler,
         }
@@ -139,11 +160,7 @@ async fn status(State(state): State<StatusState>, query: Query) -> Response {
         })
     });
     let now = Local::now();
-    let server_id = if state.api_name.is_empty() {
-        "unallocated"
-    } else {
-        &state.api_name
-    };
+    let server_id = state.server_id();
     let copyright = format!(
         "MoeCraft © {} All Rights Reserved. Open Source at https://github.com/hitokoto-osc/hitokoto-api .",
         now.year()
@@ -174,4 +191,29 @@ async fn status(State(state): State<StatusState>, query: Query) -> Response {
         );
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::server_header;
+
+    #[test]
+    fn server_id_is_safe_and_shared_by_header_clones() {
+        let id = server_header("edge-001");
+        assert_eq!(id, "edge-001");
+        let cloned = id.clone();
+        assert_eq!(id.as_bytes().as_ptr(), cloned.as_bytes().as_ptr());
+        for name in [
+            "",
+            " ",
+            " edge",
+            "edge\t",
+            "edge\r\nInjected: true",
+            "a\0b",
+            "a\x7fb",
+            "\u{00e9}",
+        ] {
+            assert_eq!(server_header(name), "unallocated");
+        }
+    }
 }

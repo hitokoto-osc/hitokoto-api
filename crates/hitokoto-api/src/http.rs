@@ -14,4 +14,4 @@ mod sentence;
 mod status;
 
 pub(crate) use routes::router;
-pub(crate) use status::Sampler;
+pub(crate) use status::{Sampler, StatusState};

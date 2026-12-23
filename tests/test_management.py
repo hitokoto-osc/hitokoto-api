@@ -15,6 +15,7 @@ class Management(ApiTest):
             reply = conn.getresponse()
             self.assertEqual(reply.status, expected)
             self.assertNotIn("Access-Control-Allow-Origin", reply.headers)
+            self.assertNotIn("X-Server-Id", reply.headers)
             return reply.headers.get("Content-Type"), reply.read().decode()
         finally:
             conn.close()
@@ -33,6 +34,26 @@ class Management(ApiTest):
             self.snapshot()
         self.request("/metrics", 404)
         self.request("/snapshot", 404)
+
+    def test_server_id_consistency_and_fallback(self):
+        for configured, expected in [
+            ("00123", "00123"),
+            ("", "unallocated"),
+            ("bad\r\nInjected: yes", "unallocated"),
+        ]:
+            with self.subTest(expected=expected):
+                self.private = port()
+                self.start(
+                    API_NAME=configured,
+                    MANAGEMENT__ENABLED="true",
+                    MANAGEMENT__PORT=self.private,
+                )
+                _, headers, body = self.request("/status")
+                self.assertEqual(headers.get_all("X-Server-Id"), [expected])
+                self.assertNotIn("Injected", headers)
+                self.assertEqual(json.loads(body)["server_id"], expected)
+                self.assertEqual(self.snapshot()["server_id"], expected)
+                self.stop()
 
     def test_invalid_port_and_bind_collision(self):
         self.check_exit(1, MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0)

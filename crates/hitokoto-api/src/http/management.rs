@@ -41,15 +41,9 @@ pub(crate) struct Management {
 }
 
 impl Management {
-    pub(crate) fn new(
-        reader: crate::snapshot::Reader,
-        api_name: String,
-        summary: tokio::sync::watch::Receiver<Arc<crate::requests::Summary>>,
-        sampler: tokio::sync::watch::Receiver<Arc<super::status::SystemSample>>,
-        start: i64,
-    ) -> Self {
+    pub(crate) fn new(source: StatusState, start: i64) -> Self {
         Self {
-            source: StatusState::new(reader, api_name, summary, sampler),
+            source,
             metrics: Arc::new(Metrics::default()),
             start,
         }
@@ -112,11 +106,7 @@ async fn snapshot(State(state): State<Management>) -> Response {
         |b| json!({"category":b.meta.categories,"total":b.total,"last_updated":b.meta.updated_at}),
     );
     let mut body = json!(view);
-    let id = if source.api_name.is_empty() {
-        "unallocated"
-    } else {
-        &source.api_name
-    };
+    let id = source.server_id();
     body["schema_version"] = json!(1);
     body["server_id"] = json!(id);
     body["version"] = json!(env!("CARGO_PKG_VERSION"));

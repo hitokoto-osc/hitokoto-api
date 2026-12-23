@@ -6,6 +6,13 @@ The application's own `.env` loader ignores them. File-based `management` and
 `telemetry` sections are ignored with a warning, even when set to false.
 CLI help, version and offline statistics commands start neither facility.
 
+Every business response includes `X-Server-Id` even when observation is
+disabled. Cross-origin clients can read it alongside `X-Request-Id`.
+It uses the same `api_name` as the `server_id` in `/status` and `/snapshot`.
+Use a public-facing ASCII identifier without surrounding whitespace.
+Empty or invalid names fall back to `unallocated`. The value is informational
+and must never be trusted for authentication.
+
 ## Build both variants
 
 From the repository root run `python tools/build-rust-variants.py`.

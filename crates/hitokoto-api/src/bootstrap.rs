@@ -159,22 +159,18 @@ impl App {
         .context(TaskSnafu)?
         .context(StatisticsSnafu)?;
         let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
-        let management = private.map(|listener| {
+        if private.is_some() {
             stats.enable_observation(&config.requests.hosts);
-            (
-                listener,
-                Management::new(
-                    reader.clone(),
-                    config.api_name.clone(),
-                    stats.subscribe(),
-                    sampler.subscribe(),
-                    start,
-                ),
-            )
-        });
-        let router = http::router(
+        }
+        let status = http::StatusState::new(
             reader.clone(),
-            config.api_name.clone(),
+            &config.api_name,
+            stats.subscribe(),
+            sampler.subscribe(),
+        );
+        let management = private.map(|listener| (listener, Management::new(status.clone(), start)));
+        let router = http::router(
+            status,
             config.server.compress_body,
             config.dev,
             http::Traffic {
@@ -183,8 +179,6 @@ impl App {
                 #[cfg(feature = "otlp")]
                 sample_rate: _log.sample_rate(),
             },
-            stats.subscribe(),
-            sampler.subscribe(),
         );
         Ok(Self {
             listeners,

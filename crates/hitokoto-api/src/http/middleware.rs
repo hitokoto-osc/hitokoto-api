@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use axum::body::{self, Body};
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, Version, header};
+use axum::http::{
+    Extensions, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version, header,
+};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Router, middleware};
@@ -61,7 +63,12 @@ fn security() -> HelmetLayer {
     layer
 }
 
-pub(super) fn apply(app: Router, traffic: Traffic, compress: bool) -> Router {
+pub(super) fn apply(
+    app: Router,
+    traffic: Traffic,
+    compress: bool,
+    server_id: HeaderValue,
+) -> Router {
     let app = if compress {
         app.layer(CompressionLayer::new().compress_when(SizeAbove::new(2048).and(text_only)))
     } else {
@@ -89,6 +96,10 @@ pub(super) fn apply(app: Router, traffic: Traffic, compress: bool) -> Router {
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .layer(trace)
         .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("x-server-id"),
+            server_id,
+        ))
         .layer(security())
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
@@ -189,7 +200,7 @@ async fn cross_origin(State(layer): State<CorsLayer>, req: Request, next: Next) 
         // ExposeHeaders accepts HeaderName, which lowercases the v2 spelling.
         res.headers_mut().insert(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("X-Request-Id"),
+            HeaderValue::from_static("X-Request-Id, X-Server-Id"),
         );
     }
     res

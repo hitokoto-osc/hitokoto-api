@@ -68,7 +68,7 @@ async fn test(State(state): State<StatusState>, req: Request) -> impl IntoRespon
             "application/json; charset=utf-8",
         )],
         json!({
-            "header":headers, "host":host,"server_id":state.api_name.as_ref(),
+            "header":headers, "host":host,"server_id":state.server_id(),
             "server_status":system,"hostname":hostname,"URL":format!("{origin}{url}"),
             "url":url,"origin":origin,"originalUrl":url,"queryParams":query,"queryLength":length,
             "now":Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
