@@ -143,7 +143,21 @@ fn text_only(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> 
         .is_some_and(|v| v.as_bytes().starts_with(b"text/plain"))
 }
 
-async fn count(State(traffic): State<Traffic>, mut req: Request, next: Next) -> Response {
+async fn count(State(traffic): State<Traffic>, req: Request, next: Next) -> Response {
+    #[cfg(feature = "sentry")]
+    if crate::reporting::enabled() {
+        let route = Route::from_request(&req);
+        return app_scope!(Count, async {
+            let mut response = dispatch(traffic, req, next).await;
+            crate::reporting::response(route, &mut response);
+            response
+        })
+        .await;
+    }
+    dispatch(traffic, req, next).await
+}
+
+async fn dispatch(traffic: Traffic, mut req: Request, next: Next) -> Response {
     let timing = traffic
         .metrics
         .as_ref()

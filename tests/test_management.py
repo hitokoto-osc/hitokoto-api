@@ -110,6 +110,33 @@ class Management(ApiTest):
                 self.assertEqual(stderr.count(b"deprecated and ignored"), int(bool(selected)))
                 self.assertNotIn(b"private-marker", stderr)
 
+    def test_sentry_is_process_only_and_migration_never_copies_dsn(self):
+        marker = "private-marker"
+        (self.root / "config.json").write_text(json.dumps({
+            "SeNtRy": {"dsn": marker}, "telemetry": False, "management": None,
+        }))
+        (self.root / ".env").write_text("HITOKOTO_SENTRY__DSN=" + marker + "\n")
+        with self.command(
+            MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0, stderr=subprocess.PIPE
+        ) as child:
+            _, stderr = child.communicate(timeout=30)
+            self.assertEqual(child.returncode, 1)
+        self.assertEqual(stderr.count(b"ignoring management/telemetry/sentry"), 1)
+        self.assertNotIn(marker.encode(), stderr)
+        self.assertNotIn(b"HITOKOTO_SENTRY__DSN", stderr)
+        self.assertNotIn(marker, (self.root / "config.yml").read_text())
+        self.assertIn(marker, (self.root / "config.json").read_text())
+        (self.root / "config.yml").write_text("sentry: false\n")
+        with self.command(
+            SENTRY__DSN=marker, MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0,
+            stderr=subprocess.PIPE,
+        ) as child:
+            _, stderr = child.communicate(timeout=30)
+            self.assertEqual(child.returncode, 1)
+        self.assertEqual(stderr.count(b"ignoring management/telemetry/sentry"), 1)
+        self.assertEqual(stderr.count(b"HITOKOTO_SENTRY__DSN"), 1)
+        self.assertNotIn(marker.encode(), stderr)
+
     def test_invalid_port_and_bind_collision(self):
         self.check_exit(1, MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=0)
         with socket.socket() as sock:

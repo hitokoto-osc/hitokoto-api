@@ -8,7 +8,7 @@ use hitokoto_bundle_parser::{Bundle, OpenOptions, ParseError, source::FsSource};
 use hitokoto_bundle_schema::v1::{RecordPath, VersionData};
 use serde::Deserialize;
 use snafu::{ResultExt as _, Snafu, ensure};
-use tokio::task::{self, JoinError};
+use tokio::task::JoinError;
 
 use crate::index::{Category, IndexError, IndexedSentences, Integrity, Metadata, Payload, Record};
 
@@ -170,7 +170,7 @@ impl SentenceBundle {
             }
             ensure!(stream.summary().is_some(), IncompleteSnafu);
             // Await each job before opening the next file to limit peak scratch space.
-            let category = task::spawn_blocking(move || {
+            let category = app_blocking!(move || {
                 let mut rows = Vec::with_capacity(sentences.len());
                 for sentence in sentences {
                     let json = serde_json::to_vec(&sentence).context(EncodeSnafu)?;

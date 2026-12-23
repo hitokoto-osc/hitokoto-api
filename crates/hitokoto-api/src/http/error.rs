@@ -77,6 +77,8 @@ enum ErrorBody {
 
 impl IntoResponse for HttpError {
     fn into_response(self) -> Response {
+        #[cfg(feature = "sentry")]
+        let expected = matches!(self, Self::Charset | Self::Crash);
         let (status, body) = match self {
             Self::Range { query } => {
                 return bad_query(*query, "`max_length` 不能小于 `min_length`！");
@@ -136,6 +138,15 @@ impl IntoResponse for HttpError {
                 },
             ),
         };
-        JsonResponse::new(body).with_status(status).into_response()
+        let response = JsonResponse::new(body).with_status(status).into_response();
+        #[cfg(feature = "sentry")]
+        if expected && crate::reporting::enabled() {
+            let mut response = response;
+            response
+                .extensions_mut()
+                .insert(crate::reporting::Classification::Expected);
+            return response;
+        }
+        response
     }
 }

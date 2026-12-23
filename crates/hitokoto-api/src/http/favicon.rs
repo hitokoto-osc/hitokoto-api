@@ -8,7 +8,14 @@ use super::routes::AppState;
 const ICON: &[u8] = include_bytes!("../../assets/favicon.ico");
 
 pub(super) fn router() -> Router<AppState> {
-    Router::new().route("/favicon.ico", routing::get(|| async { Favicon }))
+    Router::new().route(
+        "/favicon.ico",
+        routing::get(|| async {
+            #[cfg(feature = "sentry")]
+            let _scope = crate::reporting::enter(crate::reporting::Site::Favicon);
+            Favicon
+        }),
+    )
 }
 
 struct Favicon;

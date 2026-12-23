@@ -76,7 +76,10 @@ fn setting_name(key: &str) -> bool {
     };
     !matches!(name, "DATA_DIR" | "NO_UPDATE_CHECK" | "BANNER")
         && !name.starts_with("TEST_")
-        && !matches!(name.split("__").next(), Some("TELEMETRY" | "MANAGEMENT"))
+        && !matches!(
+            name.split("__").next(),
+            Some("TELEMETRY" | "MANAGEMENT" | "SENTRY")
+        )
         && name.split("__").all(|part| {
             !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         })
@@ -201,7 +204,9 @@ fn resolve(
             });
         }
     };
-    strip_observability(&mut yaml);
+    let before = yaml.len();
+    yaml.retain(|key, _| keep_setting(key));
+    warn_if_stripped(before, yaml.len());
     // Use a sibling even for a custom -c path. Do not traverse parents
     // or mutate the process environment (including in concurrent tests).
     let dotenv = file.with_file_name(".env");
@@ -264,17 +269,17 @@ fn resolve(
 }
 
 // Filter before merging, including explicit false, null and legacy JSON keys.
-fn strip_observability<T>(values: &mut Map<String, T>) {
-    let before = values.len();
-    values.retain(|key, _| {
-        !matches!(
-            key.to_ascii_lowercase().as_str(),
-            "management" | "telemetry"
-        )
-    });
-    if values.len() != before {
+fn keep_setting(key: &str) -> bool {
+    !matches!(
+        key.to_ascii_lowercase().as_str(),
+        "management" | "telemetry" | "sentry"
+    )
+}
+
+fn warn_if_stripped(before: usize, after: usize) {
+    if before != after {
         eprintln!(
-            "ignoring management/telemetry in configuration file; use process environment variables HITOKOTO_MANAGEMENT__* and HITOKOTO_TELEMETRY__*"
+            "ignoring management/telemetry/sentry in configuration file, use process environment variables only"
         );
     }
 }
@@ -283,9 +288,15 @@ fn migrate(legacy: &Path, target: &Path) -> Result<(), ConfigError> {
     let read = IoSnafu {
         stage: "legacy configuration",
     };
-    let value: Value =
+    let mut value: Value =
         serde_json::from_slice(&fs::read(legacy).context(read)?).context(LegacySnafu)?;
     ensure!(value.is_object(), MigrationSnafu);
+    // Never copy ignored credentials into the migrated file.
+    if let Some(fields) = value.as_object_mut() {
+        let before = fields.len();
+        fields.retain(|key, _| keep_setting(key));
+        warn_if_stripped(before, fields.len());
+    }
     let parent = target
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

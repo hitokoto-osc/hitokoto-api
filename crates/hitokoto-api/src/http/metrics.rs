@@ -17,11 +17,11 @@ const HTTP: &str = "hitokoto_http_requests";
 const SITE: &str = "hitokoto_site_requests";
 const DURATION: &str = "hitokoto_http_request_duration_seconds";
 
-#[derive(Clone, Copy)]
-pub(super) struct Route(usize);
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) struct Route(usize);
 
 impl Route {
-    pub(super) fn from_request(req: &Request) -> Self {
+    pub(crate) fn from_request(req: &Request) -> Self {
         Self(
             match req
                 .extensions()
@@ -36,7 +36,7 @@ impl Route {
             },
         )
     }
-    #[cfg(feature = "otlp")]
+    #[cfg(any(feature = "otlp", feature = "sentry"))]
     pub(crate) fn label(self) -> &'static str {
         ROUTES[self.0]
     }

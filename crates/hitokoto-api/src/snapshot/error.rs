@@ -65,7 +65,7 @@ impl SyncError {
         }
     }
 
-    pub(super) fn code(&self) -> &'static str {
+    pub(crate) fn code(&self) -> &'static str {
         match self {
             Self::Io { .. } | Self::Lock { .. } => "storage",
             Self::Source { .. } | Self::Url { .. } => "source",

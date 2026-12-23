@@ -16,7 +16,6 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt as _, ensure};
 use tempfile::NamedTempFile;
-use tokio::task;
 
 use super::error::{BundleSnafu, IdentitySnafu, IoSnafu, JsonSnafu, TaskSnafu, VersionSnafu};
 use super::mirror::StagedBundle;
@@ -212,7 +211,7 @@ pub(super) async fn recover(
     config: &Sentences,
 ) -> Result<(Option<Arc<IndexedSentences>>, Option<Revision>), SyncError> {
     let root = config.root.clone();
-    let pointer = task::spawn_blocking(move || {
+    let pointer = app_blocking!(move || {
         let dir = root.join("snapshots");
         retry(|| directory::create_all(&dir))?;
         if !fs::symlink_metadata(&dir)?.is_dir() {
@@ -237,7 +236,7 @@ pub(super) async fn recover(
         }
     }
     let root = config.root.clone();
-    let entries = task::spawn_blocking(move || revisions(&root))
+    let entries = app_blocking!(move || revisions(&root))
         .await
         .context(TaskSnafu)?
         .context(IoSnafu {
@@ -251,7 +250,7 @@ pub(super) async fn recover(
             Ok(index) => {
                 let root = config.root.clone();
                 let repaired = Pointer::new(&index.meta)?;
-                task::spawn_blocking(move || replace(&root, &repaired))
+                app_blocking!(move || replace(&root, &repaired))
                     .await
                     .context(TaskSnafu)??;
                 tracing::warn!(version = %revision.bundle_version, "repaired current from local snapshot");
@@ -368,7 +367,7 @@ pub(super) async fn commit_with(
             }
         }
     };
-    task::spawn_blocking(move || {
+    app_blocking!(move || {
         let io = IoSnafu {
             operation: "install snapshot",
         };
@@ -427,7 +426,7 @@ pub(super) async fn cleanup(config: &Sentences, current: Revision) {
 pub(super) async fn cleanup_at(config: &Sentences, current: Revision, now: SystemTime) {
     let root = config.root.clone();
     let retain = config.retain;
-    if task::spawn_blocking(move || finish(&root, &current, retain, now, directory::sync))
+    if app_blocking!(move || finish(&root, &current, retain, now, directory::sync))
         .await
         .is_err()
     {

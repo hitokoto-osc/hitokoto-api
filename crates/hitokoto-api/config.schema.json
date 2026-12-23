@@ -56,6 +56,10 @@
     "telemetry": {
       "deprecated": true,
       "description": "Ignored in files. Use HITOKOTO_TELEMETRY__* process environment variables only."
+    },
+    "sentry": {
+      "deprecated": true,
+      "description": "Ignored in files. Use HITOKOTO_SENTRY__* process environment variables only."
     }
   },
   "additionalProperties": false,

@@ -16,6 +16,8 @@ async fn sentence(
     State(reader): State<Reader>,
     query: Query,
 ) -> Result<SentenceResponse, HttpError> {
+    #[cfg(feature = "sentry")]
+    let _scope = crate::reporting::enter(crate::reporting::Site::Sentence);
     if query.lengths.max < query.lengths.min {
         return Err(HttpError::Range {
             query: Box::new(query),

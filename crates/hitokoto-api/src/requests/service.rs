@@ -22,7 +22,11 @@ mod tests;
 #[derive(Debug, Snafu)]
 pub enum StatsError<E: std::error::Error + 'static> {
     #[snafu(display("request storage failed: {source}"))]
-    Storage { source: E },
+    Storage {
+        source: E,
+        #[cfg(feature = "sentry")]
+        stack: crate::reporting::Stack,
+    },
     #[snafu(display("request writer stopped"))]
     Task { source: task::JoinError },
     #[snafu(display("counter capacity exceeded"))]
@@ -241,11 +245,11 @@ impl<S: StatsStore> Service<S> {
                         .as_ref()
                         .map(|v| v.receipt(&batch.head));
                     let cancel = stop.clone();
-                    writer.spawn(async move {
+                    writer.spawn(app_scope!(Persist, async move {
                         persist(store, batch, cancel)
                             .await
                             .map(|store| (store, receipt))
-                    });
+                    }));
                 } else {
                     idle = Some(store);
                 }
@@ -282,12 +286,17 @@ async fn persist<S: StatsStore>(
     let mut failure = None;
     loop {
         let result;
-        (store, batch, result) = task::spawn_blocking(move || {
+        (store, batch, result) = app_blocking!(move || {
             let result = if verifying {
                 store.verify(&batch)
             } else {
                 store.commit(&batch).map(|()| true)
             };
+            let result = result.map_err(|source| StatsError::Storage {
+                source,
+                #[cfg(feature = "sentry")]
+                stack: crate::reporting::Stack::at(crate::reporting::Site::Persist),
+            });
             (store, batch, result)
         })
         .await
@@ -296,9 +305,7 @@ async fn persist<S: StatsStore>(
             Ok(true) => return Ok(store),
             Ok(false) => {
                 if final_attempt {
-                    return Err(StatsError::Storage {
-                        source: failure.expect("verify follows a failed commit"),
-                    });
+                    return Err(failure.expect("verify follows a failed commit"));
                 }
                 verifying = false;
                 final_attempt = stop.is_cancelled();
@@ -310,7 +317,7 @@ async fn persist<S: StatsStore>(
             Err(source) => {
                 tracing::warn!(%source,"statistics write uncertain, checking durable checkpoint");
                 if stop.is_cancelled() && verifying {
-                    return Err(StatsError::Storage { source });
+                    return Err(source);
                 }
                 if verifying {
                     tokio::select! {
