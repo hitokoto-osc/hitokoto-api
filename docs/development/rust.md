@@ -51,6 +51,13 @@ values. For a closed set, parse into an enum or a checked newtype with
 variants internally and keep the wire spelling in one place. Use the same
 definitions in tests and fixtures.
 
+For closed enums, prefer `strum` derives. Use `VariantArray` for a static
+slice of variants or `EnumIter` for iteration. Use `AsRefStr` for borrowed
+labels, `IntoStaticStr` for static labels and `EnumString` for parsing.
+Set the wire format once with `#[strum(serialize_all = "snake_case")]` or
+a per-variant `serialize` attribute. Avoid hand-written `const ALL` arrays
+and duplicate `match` tables for string conversions.
+
 ## Security-sensitive code
 
 Prefer mature, audited crates for authentication, cryptography, CSRF

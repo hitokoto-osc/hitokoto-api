@@ -19,7 +19,7 @@ pub(crate) struct Counts {
 
 impl Counts {
     fn valid(&self) -> bool {
-        self.sites.contains_key(&SiteKey::OTHER)
+        self.sites.contains_key(&SiteKey::Other)
             && self
                 .sites
                 .values()
@@ -32,12 +32,16 @@ impl Counts {
         let mut sites = self.sites.clone();
         let mut other = totals.all;
         for (name, value) in &mut sites {
-            if *name != SiteKey::OTHER {
-                *value = totals.hosts.get(name.as_str()).copied().unwrap_or_default();
+            if *name != SiteKey::Other {
+                *value = totals
+                    .hosts
+                    .get(name.into_str())
+                    .copied()
+                    .unwrap_or_default();
                 other = other.checked_sub(*value)?;
             }
         }
-        sites.insert(SiteKey::OTHER, other);
+        sites.insert(SiteKey::Other, other);
         Some(Self {
             all: totals.all,
             sites,
@@ -177,7 +181,7 @@ impl Observation {
         for site in hosts.iter().filter_map(|host| SiteKey::from_host(host)) {
             process.sites.insert(site, 0);
         }
-        process.sites.insert(SiteKey::OTHER, 0);
+        process.sites.insert(SiteKey::Other, 0);
         Self {
             process,
             sample: None,
@@ -265,7 +269,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::{ANCHOR_CAPACITY, Anchors, Checkpoint, Observation, Origin, Totals};
-    use crate::site::{DEFAULT_HOSTS, SiteKey};
+    use crate::site::SiteKey;
 
     fn checkpoint() -> Checkpoint {
         Checkpoint {
@@ -284,21 +288,21 @@ mod tests {
 
     #[test]
     fn site_keys_preserve_the_wire_format_and_reject_unknown_labels() {
-        let host = DEFAULT_HOSTS[0];
+        let host = SiteKey::V1.into_str();
         let mut view = Observation::new(
-            &[host.into(), SiteKey::OTHER.as_str().into()],
+            &[host.into(), SiteKey::Other.into_str().into()],
             Anchors::default(),
         );
         let delta = Totals {
             all: 9,
-            hosts: BTreeMap::from([(host.into(), 5), (SiteKey::OTHER.as_str().into(), 1)]),
+            hosts: BTreeMap::from([(host.into(), 5), (SiteKey::Other.into_str().into(), 1)]),
         };
         view.observe(&checkpoint(), &delta);
         let encoded = serde_json::to_vec(&view.process.sites).unwrap();
         let wire: BTreeMap<String, u64> = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(
             wire,
-            BTreeMap::from([(host.into(), 5), (SiteKey::OTHER.as_str().into(), 4)])
+            BTreeMap::from([(host.into(), 5), (SiteKey::Other.into_str().into(), 4)])
         );
         let restored: BTreeMap<SiteKey, u64> = serde_json::from_slice(&encoded).unwrap();
         assert_eq!(restored, view.process.sites);
@@ -312,7 +316,7 @@ mod tests {
     #[test]
     fn same_batch_history_process_and_acknowledgement_are_distinct() {
         const UNLISTED: &str = "unlisted";
-        let site = DEFAULT_HOSTS[0];
+        let site = SiteKey::V1.into_str();
         let mut view = Observation::new(&[site.into(), UNLISTED.into()], Anchors::default());
         let mut head = checkpoint();
         head.origin = Origin::RedisPending;
@@ -349,7 +353,7 @@ mod tests {
             sample.lifetime.as_ref().unwrap().all - sample.process.all,
             590
         );
-        assert_eq!(sample.process.sites[&SiteKey::OTHER], 3 * sample.sample_seq);
+        assert_eq!(sample.process.sites[&SiteKey::Other], 3 * sample.sample_seq);
         assert_eq!(last.durable.through_sample_seq, sample.sample_seq);
         assert_eq!(view.durable.unwrap().last_second, sample.sampled_at_s);
         assert!(view.anchors.valid_for(&head));

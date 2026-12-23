@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use serde_json::to_value;
 
 use super::{History, SLOTS, Totals};
-use crate::site::DEFAULT_HOSTS;
+use crate::site::SiteKey;
 
-const HOST: &str = DEFAULT_HOSTS[0];
+const HOST: &str = SiteKey::V1.into_str();
 const HIDDEN: &str = "hidden.example";
 
 fn sample(all: u64, host: Option<u64>) -> Totals {

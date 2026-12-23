@@ -5,7 +5,7 @@ use serde::Deserialize;
 use super::source::ConfigError;
 use super::values;
 use crate::sentence_bundle::IntegrityMode;
-use crate::site::DEFAULT_HOSTS;
+use crate::site::SiteKey;
 
 /// Hitokoto API configuration for config.yml.
 #[derive(Deserialize, Default)]
@@ -59,7 +59,7 @@ impl Default for Requests {
     fn default() -> Self {
         Self {
             save_interval_ms: 10_000,
-            hosts: DEFAULT_HOSTS.map(String::from).into(),
+            hosts: SiteKey::default_hosts(),
         }
     }
 }

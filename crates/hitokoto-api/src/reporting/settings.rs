@@ -3,6 +3,7 @@ use std::env;
 
 use reqwest::Url;
 use sentry::types::Dsn;
+use strum::{EnumString, IntoStaticStr};
 
 const DSN: &str = "HITOKOTO_SENTRY__DSN";
 const ENVIRONMENT: &str = "HITOKOTO_SENTRY__ENVIRONMENT";
@@ -47,21 +48,13 @@ impl Project {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default, EnumString, IntoStaticStr)]
+#[strum(serialize_all = "lowercase", const_into_str)]
 pub(super) enum Environment {
     Production,
     Staging,
+    #[default]
     Development,
-}
-
-impl Environment {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Production => "production",
-            Self::Staging => "staging",
-            Self::Development => "development",
-        }
-    }
 }
 
 pub(super) struct SampleRate(f32);
@@ -104,12 +97,11 @@ impl Settings {
         rate: Option<&str>,
     ) -> Result<Option<Self>, &'static str> {
         let project = Project::parse(dsn).ok_or(DSN)?;
-        let environment = match environment.unwrap_or("development") {
-            "production" => Environment::Production,
-            "staging" => Environment::Staging,
-            "development" => Environment::Development,
-            _ => return Err(ENVIRONMENT),
-        };
+        let environment = environment
+            .map(str::parse::<Environment>)
+            .transpose()
+            .map_err(|_| ENVIRONMENT)?
+            .unwrap_or_default();
         let rate = rate
             .unwrap_or("1")
             .parse::<f64>()
@@ -125,20 +117,26 @@ impl Settings {
 }
 
 #[cfg(test)]
+pub(super) const TEST_DSN: &str = "https://public@example.invalid/42";
+
+#[cfg(test)]
 mod tests {
-    use super::Settings;
+    use super::{Settings, TEST_DSN};
 
     #[test]
     fn fail_closed_and_never_return_input_in_errors() {
-        let demo = "https://public@example.invalid/42";
-        let default = Settings::parse(demo, None, None).unwrap().unwrap();
-        assert_eq!(default.environment.name(), "development");
+        let default = Settings::parse(TEST_DSN, None, None).unwrap().unwrap();
+        assert_eq!(default.environment.into_str(), "development");
         assert_eq!(default.rate.get(), 1.);
-        assert!(Settings::parse(demo, None, Some("0")).unwrap().is_none());
+        assert!(
+            Settings::parse(TEST_DSN, None, Some("0"))
+                .unwrap()
+                .is_none()
+        );
         for rate in ["NaN", "inf", "-0.1", "1.00001", ""] {
-            assert!(Settings::parse(demo, None, Some(rate)).is_err());
+            assert!(Settings::parse(TEST_DSN, None, Some(rate)).is_err());
         }
-        assert!(Settings::parse(demo, Some("invalid-environment"), None).is_err());
+        assert!(Settings::parse(TEST_DSN, Some("invalid-environment"), None).is_err());
         for dsn in [
             "http://public@example.invalid/42",
             "https://example.invalid/42",

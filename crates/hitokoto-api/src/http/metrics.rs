@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use axum::extract::{MatchedPath, Request};
 use axum::http::StatusCode;
+use strum::{AsRefStr, IntoStaticStr, VariantArray};
 
 use super::paths;
 use crate::requests::Observation;
@@ -19,7 +20,8 @@ const HTTP: &str = "hitokoto_http_requests";
 const SITE: &str = "hitokoto_site_requests";
 const DURATION: &str = "hitokoto_http_request_duration_seconds";
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Eq, PartialEq, VariantArray, IntoStaticStr)]
+#[strum(serialize_all = "snake_case", const_into_str)]
 pub(crate) enum Route {
     Sentence,
     Ping,
@@ -29,14 +31,6 @@ pub(crate) enum Route {
 }
 
 impl Route {
-    const ALL: [Self; 5] = [
-        Self::Sentence,
-        Self::Ping,
-        Self::Status,
-        Self::Debug,
-        Self::Unknown,
-    ];
-
     pub(crate) fn from_request(req: &Request) -> Self {
         match req
             .extensions()
@@ -50,33 +44,14 @@ impl Route {
             _ => Self::Unknown,
         }
     }
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Sentence => "sentence",
-            Self::Ping => "ping",
-            Self::Status => "status",
-            Self::Debug => "debug",
-            Self::Unknown => "unknown",
-        }
-    }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, AsRefStr)]
+#[strum(serialize_all = "lowercase")]
 enum MetricKind {
     Counter,
     Histogram,
     Gauge,
-}
-
-impl MetricKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Counter => "counter",
-            Self::Histogram => "histogram",
-            Self::Gauge => "gauge",
-        }
-    }
 }
 
 #[derive(Default)]
@@ -87,7 +62,7 @@ struct Histogram {
 }
 
 #[derive(Default)]
-pub(crate) struct Metrics([Histogram; Route::ALL.len()]);
+pub(crate) struct Metrics([Histogram; Route::VARIANTS.len()]);
 
 pub(super) struct Gauges {
     pub start: i64,
@@ -118,9 +93,9 @@ impl Metrics {
             MetricKind::Counter,
             "Responses by route and status class.",
         );
-        for route in Route::ALL {
+        for &route in Route::VARIANTS {
             let histogram = &self.0[route as usize];
-            let route = route.label();
+            let route = route.into_str();
             for (i, n) in histogram.codes.iter().enumerate() {
                 writeln!(
                     out,
@@ -138,7 +113,7 @@ impl Metrics {
             "Process requests at the latest accounting tick.",
         );
         for (site, value) in &view.process.sites {
-            let site = site.as_str();
+            let site = site.into_str();
             writeln!(out, r#"{SITE}{TOTAL_SUFFIX}{{site="{site}"}} {value}"#).unwrap();
         }
         family(
@@ -147,9 +122,9 @@ impl Metrics {
             MetricKind::Histogram,
             "Seconds until application response headers.",
         );
-        for route in Route::ALL {
+        for &route in Route::VARIANTS {
             let histogram = &self.0[route as usize];
-            let route = route.label();
+            let route = route.into_str();
             let mut total = 0;
             for (i, n) in histogram.buckets.iter().enumerate() {
                 total += n.load(Relaxed);
@@ -217,7 +192,7 @@ impl Metrics {
 }
 
 fn family(out: &mut String, name: &str, kind: MetricKind, help: &str) {
-    let kind = kind.as_str();
+    let kind = kind.as_ref();
     writeln!(out, "# HELP {name} {help}\n# TYPE {name} {kind}").unwrap();
 }
 fn gauge(out: &mut String, name: &str, help: &str, value: impl std::fmt::Display) {
@@ -227,7 +202,17 @@ fn gauge(out: &mut String, name: &str, help: &str, value: impl std::fmt::Display
 
 #[cfg(test)]
 mod tests {
+    use strum::VariantArray;
+
     use super::{Duration, LIMITS, Metrics, Relaxed, Route, StatusCode};
+
+    #[test]
+    fn route_indices_match_the_histogram_slots() {
+        for (slot, &route) in Route::VARIANTS.iter().enumerate() {
+            assert_eq!(route as usize, slot);
+        }
+    }
+
     #[test]
     fn boundaries_are_inclusive() {
         let metrics = Metrics::default();
