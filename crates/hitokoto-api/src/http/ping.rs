@@ -1,26 +1,32 @@
-use axum::http::StatusCode;
-use axum::response::Response;
 use axum::{Router, routing};
 use chrono::Utc;
-use serde_json::json;
+use serde::Serialize;
 
 use super::query::Query;
-use super::response;
+use super::response::JsonResponse;
 use super::routes::AppState;
 
 pub(super) fn router() -> Router<AppState> {
     Router::new().route("/ping", routing::get(ping))
 }
 
-async fn ping(query: Query) -> Response {
-    response::object(
-        StatusCode::OK,
-        json!({
-            "status": 200,
-            "message": "ok",
-            "data": {},
-            "ts": Utc::now().timestamp_millis(),
-        }),
-        &query,
-    )
+#[derive(Serialize)]
+struct Empty {}
+
+#[derive(Serialize)]
+struct Ping {
+    status: u16,
+    message: &'static str,
+    data: Empty,
+    ts: i64,
+}
+
+async fn ping(query: Query) -> JsonResponse<Ping> {
+    JsonResponse::new(Ping {
+        status: 200,
+        message: "ok",
+        data: Empty {},
+        ts: Utc::now().timestamp_millis(),
+    })
+    .with_query(query)
 }

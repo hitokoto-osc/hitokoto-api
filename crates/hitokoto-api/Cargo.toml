@@ -6,6 +6,13 @@ rust-version = "1.100"
 license = "MIT"
 publish = false
 
+[features]
+default = []
+otlp = [
+    "dep:opentelemetry", "dep:opentelemetry-otlp", "dep:opentelemetry_sdk",
+    "dep:tracing-opentelemetry", "reqwest/blocking",
+]
+
 [dependencies]
 anstyle = "1"
 arc-swap = "1"
@@ -23,13 +30,18 @@ form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false }
 hitokoto-bundle-parser = { version = "0.1.0", default-features = false, features = ["fs", "http"] }
 hitokoto-bundle-schema = { version = "1.0.0", default-features = false }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+opentelemetry = { version = "0.33", optional = true, default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33", optional = true, default-features = false, features = ["http-proto", "reqwest-blocking-client"] }
+opentelemetry_sdk = { version = "0.33", optional = true, default-features = false, features = ["trace"] }
 rand = "0.10"
 redb = "5.0.1"
 redis = { version = "1.8.5", default-features = false, features = ["tokio-comp"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "gzip", "stream"] }
 rolling-file = "0.2.0"
 semver = { version = "1", features = ["serde"] }
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_with = { version = "3.25", default-features = false, features = ["alloc"] }
 smallvec = "1.16.6"
@@ -48,6 +60,7 @@ tower-http = { version = "0.6.11", features = [
 ] }
 tracing = "0.1.45"
 tracing-appender = "0.2.6"
+tracing-opentelemetry = { version = "0.34", optional = true, default-features = false }
 tracing-subscriber = { version = "0.3.24", features = ["env-filter", "json"] }
 unicode-width = "0.2"
 yaml_serde = "0.10.7"

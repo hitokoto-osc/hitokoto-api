@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 use redis::IntoConnectionInfo as _;
-use serde_json::json;
+use serde::Serialize;
 use snafu::ResultExt as _;
 use tempfile::NamedTempFile;
 
@@ -20,7 +20,16 @@ pub(super) fn read(dir: &Path) -> Result<Totals, StoreError> {
 
 pub(super) fn export(dir: &Path, totals: &Totals) -> Result<(), StoreError> {
     let mut temp = NamedTempFile::new_in(dir).context(FileSnafu)?;
-    let body = json!({"all":totals.all, "hosts":totals.hosts, "saved_at":Utc::now().to_rfc3339()});
+    #[derive(Serialize)]
+    struct Export<'a> {
+        #[serde(flatten)]
+        totals: &'a Totals,
+        saved_at: String,
+    }
+    let body = Export {
+        totals,
+        saved_at: Utc::now().to_rfc3339(),
+    };
     serde_json::to_writer(&mut temp, &body).context(FormatSnafu)?;
     temp.as_file().sync_all().context(FileSnafu)?;
     temp.persist(dir.join("requests.json"))

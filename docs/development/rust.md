@@ -29,6 +29,40 @@ environments. Regenerate generated files with their owning tool.
   synchronization points to force update interleavings and check what old
   and new readers see. Keep tests off production services.
 
+## Parse values at the boundary
+
+Parse input once and pass the resulting type through the application.
+Use `IpAddr` for an IP address and `SocketAddr` for an address with a port.
+Use `u16` for a port when zero is valid and `NonZeroU16` when it is forbidden.
+Keep raw strings at the input boundary.
+
+When a standard type cannot express a domain rule, use a newtype with a
+private field and a checked constructor, `FromStr` or `TryFrom`. For example,
+enforce port policy in `Port`, identifier syntax in `ServerId` and the finite
+range `0.0..=1.0` in `SampleRate`. Accept these types in downstream APIs so
+callers cannot bypass the checks.
+
+## HTTP responses and data models
+
+- Define known fields in Rust structs and derive `Serialize`. Use typed enums
+  for alternatives and typed maps for variable keys such as hostnames.
+  Do not assemble known HTTP payloads or internal models with
+  `serde_json::Value`, `json!()`, dynamic `any` or `object` values, or untyped
+  maps. Keep genuinely open-ended data at the boundary that requires it.
+- Build responses with typed wrappers that implement `IntoResponse`.
+  Prefer a builder such as
+  `JsonResponse::new(body).with_status(status).with_query(query)`.
+  Return the wrapper from the handler. Keep serialization, content type,
+  cache policy, JSONP and charset conversion in the wrapper. Do not assemble
+  a bare `Response` or pair a header tuple with `body.to_string()` in a handler.
+- Return `Result<T, E>` from fallible handlers. Both the success type and
+  the error type must implement `IntoResponse`. For example, return
+  `Result<NoStoreJson<Snapshot>, ManagementError>` from `/snapshot`. Map
+  errors to status codes and sanitized bodies in the error implementation.
+- Test the serialized contract, including omitted fields, explicit `null`,
+  and empty objects and arrays. Preserve existing response headers on
+  success and error paths.
+
 ## Model errors with snafu
 
 Derive `Debug, Snafu` for module error enums. Match variants to decide what

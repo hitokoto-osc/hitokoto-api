@@ -125,10 +125,7 @@ async fn slow_commit_keeps_sampling_and_coalesces_before_final_flush() {
         assert_eq!(first.head.totals.all, 3);
         for n in [4, 5] {
             counters.counter(None).fetch_add(1, Ordering::Relaxed);
-            summaries
-                .wait_for(|s| s.render(false)["all"]["total"] == n)
-                .await
-                .unwrap();
+            summaries.wait_for(|s| s.total() == n).await.unwrap();
         }
         assert!(rx.try_recv().is_err());
         counters.counter(None).fetch_add(1, Ordering::Relaxed);

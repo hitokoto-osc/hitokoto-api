@@ -15,7 +15,7 @@ fn expired_checkpoint_restores_only_the_baseline() {
     drop(store);
     let service =
         Service::new(Store::open(tmp.path(), false).unwrap(), Requests::default()).unwrap();
-    let data = service.subscribe().borrow().render(true);
+    let data = serde_json::to_value(service.subscribe().borrow().render(true)).unwrap();
     assert_eq!(data["all"]["total"], 3);
     assert_eq!(data["all"]["past_day"], 0);
     assert_eq!(data["coverage"]["all"]["past_day"], 0);

@@ -56,6 +56,7 @@ impl Counters {
 }
 
 struct Accounting {
+    observation: Option<super::Observation>,
     head: Checkpoint,
     history: History,
     dirty: BTreeMap<i64, Totals>,
@@ -89,6 +90,9 @@ impl Accounting {
         self.head.totals.add(&delta)?;
         self.history.observe(second, &delta);
         self.head.last_second = second;
+        if let Some(view) = &mut self.observation {
+            view.observe(&self.head, &delta);
+        }
         self.dirty.insert(second, delta);
         while self
             .dirty
@@ -102,11 +106,13 @@ impl Accounting {
     }
 
     fn summary(&self, now: i64) -> Arc<Summary> {
-        Arc::new(self.history.summary(
+        let mut result = self.history.summary(
             now.max(self.head.last_second),
             &self.head.totals,
             self.head.origin == Origin::RedisPending,
-        ))
+        );
+        result.observation = self.observation.clone().map(Arc::new);
+        Arc::new(result)
     }
 
     fn batch(&mut self) -> Result<Batch, Overflow> {
@@ -137,6 +143,7 @@ impl<S: StatsStore> Service<S> {
             history.observe(*second, delta);
         }
         let accounting = Accounting {
+            observation: None,
             head: restored.head,
             history,
             dirty: BTreeMap::new(),
@@ -158,6 +165,12 @@ impl<S: StatsStore> Service<S> {
             summary,
             interval: Duration::from_millis(config.save_interval_ms),
         })
+    }
+
+    pub(crate) fn enable_observation(&mut self, hosts: &[String]) {
+        self.accounting.observation = Some(super::Observation::new(hosts));
+        self.summary
+            .send_replace(self.accounting.summary(Utc::now().timestamp()));
     }
 
     pub(crate) fn subscribe(&self) -> watch::Receiver<Arc<Summary>> {
@@ -197,6 +210,7 @@ impl<S: StatsStore> Service<S> {
                     if let Some(imported) = result {
                         accounting.head.totals.add(&imported).context(CapacitySnafu)?;
                         accounting.head.origin = Origin::Redis;
+                        if let Some(view) = &mut accounting.observation { view.imported(); }
                         accounting.changed = true;
                         due = true;
                         summary.send_replace(accounting.summary(Utc::now().timestamp()));
@@ -209,17 +223,29 @@ impl<S: StatsStore> Service<S> {
                     accounting.tick(second,&counters,false).context(CapacitySnafu)?;
                     summary.send_replace(accounting.summary(second));
                 }
-                Some(result) = writer.join_next() => idle = Some(result.context(TaskSnafu)??),
+                Some(result) = writer.join_next() => {
+                    let (store, receipt) = result.context(TaskSnafu)??;
+                    idle = Some(store);
+                    if let Some(view) = &mut accounting.observation {
+                        view.durable = receipt;
+                    }
+                },
                 _ = save.tick() => due = true,
             }
             if due && let Some(store) = idle.take() {
                 due = false;
                 if accounting.changed {
-                    writer.spawn(persist(
-                        store,
-                        accounting.batch().context(CapacitySnafu)?,
-                        stop.clone(),
-                    ));
+                    let batch = accounting.batch().context(CapacitySnafu)?;
+                    let receipt = accounting
+                        .observation
+                        .as_ref()
+                        .map(|v| v.receipt(&batch.head));
+                    let cancel = stop.clone();
+                    writer.spawn(async move {
+                        persist(store, batch, cancel)
+                            .await
+                            .map(|store| (store, receipt))
+                    });
                 } else {
                     idle = Some(store);
                 }
@@ -230,7 +256,7 @@ impl<S: StatsStore> Service<S> {
             .tick(end, &counters, true)
             .context(CapacitySnafu)?;
         if let Some(result) = writer.join_next().await {
-            idle = Some(result.context(TaskSnafu)??);
+            idle = Some(result.context(TaskSnafu)??.0);
         }
         if accounting.changed {
             let store = idle.expect("writer returned after drain");

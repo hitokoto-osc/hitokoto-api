@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::banner::Welcome;
 use crate::config::{self, Config, ConfigError, Redis};
-use crate::http::{self, Sampler};
+use crate::http::{self, Sampler, management::Management};
 use crate::logging::{self, LogError};
 use crate::requests::{Service, StatsError};
 use crate::snapshot::{Reader, SyncError, SyncService};
@@ -65,24 +65,27 @@ impl Error {
 /// listeners. No listener accepts requests until all addresses are bound.
 pub fn run() -> Result<(), Error> {
     let started = Instant::now();
+    let start = chrono::Utc::now().timestamp();
+    let env = config::ObservationEnv::capture();
     let config = config::load().context(ConfigurationSnafu)?;
     if let Some(command) = config.stats_command {
         return storage::maintenance(&config.data_dir, command)
             .context(StatisticsSnafu)
             .inspect_err(|error| eprintln!("{error}"));
     }
+    let port = http::management::port(env.enabled.as_deref(), env.port.as_deref())
+        .context(ConfigurationSnafu)?;
     let addresses = config.server.addresses().context(ConfigurationSnafu)?;
     let log_path = config
         .log_path
         .as_deref()
         .expect("configuration resolves a default log path");
-    let _guard = logging::init(log_path, config.dev, config.json_logging).context(LoggingSnafu)?;
+    let guard =
+        logging::init(log_path, config.dev, config.json_logging, &env).context(LoggingSnafu)?;
     if config.sentences.reload_jitter_ms.is_some_and(|ms| ms > 0) {
         tracing::warn!("sentences.reload_jitter_ms has no effect in a single process");
     }
-    if config.telemetry.debug || config.telemetry.error || config.telemetry.performance {
-        tracing::warn!("telemetry transport unavailable, keeping telemetry disabled");
-    }
+
     if std::env::var_os("HITOKOTO_NO_UPDATE_CHECK").is_some() {
         tracing::debug!("application update checks disabled");
     }
@@ -98,7 +101,7 @@ pub fn run() -> Result<(), Error> {
         })
         .and_then(|runtime| {
             runtime.block_on(async {
-                let app = App::bind(&config, addresses).await?;
+                let app = App::bind(&config, addresses, port, start, &guard).await?;
                 app.serve(&config, started).await
             })
         });
@@ -110,6 +113,7 @@ pub fn run() -> Result<(), Error> {
 
 struct App {
     listeners: Vec<TcpListener>,
+    management: Option<(TcpListener, Management)>,
     router: Router,
     sync: SyncService,
     reader: Reader,
@@ -119,7 +123,20 @@ struct App {
 }
 
 impl App {
-    async fn bind(config: &Config, addresses: Vec<&str>) -> Result<Self, Error> {
+    async fn bind(
+        config: &Config,
+        addresses: Vec<&str>,
+        port: Option<u16>,
+        start: i64,
+        _log: &logging::LogGuard,
+    ) -> Result<Self, Error> {
+        let private = if let Some(port) = port {
+            Some(Management::bind(port).await.context(IoSnafu {
+                operation: "bind loopback management listener",
+            })?)
+        } else {
+            None
+        };
         let (sync, reader) = SyncService::start(config.sentences.clone())
             .await
             .context(BundleSnafu)?;
@@ -135,24 +152,37 @@ impl App {
         let dir = config.data_dir.clone();
         let requests = config.requests.clone();
         let redis_enabled = !config.redis.host.is_empty();
-        let stats = tokio::task::spawn_blocking(move || {
+        let mut stats = tokio::task::spawn_blocking(move || {
             Service::new(Store::open(&dir, redis_enabled)?, requests)
         })
         .await
         .context(TaskSnafu)?
         .context(StatisticsSnafu)?;
         let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
-        let router = http::router(
+        if private.is_some() {
+            stats.enable_observation(&config.requests.hosts);
+        }
+        let status = http::StatusState::new(
             reader.clone(),
-            config.api_name.clone(),
-            config.server.compress_body,
-            config.dev,
-            stats.counters.clone(),
+            &config.api_name,
             stats.subscribe(),
             sampler.subscribe(),
         );
+        let management = private.map(|listener| (listener, Management::new(status.clone(), start)));
+        let router = http::router(
+            status,
+            config.server.compress_body,
+            config.dev,
+            http::Traffic {
+                counters: stats.counters.clone(),
+                metrics: management.as_ref().map(|(_, m)| m.metrics.clone()),
+                #[cfg(feature = "otlp")]
+                sample_rate: _log.sample_rate(),
+            },
+        );
         Ok(Self {
             listeners,
+            management,
             router,
             sync,
             reader,
@@ -181,6 +211,9 @@ impl App {
                     .with_graceful_shutdown(cancel.cancelled_owned())
                     .await
             });
+        }
+        if let Some((listener, management)) = self.management {
+            servers.spawn(management.serve(listener, stop.child_token()));
         }
         let mut background = JoinSet::new();
         let cancel = stop.child_token();

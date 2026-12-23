@@ -23,17 +23,23 @@ jobs:
       - name: Use pinned Rust toolchain
         run: rustup show active-toolchain
       - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
-      - run: cargo build --locked
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python tools/build-rust-variants.py --debug
       - name: Check static logo and foreground terminal behavior
         if: runner.os == 'Linux'
         run: |
           cargo run --locked --manifest-path tools/banner-assets/Cargo.toml --target-dir target/banner-assets -- --check
           python3 tools/test-banner.py ./target/debug/hitokoto-api
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
+      - name: Exercise the OTLP build with export disabled
+        env:
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/variants/debug/hitokoto-api-otlp${{ matrix.ext }}
+        run: python -m unittest discover -s tests -p test_management.py -v
       - name: Offline HTTP, persistence, startup recovery and hot updates
         env:
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/target/debug/hitokoto-api${{ matrix.ext }}

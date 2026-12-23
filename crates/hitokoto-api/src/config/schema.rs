@@ -16,6 +16,15 @@ fn schema() -> String {
     let mut document = serde_json::to_value(schema).unwrap();
     // Editors can also associate a schema via an inline property.
     document["properties"]["$schema"] = serde_json::json!({"type": "string"});
+    for (key, prefix) in [
+        ("management", "HITOKOTO_MANAGEMENT__"),
+        ("telemetry", "HITOKOTO_TELEMETRY__"),
+    ] {
+        document["properties"][key] = serde_json::json!({
+            "deprecated": true,
+            "description": format!("Ignored in files. Use {prefix}* process environment variables only.")
+        });
+    }
     serde_json::to_string_pretty(&document).unwrap() + "\n"
 }
 
