@@ -3,7 +3,7 @@ use axum::extract::FromRef;
 
 use super::error::HttpError;
 use super::status::StatusState;
-use super::{middleware, ping, sentence, status};
+use super::{favicon, middleware, ping, sentence, status};
 use crate::snapshot::Reader;
 
 #[derive(Clone)]
@@ -32,6 +32,7 @@ pub(crate) fn router(
     let server_id = status.server_header.clone();
     let state = AppState { status };
     let app = sentence::router()
+        .merge(favicon::router())
         .merge(ping::router())
         .merge(status::router(dev))
         .method_not_allowed_fallback(|| async { HttpError::Method })
