@@ -27,6 +27,7 @@ impl StatsStore for FakeStore {
         Ok(Recovery {
             head: Checkpoint {
                 instance_id: "test".into(),
+                anchors: Default::default(),
                 generation: 1,
                 sequence: 0,
                 origin: Origin::Local,
@@ -73,7 +74,7 @@ async fn verify_before_retry_including_shutdown() {
             .accounting
             .tick(1, &service.counters, false)
             .unwrap();
-        let batch = service.accounting.batch().unwrap();
+        let (batch, _) = service.accounting.batch().unwrap();
         let stop = CancellationToken::new();
         stop.cancel();
         let store = super::persist(service.store, batch, stop).await.unwrap();
@@ -141,4 +142,99 @@ async fn slow_commit_keeps_sampling_and_coalesces_before_final_flush() {
     })
     .await
     .unwrap();
+}
+
+#[test]
+fn only_regular_observations_create_hourly_evidence() {
+    let mut service = Service::new(FakeStore::default(), Requests::default()).unwrap();
+    service.enable_observation(&[]);
+    let accounting = &mut service.accounting;
+    for second in [3599, 3601, 7200, 7200, 3600, 10799] {
+        accounting.tick(second, &service.counters, false).unwrap();
+    }
+    service.counters.counter(None).store(1, Ordering::Relaxed);
+    accounting.tick(10800, &service.counters, true).unwrap();
+    let (batch, _) = accounting.batch().unwrap();
+    assert_eq!(batch.head.totals.all, 1);
+    assert_eq!(batch.head.anchors.seconds(), [7200]);
+}
+
+#[test]
+fn import_clears_the_checkpoint_even_with_management_disabled() {
+    let mut service = Service::new(FakeStore::default(), Requests::default()).unwrap();
+    service.enable_observation(&[]);
+    let accounting = &mut service.accounting;
+    accounting.head.origin = Origin::RedisPending;
+    accounting.tick(3600, &service.counters, false).unwrap();
+    let (batch, _) = accounting.batch().unwrap();
+    assert!(!batch.head.anchors.is_empty());
+    accounting.observation = None;
+    accounting.imported(&Totals::default()).unwrap();
+    assert!(accounting.batch().unwrap().0.head.anchors.is_empty());
+}
+
+/// Build redb fixtures through the real sampler and writer. Only this test
+/// binary accepts an injected clock, never the executable under test.
+#[test]
+#[ignore = "invoked by the Python snapshot tests"]
+fn write_anchor_fixture() {
+    use crate::storage::Store;
+
+    let root = std::path::PathBuf::from(std::env::var_os("HITOKOTO_TEST_ANCHOR_DIR").unwrap());
+    for (name, pending) in [("local", false), ("pending", true)] {
+        let dir = root.join(name);
+        std::fs::create_dir(&dir).unwrap();
+        let store = Store::open(&dir, pending).unwrap();
+        let mut service = Service::new(store, Requests::default()).unwrap();
+        service.enable_observation(&[]);
+        for hour in 1..=15 {
+            service.counters.counter(None).store(1, Ordering::Relaxed);
+            service
+                .accounting
+                .tick(hour * 3600, &service.counters, false)
+                .unwrap();
+            if hour % 3 == 0 {
+                let (batch, _) = service.accounting.batch().unwrap();
+                service.store.commit(&batch).unwrap();
+                assert!(service.store.verify(&batch).unwrap());
+            }
+        }
+    }
+}
+
+#[test]
+fn redb_verification_binds_anchors_to_the_exact_batch() {
+    use crate::storage::{Store, StoreError};
+
+    let root = tempfile::tempdir().unwrap();
+    let open = || Store::open(root.path(), false).unwrap();
+    let mut service = Service::new(open(), Requests::default()).unwrap();
+    service.enable_observation(&[]);
+    service
+        .accounting
+        .tick(3600, &service.counters, false)
+        .unwrap();
+    let (batch, _) = service.accounting.batch().unwrap();
+    assert!(!service.store.verify(&batch).unwrap());
+    service.store.commit(&batch).unwrap();
+    assert!(service.store.verify(&batch).unwrap());
+    let mut changed = batch.clone();
+    changed.head.anchors = Default::default();
+    assert!(matches!(
+        service.store.verify(&changed),
+        Err(StoreError::Conflict)
+    ));
+    drop(service);
+
+    // The writer generation changes but the old receipt must not.
+    let mut next = Service::new(open(), Requests::default()).unwrap();
+    next.enable_observation(&[]);
+    next.accounting
+        .tick(3 * 3600, &next.counters, false)
+        .unwrap();
+    let (next_batch, _) = next.accounting.batch().unwrap();
+    next.store.commit(&next_batch).unwrap();
+    drop(next);
+    let restored = open().recover().unwrap();
+    assert_eq!(restored.head.anchors.seconds(), [3600, 3 * 3600]);
 }

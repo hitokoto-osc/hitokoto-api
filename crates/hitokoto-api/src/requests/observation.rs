@@ -1,31 +1,46 @@
 //! A private projection of the same drained deltas as the legacy counters.
 //! Process values deliberately exclude recovered and imported totals.
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{Checkpoint, Origin, Totals, window::LIMITED_HOSTS};
 
 // Retention is a migration policy, not an assertion that missing hours are covered.
-const ANCHOR_CAPACITY: usize = 2;
+const ANCHOR_CAPACITY: usize = 12;
 
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub(crate) struct Counts {
     all: u64,
-    pub(crate) sites: BTreeMap<&'static str, u64>,
+    pub(crate) sites: BTreeMap<String, u64>,
 }
 
 impl Counts {
+    fn valid(&self) -> bool {
+        self.sites.contains_key("other")
+            && self
+                .sites
+                .keys()
+                .all(|name| name == "other" || LIMITED_HOSTS.contains(&name.as_str()))
+            && self
+                .sites
+                .values()
+                .copied()
+                .try_fold(0_u64, u64::checked_add)
+                == Some(self.all)
+    }
+
     fn project(&self, totals: &Totals) -> Option<Self> {
         let mut sites = self.sites.clone();
         let mut other = totals.all;
         for (name, value) in &mut sites {
-            if *name != "other" {
-                *value = totals.hosts.get(*name).copied().unwrap_or_default();
+            if name != "other" {
+                *value = totals.hosts.get(name).copied().unwrap_or_default();
                 other = other.checked_sub(*value)?;
             }
         }
-        sites.insert("other", other);
+        sites.insert("other".into(), other);
         Some(Self {
             all: totals.all,
             sites,
@@ -33,8 +48,8 @@ impl Counts {
     }
 }
 
-#[derive(Clone, Serialize)]
-pub(crate) struct Sample {
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Sample {
     instance_id: String,
     generation: u64,
     sample_seq: u64,
@@ -44,7 +59,7 @@ pub(crate) struct Sample {
     pending_import: bool,
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct Receipt {
     generation: u64,
     sequence: u64,
@@ -52,10 +67,106 @@ pub(crate) struct Receipt {
     pub(crate) last_second: i64,
 }
 
+/// A receipt belongs to the first batch covering this exact sample. Keep it
+/// with the sample when a restart fences that writer and resets the sequence.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Anchor {
+    #[serde(flatten)]
+    sample: Sample,
+    durable: Receipt,
+}
+
+impl Anchor {
+    fn valid_for(&self, head: &Checkpoint) -> bool {
+        let Self { sample, durable } = self;
+        sample.instance_id == head.instance_id
+            && sample.sampled_at_s > 0
+            && sample.sampled_at_s.rem_euclid(3600) == 0
+            && sample.generation > 0
+            && sample.sample_seq > 0
+            && sample.pending_import == (head.origin == Origin::RedisPending)
+            && durable.generation == sample.generation
+            && durable.sequence > 0
+            && durable.through_sample_seq >= sample.sample_seq
+            && durable.last_second >= sample.sampled_at_s
+            && durable.last_second <= head.last_second
+            && (durable.generation, durable.sequence) <= (head.generation, head.sequence)
+            && sample.process.valid()
+            && sample.process.all <= head.totals.all
+            && sample.lifetime.as_ref().is_none_or(|counts| {
+                counts.valid()
+                    && counts.all <= head.totals.all
+                    && counts.all >= sample.process.all
+                    && counts.sites.keys().eq(sample.process.sites.keys())
+            })
+    }
+
+    fn follows(&self, previous: &Self) -> bool {
+        if self.sample.sampled_at_s <= previous.sample.sampled_at_s {
+            return false;
+        }
+        if self.sample.generation != previous.sample.generation {
+            return self.sample.generation > previous.sample.generation;
+        }
+        if self.sample.sample_seq <= previous.sample.sample_seq {
+            return false;
+        }
+        // A batch may cover several anchors, all with the exact same receipt.
+        self.durable == previous.durable
+            || (self.durable.sequence > previous.durable.sequence
+                && self.sample.sample_seq > previous.durable.through_sample_seq
+                && self.sample.sampled_at_s > previous.durable.last_second)
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(transparent)]
+pub(crate) struct Anchors(Arc<VecDeque<Anchor>>);
+
+impl Anchors {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn seconds(&self) -> Vec<i64> {
+        self.0.iter().map(|a| a.sample.sampled_at_s).collect()
+    }
+
+    fn push(&mut self, anchor: Anchor) {
+        let entries = Arc::make_mut(&mut self.0);
+        if entries.len() == ANCHOR_CAPACITY {
+            entries.pop_front();
+        }
+        entries.push_back(anchor);
+    }
+
+    /// Check the stored evidence against the checkpoint before serving it.
+    pub(crate) fn valid_for(&self, head: &Checkpoint) -> bool {
+        self.0.len() <= ANCHOR_CAPACITY
+            && self.0.iter().all(|anchor| anchor.valid_for(head))
+            && self
+                .0
+                .iter()
+                .zip(self.0.iter().skip(1))
+                .all(|(a, b)| b.follows(a))
+    }
+}
+
+/// Carried by the writer until commit or verification succeeds. Never read
+/// the current sampler to reconstruct a receipt for an older batch.
+pub(super) struct Confirmation {
+    origin: Origin,
+    anchors: Anchors,
+    receipt: Receipt,
+}
+
 #[derive(Clone, Serialize)]
 pub(crate) struct Observation {
     sample: Option<Sample>,
-    anchors: VecDeque<Sample>,
+    anchors: Anchors,
+    #[serde(skip)]
+    pending: VecDeque<Sample>,
     pub(crate) durable: Option<Receipt>,
     #[serde(skip)]
     pub(crate) process: Counts,
@@ -64,18 +175,19 @@ pub(crate) struct Observation {
 }
 
 impl Observation {
-    pub(super) fn new(hosts: &[String]) -> Self {
+    pub(super) fn new(hosts: &[String], anchors: Anchors) -> Self {
         let mut process = Counts::default();
         for host in LIMITED_HOSTS {
             if hosts.iter().any(|h| h == host) {
-                process.sites.insert(host, 0);
+                process.sites.insert(host.to_owned(), 0);
             }
         }
-        process.sites.insert("other", 0);
+        process.sites.insert("other".into(), 0);
         Self {
             process,
             sample: None,
-            anchors: VecDeque::new(),
+            anchors,
+            pending: VecDeque::new(),
             durable: None,
             sequence: 0,
         }
@@ -84,7 +196,9 @@ impl Observation {
     pub(super) fn imported(&mut self) {
         // Do not relabel a pre-import sample with post-import history.
         self.sample = None;
-        self.anchors.clear();
+        self.pending.clear();
+        self.anchors = Anchors::default();
+        self.durable = None;
     }
 
     pub(super) fn observe(&mut self, head: &Checkpoint, delta: &Totals) {
@@ -99,7 +213,7 @@ impl Observation {
             *self
                 .process
                 .sites
-                .get_mut(site)
+                .get_mut(&site)
                 .expect("same site projection") += count;
         }
         let sample = Sample {
@@ -112,71 +226,135 @@ impl Observation {
             pending_import: head.origin == Origin::RedisPending,
         };
         if head.last_second.rem_euclid(3600) == 0 {
-            if self.anchors.len() == ANCHOR_CAPACITY {
-                self.anchors.pop_front();
+            if self.pending.len() == ANCHOR_CAPACITY {
+                self.pending.pop_front();
             }
-            self.anchors.push_back(sample.clone());
+            self.pending.push_back(sample.clone());
         }
         self.sample = Some(sample);
     }
 
     // Capture while the batch is formed. The writer may lag the sampler.
-    pub(super) fn receipt(&self, head: &Checkpoint) -> Receipt {
-        Receipt {
+    pub(super) fn stage(&mut self, head: &mut Checkpoint) -> Confirmation {
+        let receipt = Receipt {
             generation: head.generation,
             sequence: head.sequence,
             through_sample_seq: self.sequence,
             last_second: head.last_second,
+        };
+        for sample in self.pending.drain(..) {
+            head.anchors.push(Anchor {
+                sample,
+                durable: receipt,
+            });
+        }
+        Confirmation {
+            origin: head.origin,
+            anchors: head.anchors.clone(),
+            receipt,
+        }
+    }
+
+    pub(super) fn confirm(&mut self, origin: Origin, written: Confirmation) {
+        // Redis may have completed while a pre-import batch was in flight.
+        if written.origin == origin {
+            self.anchors = written.anchors;
+            self.durable = Some(written.receipt);
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        ANCHOR_CAPACITY, BTreeMap, Checkpoint, LIMITED_HOSTS, Observation, Origin, Totals,
-    };
-    #[test]
-    fn same_batch_history_process_and_acknowledgement_are_distinct() {
-        let site = LIMITED_HOSTS[0];
-        let mut view = Observation::new(&[site.into(), "unlisted".into()]);
-        let mut head = Checkpoint {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use super::{ANCHOR_CAPACITY, Anchors, Checkpoint, LIMITED_HOSTS, Observation, Origin, Totals};
+
+    fn checkpoint() -> Checkpoint {
+        Checkpoint {
             instance_id: "node".into(),
             generation: 3,
             sequence: 1,
-            origin: Origin::RedisPending,
+            origin: Origin::Local,
+            anchors: Anchors::default(),
             totals: Totals {
                 all: 90,
                 ..Default::default()
             },
             last_second: 3600,
-        };
+        }
+    }
+
+    #[test]
+    fn same_batch_history_process_and_acknowledgement_are_distinct() {
+        let site = LIMITED_HOSTS[0];
+        let mut view = Observation::new(&[site.into(), "unlisted".into()], Anchors::default());
+        let mut head = checkpoint();
+        head.origin = Origin::RedisPending;
         let delta = Totals {
             all: 10,
             hosts: BTreeMap::from([(site.into(), 7), ("unlisted".into(), 2)]),
         };
         head.totals.add(&delta).unwrap();
         view.observe(&head, &delta);
-        let receipt = view.receipt(&head);
-        assert!(view.anchors[0].pending_import);
+        let stale = view.stage(&mut head);
+        assert!(head.anchors.0[0].sample.pending_import);
+        assert!(view.anchors.is_empty());
         view.imported();
-        assert!(view.sample.is_none() && view.anchors.is_empty());
         head.origin = Origin::Redis;
         head.totals.all += 500;
+        head.anchors = Anchors::default();
+        view.confirm(head.origin, stale);
+        assert!(view.sample.is_none() && view.anchors.is_empty() && view.durable.is_none());
         for hour in 2..=ANCHOR_CAPACITY + 3 {
             head.last_second = hour as i64 * 3600;
             head.totals.add(&delta).unwrap();
             view.observe(&head, &delta);
         }
+        head.sequence += 1;
+        let written = view.stage(&mut head);
         head.last_second += 3601;
         view.observe(&head, &Totals::default());
-        view.durable = Some(receipt);
-        assert_eq!(view.anchors.len(), ANCHOR_CAPACITY);
-        assert_eq!(view.anchors.front().unwrap().sampled_at_s, 4 * 3600);
-        let last = view.anchors.back().unwrap();
-        assert_eq!(last.lifetime.as_ref().unwrap().all - last.process.all, 590);
-        assert_eq!(last.process.sites["other"], 3 * last.sample_seq);
-        assert_eq!(view.durable.unwrap().through_sample_seq, 1);
-        assert!(view.durable.unwrap().last_second < last.sampled_at_s);
+        view.confirm(head.origin, written);
+        assert_eq!(view.anchors.0.len(), ANCHOR_CAPACITY);
+        assert_eq!(view.anchors.0[0].sample.sampled_at_s, 4 * 3600);
+        let last = view.anchors.0.back().unwrap();
+        let sample = &last.sample;
+        assert_eq!(
+            sample.lifetime.as_ref().unwrap().all - sample.process.all,
+            590
+        );
+        assert_eq!(sample.process.sites["other"], 3 * sample.sample_seq);
+        assert_eq!(last.durable.through_sample_seq, sample.sample_seq);
+        assert_eq!(view.durable.unwrap().last_second, sample.sampled_at_s);
+        assert!(view.anchors.valid_for(&head));
+    }
+
+    #[test]
+    fn reject_uncovered_mismatched_or_unordered_anchor_evidence() {
+        let mut head = checkpoint();
+        let mut view = Observation::new(&[], Anchors::default());
+        for t in [3600, 7200] {
+            head.last_second = t;
+            view.observe(&head, &Totals::default());
+        }
+        view.stage(&mut head);
+        assert!(head.anchors.valid_for(&head));
+        let reject = |change: fn(&mut super::Anchor)| {
+            let mut bad = head.anchors.clone();
+            change(&mut Arc::make_mut(&mut bad.0)[1]);
+            assert!(!bad.valid_for(&head));
+        };
+        reject(|a| a.sample.instance_id.push('x'));
+        reject(|a| a.sample.sampled_at_s = 3600);
+        reject(|a| a.sample.sampled_at_s -= 1);
+        reject(|a| a.durable.sequence += 1);
+        reject(|a| a.durable.generation -= 1);
+        reject(|a| a.durable.last_second -= 1);
+        reject(|a| a.durable.through_sample_seq -= 1);
+        reject(|a| a.durable.through_sample_seq += 1);
+        reject(|a| a.sample.process.all += 1);
+        reject(|a| a.sample.pending_import = true);
     }
 }

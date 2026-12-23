@@ -64,7 +64,8 @@ fn header(db: &Database) -> Result<Header, StoreError> {
         record.schema == SCHEMA
             && !record.head.instance_id.is_empty()
             && record.head.last_second >= 0
-            && record.rows <= SLOTS as u64,
+            && record.rows <= SLOTS as u64
+            && record.head.anchors.valid_for(&record.head),
         CorruptSnafu
     );
     Ok(record)
@@ -101,6 +102,7 @@ fn initialize(dir: &Path, path: &Path, redis: bool) -> Result<(), StoreError> {
         .db()?;
     let head = Checkpoint {
         instance_id: format!("{:032x}", rand::random::<u128>()),
+        anchors: Default::default(),
         generation: 0,
         sequence: 0,
         last_second: 0,
@@ -238,6 +240,7 @@ pub(crate) fn maintenance(dir: &Path, command: StatsCommand) -> Result<(), Store
             ensure!(totals.includes(&record.head.totals), ConflictSnafu);
             record.head.totals = totals;
             record.head.origin = Origin::Json;
+            record.head.anchors = Default::default();
             advance(store.db()?, &mut record)
         }
     }
@@ -302,6 +305,7 @@ impl StatsStore for Store {
             return Ok(());
         }
         let head = &batch.head;
+        ensure!(head.anchors.valid_for(head), ConflictSnafu);
         let cutoff = head.last_second - SLOTS;
         ensure!(
             batch
