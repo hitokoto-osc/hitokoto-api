@@ -7,6 +7,7 @@ use unicode_width::{UnicodeWidthChar as _, UnicodeWidthStr as _};
 use super::artwork::{self, Depth, Image};
 use super::capabilities::Layout;
 use super::welcome::Welcome;
+use crate::http::paths;
 use crate::index::Integrity;
 
 fn local(addr: SocketAddr) -> SocketAddr {
@@ -180,12 +181,12 @@ pub(super) fn frame(w: &Welcome, layout: Layout) -> String {
             }
         }
         card.field("Listen", &url);
-        let health = format!("http://{}/ping", local(addr));
+        let health = format!("http://{}{}", local(addr), paths::PING);
         if layout.wide {
-            card.field("Health", &format!("{health}  /  GET /status"));
+            card.field("Health", &format!("{health}  /  GET {}", paths::STATUS));
         } else {
             card.field("Health", &health);
-            card.field("GET", "/status");
+            card.field("GET", paths::STATUS);
         }
     }
     let integrity = match w.integrity {

@@ -9,7 +9,7 @@ use super::routes::AppState;
 use crate::snapshot::Reader;
 
 pub(super) fn router() -> Router<AppState> {
-    Router::new().route("/", routing::any(sentence))
+    Router::new().route(super::paths::SENTENCE, routing::any(sentence))
 }
 
 async fn sentence(

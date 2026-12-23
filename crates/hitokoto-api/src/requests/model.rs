@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 
+use super::observation::Anchors;
+
 pub(crate) const SLOTS: i64 = 25 * 3600 + 120;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
@@ -49,6 +51,8 @@ pub(crate) struct Checkpoint {
     pub(crate) generation: u64,
     pub(crate) sequence: u64,
     pub(crate) origin: Origin,
+    #[serde(default, skip_serializing_if = "Anchors::is_empty")]
+    pub(crate) anchors: Anchors,
     pub(crate) totals: Totals,
     pub(crate) last_second: i64,
 }

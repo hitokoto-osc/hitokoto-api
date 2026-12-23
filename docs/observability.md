@@ -84,15 +84,32 @@ with coverage, `pending_import`, `system_sampled_at_s`, `sample`, `anchors` and
 Each accounting sample pairs `lifetime` and `process` counts (`all` and
 disjoint `sites`) from the same drain. A null sample means no observation is
 ready. A null lifetime means historical host totals could not be reconciled.
-The last two observed UTC hour boundaries are kept in memory. Gaps, restarts
-and longer outages require separate reconciliation. Archive the evidence
-outside the node before using it for migration.
+`anchors` holds up to **12 observed UTC hour boundaries**, oldest first.
+The sampler records only ticks on the hour while management is enabled.
+A skipped tick, downtime or a partial second rounded up at shutdown cannot
+supply an anchor. Twelve entries can span more than twelve hours. Check the
+timestamps for gaps before using a series as continuous evidence.
+
+Each anchor keeps the original sample fields and adds a nested `durable`
+receipt from the first storage batch that covered it. The batch commits the
+anchor, receipt, checkpoint and changed seconds together in redb. Only a
+successful commit or verified write publishes an anchor. Restarting preserves
+its instance, writer generation, counters and receipt, even though the new
+process starts with a fresh generation and zero process counts. Existing
+databases without anchors start with an empty list. A completed Redis import
+or explicit JSON import clears evidence from the previous baseline.
+
+Archive these records outside the node. They preserve cutover evidence
+across a six-hour polling outage when the node observes the boundaries.
+They cannot fill gaps in the underlying metrics.
 
 Match the configured node, `instance_id`, `generation`, `sample_seq` and
-`sampled_at_s`. Require complete coverage, no pending import, and a non-null
-`durable` receipt for the same generation whose `through_sample_seq` and
-`last_second` cover the sample. The receipt's `sequence` is the storage batch
-number. Publication can lag a confirmed write by one sampling tick.
+`sampled_at_s`. Use the top-level `durable` for the live sample and the
+individual `anchors[].durable` for historical samples. Require complete
+coverage, a non-null lifetime, no pending import and a receipt for the same
+generation with `through_sample_seq >= sample_seq` and
+`last_second >= sampled_at_s`. The receipt's `sequence` is the storage batch
+number. A live sample can be newer than the last confirmed write.
 
 ## Sample server spans
 

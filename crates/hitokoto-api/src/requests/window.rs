@@ -4,15 +4,11 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::model::{SLOTS, Totals};
+use crate::site::SiteKey;
 
-pub(super) const LIMITED_HOSTS: [&str; 6] = [
-    "v1.hitokoto.cn",
-    "international.v1.hitokoto.cn",
-    "api.a632079.me",
-    "legacy.api.a632079.me",
-    "api.hitokoto.cn",
-    "sslapi.hitokoto.cn",
-];
+#[cfg(test)]
+#[path = "window_tests.rs"]
+mod tests;
 
 #[derive(Serialize)]
 struct Series {
@@ -57,6 +53,11 @@ impl Summary {
     }
 
     #[cfg(test)]
+    pub(crate) fn past_day(&self) -> (u64, u64) {
+        (self.counts.all.past_day, self.coverage.all.past_day)
+    }
+
+    #[cfg(test)]
     pub(crate) fn total(&self) -> u64 {
         self.counts
             .all
@@ -96,7 +97,7 @@ impl History {
     pub(super) fn new(hosts: &[String]) -> Self {
         let hosts: Vec<_> = hosts
             .iter()
-            .filter(|host| LIMITED_HOSTS.contains(&host.as_str()))
+            .filter(|host| SiteKey::from_host(host).is_some())
             .cloned()
             .collect();
         Self {

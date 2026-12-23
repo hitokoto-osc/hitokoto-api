@@ -33,6 +33,7 @@ mod logging;
 mod reporting;
 mod requests;
 mod sentence_bundle;
+mod site;
 mod snapshot;
 mod storage;
 

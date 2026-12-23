@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from support import HOST, ApiTest, port, read, serving
+from support import HOST, REDIS_HISTORY_QUERY, REQUESTS_JSON, ApiTest, port, read, serving
 
 
 class Runtime(ApiTest):
@@ -91,7 +91,7 @@ class Runtime(ApiTest):
         self.assertEqual(self.host_total(), 30)
 
     def test_export_and_history(self):
-        path = self.root / "requests.json"
+        path = self.root / REQUESTS_JSON
         path.write_text(json.dumps({"all": 400, "hosts": {HOST: 70}}))
         self.start()
         self.check_exit(1, "--export-requests")
@@ -147,8 +147,7 @@ class Runtime(ApiTest):
         class Redis(socketserver.StreamRequestHandler):
             def handle(self):
                 self.connection.settimeout(5)
-                expected = b"*3\r\n$4\r\nMGET\r\n$14\r\ncache:requests\r\n$20\r\ncache:requests:hosts\r\n"
-                if self.rfile.read(len(expected)) == expected:
+                if self.rfile.read(len(REDIS_HISTORY_QUERY)) == REDIS_HISTORY_QUERY:
                     reads.append(True)
                     hosts = json.dumps({HOST: 85}).encode()
                     self.wfile.write(

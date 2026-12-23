@@ -5,6 +5,7 @@ use serde::Deserialize;
 use super::source::ConfigError;
 use super::values;
 use crate::sentence_bundle::IntegrityMode;
+use crate::site::SiteKey;
 
 /// Hitokoto API configuration for config.yml.
 #[derive(Deserialize, Default)]
@@ -58,15 +59,7 @@ impl Default for Requests {
     fn default() -> Self {
         Self {
             save_interval_ms: 10_000,
-            hosts: [
-                "v1.hitokoto.cn",
-                "international.v1.hitokoto.cn",
-                "api.a632079.me",
-                "api.hitokoto.cn",
-                "sslapi.hitokoto.cn",
-            ]
-            .map(String::from)
-            .into(),
+            hosts: SiteKey::default_hosts(),
         }
     }
 }

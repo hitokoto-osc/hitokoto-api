@@ -97,7 +97,10 @@ The [HTTP tests](../../tests/test_http.py) compare responses with
 [recorded snapshots](../../tests/fixtures/responses.json).
 [Runtime checks](../../tests/test_runtime.py) and [sync tests](../../tests/test_sync.py)
 use temporary data directories, loopback servers and bundled data.
-The executable tests use only the Python standard library.
+The executable tests use only the Python standard library. The
+[snapshot checks](../../tests/test_anchors.py) also invoke Cargo to create
+temporary redb fixtures with a test-only clock. They exercise the selected
+binary without changing the system clock.
 
 ## Maintain the configuration schema
 

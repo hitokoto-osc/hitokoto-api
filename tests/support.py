@@ -17,6 +17,11 @@ OLD = FIXTURES / "bundle/v1.0.0"
 NEW = FIXTURES / "bundle/v1.0.1"
 BINARY = Path(os.environ["HITOKOTO_TEST_BINARY"]).resolve(strict=True)
 HOST = "v1.hitokoto.cn"
+OTHER_SITE = "other"
+SNAPSHOT = "/snapshot"
+REQUESTS_JSON = "requests.json"
+REQUESTS_DB = "requests.redb"
+REDIS_HISTORY_QUERY = b"*3\r\n$4\r\nMGET\r\n$14\r\ncache:requests\r\n$20\r\ncache:requests:hosts\r\n"
 
 
 def read(path):

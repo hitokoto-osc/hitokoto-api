@@ -6,84 +6,123 @@ use std::panic::Location;
 use std::pin::pin;
 
 use sentry::protocol::{Frame, Stacktrace};
+use strum::{AsRefStr, VariantArray};
 
 const DEPTH: usize = 8;
 
-macro_rules! files {
-    ($($id:ident => $path:literal),+ $(,)?) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        enum File { $($id),+ }
-
-        impl File {
-            fn path(self) -> &'static str {
-                match self { $(Self::$id => $path),+ }
-            }
-
-            fn parse(path: &str) -> Option<Self> {
-                let normalize = |b| if b == b'\\' { b'/' } else { b };
-                for root in ["crates/hitokoto-api/src/", concat!(env!("CARGO_MANIFEST_DIR"), "/src/")] {
-                    let Some((prefix, rest)) = path.split_at_checked(root.len()) else {continue};
-                    if prefix.bytes().map(normalize).eq(root.bytes().map(normalize)) {
-                        return [$(Self::$id),+].into_iter().find(|f| rest.bytes().map(normalize).eq(f.path().bytes()));
-                    }
-                }
-                None
-            }
-        }
-    };
-}
-
-files! {
-    Bootstrap => "bootstrap.rs", Logging => "logging.rs", Index => "index.rs",
-    Bundle => "sentence_bundle.rs", Directory => "directory.rs",
-    Middleware => "http/middleware.rs", Sentence => "http/sentence.rs",
-    Status => "http/status.rs", Ping => "http/ping.rs", Debug => "http/debug.rs",
-    Favicon => "http/favicon.rs", Query => "http/query.rs", Response => "http/response.rs",
-    Error => "http/error.rs", Routes => "http/routes.rs",
-    Accounting => "requests/service.rs", Model => "requests/model.rs",
-    Window => "requests/window.rs", Observation => "requests/observation.rs",
-    Sync => "snapshot/service.rs", Disk => "snapshot/disk.rs", Mirror => "snapshot/mirror.rs",
-    Reader => "snapshot/reader.rs", Storage => "storage/db.rs", Migration => "storage/migration.rs",
-    Banner => "banner/welcome.rs", Render => "banner/render.rs",
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Site {
-    Run,
-    Bind,
-    Serve,
-    Sync,
-    Writer,
-    Sampler,
-    Persist,
-    Count,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, AsRefStr, VariantArray)]
+enum File {
+    #[strum(serialize = "bootstrap.rs")]
+    Bootstrap,
+    #[strum(serialize = "logging.rs")]
+    Logging,
+    #[strum(serialize = "index.rs")]
+    Index,
+    #[strum(serialize = "sentence_bundle.rs")]
+    Bundle,
+    #[strum(serialize = "directory.rs")]
+    Directory,
+    #[strum(serialize = "http/middleware.rs")]
+    Middleware,
+    #[strum(serialize = "http/sentence.rs")]
     Sentence,
+    #[strum(serialize = "http/status.rs")]
     Status,
+    #[strum(serialize = "http/ping.rs")]
     Ping,
+    #[strum(serialize = "http/debug.rs")]
     Debug,
+    #[strum(serialize = "http/favicon.rs")]
     Favicon,
-    Serialize,
+    #[strum(serialize = "http/query.rs")]
+    Query,
+    #[strum(serialize = "http/response.rs")]
+    Response,
+    #[strum(serialize = "http/error.rs")]
+    Error,
+    #[strum(serialize = "http/routes.rs")]
+    Routes,
+    #[strum(serialize = "requests/service.rs")]
+    Accounting,
+    #[strum(serialize = "requests/model.rs")]
+    Model,
+    #[strum(serialize = "requests/window.rs")]
+    Window,
+    #[strum(serialize = "requests/observation.rs")]
+    Observation,
+    #[strum(serialize = "snapshot/service.rs")]
+    Sync,
+    #[strum(serialize = "snapshot/disk.rs")]
+    Disk,
+    #[strum(serialize = "snapshot/mirror.rs")]
+    Mirror,
+    #[strum(serialize = "snapshot/reader.rs")]
+    Reader,
+    #[strum(serialize = "storage/db.rs")]
+    Storage,
+    #[strum(serialize = "storage/migration.rs")]
+    Migration,
+    #[strum(serialize = "banner/welcome.rs")]
+    Banner,
+    #[strum(serialize = "banner/render.rs")]
+    Render,
 }
 
-impl Site {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Run => "bootstrap::run",
-            Self::Bind => "bootstrap::App::bind",
-            Self::Serve => "bootstrap::App::serve",
-            Self::Sync => "snapshot::SyncService::run",
-            Self::Sampler => "http::status::Sampler::run",
-            Self::Writer => "requests::Service::run",
-            Self::Persist => "requests::service::persist",
-            Self::Count => "http::middleware::count",
-            Self::Sentence => "http::sentence::sentence",
-            Self::Status => "http::status::status",
-            Self::Ping => "http::ping::ping",
-            Self::Debug => "http::debug::test",
-            Self::Favicon => "http::favicon",
-            Self::Serialize => "http::response::JsonResponse::into_response",
+impl File {
+    fn parse(path: &str) -> Option<Self> {
+        let normalize = |b| if b == b'\\' { b'/' } else { b };
+        for root in [
+            "crates/hitokoto-api/src/",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/src/"),
+        ] {
+            let Some((prefix, rest)) = path.split_at_checked(root.len()) else {
+                continue;
+            };
+            if prefix
+                .bytes()
+                .map(normalize)
+                .eq(root.bytes().map(normalize))
+            {
+                return Self::VARIANTS
+                    .iter()
+                    .copied()
+                    .find(|file| rest.bytes().map(normalize).eq(file.as_ref().bytes()));
+            }
         }
+        None
     }
+}
+
+#[derive(Clone, Copy, Debug, AsRefStr)]
+pub(crate) enum Site {
+    #[strum(serialize = "bootstrap::run")]
+    Run,
+    #[strum(serialize = "bootstrap::App::bind")]
+    Bind,
+    #[strum(serialize = "bootstrap::App::serve")]
+    Serve,
+    #[strum(serialize = "snapshot::SyncService::run")]
+    Sync,
+    #[strum(serialize = "http::status::Sampler::run")]
+    Sampler,
+    #[strum(serialize = "requests::Service::run")]
+    Writer,
+    #[strum(serialize = "requests::service::persist")]
+    Persist,
+    #[strum(serialize = "http::middleware::count")]
+    Count,
+    #[strum(serialize = "http::sentence::sentence")]
+    Sentence,
+    #[strum(serialize = "http::status::status")]
+    Status,
+    #[strum(serialize = "http::ping::ping")]
+    Ping,
+    #[strum(serialize = "http::debug::test")]
+    Debug,
+    #[strum(serialize = "http::favicon")]
+    Favicon,
+    #[strum(serialize = "http::response::JsonResponse::into_response")]
+    Serialize,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -181,8 +220,8 @@ impl Stack {
             .flatten()
             .filter(|f| f.line > 0)
             .map(|f| Frame {
-                function: f.function.map(|s| s.name().into()),
-                filename: Some(f.file.path().into()),
+                function: f.function.map(|s| s.as_ref().into()),
+                filename: Some(f.file.as_ref().into()),
                 lineno: Some(f.line.into()),
                 in_app: Some(true),
                 ..Frame::default()

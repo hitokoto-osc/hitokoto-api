@@ -12,6 +12,7 @@ use tokio::time::{self, Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{Batch, Checkpoint, Origin, Overflow, SLOTS, StatsStore, Totals};
+use super::observation::Confirmation;
 use super::window::{History, Summary};
 use crate::config::Requests;
 
@@ -94,7 +95,9 @@ impl Accounting {
         self.head.totals.add(&delta)?;
         self.history.observe(second, &delta);
         self.head.last_second = second;
-        if let Some(view) = &mut self.observation {
+        // Shutdown rounds up a partial second for cumulative accounting.
+        // It cannot attest that we actually sampled the next UTC boundary.
+        if !final_flush && let Some(view) = &mut self.observation {
             view.observe(&self.head, &delta);
         }
         self.dirty.insert(second, delta);
@@ -119,13 +122,29 @@ impl Accounting {
         Arc::new(result)
     }
 
-    fn batch(&mut self) -> Result<Batch, Overflow> {
+    fn imported(&mut self, totals: &Totals) -> Result<(), Overflow> {
+        self.head.totals.add(totals)?;
+        self.head.origin = Origin::Redis;
+        self.head.anchors = Default::default();
+        if let Some(view) = &mut self.observation {
+            view.imported();
+        }
+        self.changed = true;
+        Ok(())
+    }
+
+    fn batch(&mut self) -> Result<(Batch, Option<Confirmation>), Overflow> {
         self.changed = false;
         self.head.sequence = self.head.sequence.checked_add(1).ok_or(Overflow)?;
-        Ok(Batch {
+        let confirmation = self
+            .observation
+            .as_mut()
+            .map(|view| view.stage(&mut self.head));
+        let batch = Batch {
             head: self.head.clone(),
             buckets: std::mem::take(&mut self.dirty),
-        })
+        };
+        Ok((batch, confirmation))
     }
 }
 
@@ -172,7 +191,10 @@ impl<S: StatsStore> Service<S> {
     }
 
     pub(crate) fn enable_observation(&mut self, hosts: &[String]) {
-        self.accounting.observation = Some(super::Observation::new(hosts));
+        self.accounting.observation = Some(super::Observation::new(
+            hosts,
+            self.accounting.head.anchors.clone(),
+        ));
         self.summary
             .send_replace(self.accounting.summary(Utc::now().timestamp()));
     }
@@ -212,10 +234,7 @@ impl<S: StatsStore> Service<S> {
                 result = &mut migration, if pending => {
                     pending = false;
                     if let Some(imported) = result {
-                        accounting.head.totals.add(&imported).context(CapacitySnafu)?;
-                        accounting.head.origin = Origin::Redis;
-                        if let Some(view) = &mut accounting.observation { view.imported(); }
-                        accounting.changed = true;
+                        accounting.imported(&imported).context(CapacitySnafu)?;
                         due = true;
                         summary.send_replace(accounting.summary(Utc::now().timestamp()));
                     } else {
@@ -228,10 +247,11 @@ impl<S: StatsStore> Service<S> {
                     summary.send_replace(accounting.summary(second));
                 }
                 Some(result) = writer.join_next() => {
-                    let (store, receipt) = result.context(TaskSnafu)??;
+                    let (store, confirmation) = result.context(TaskSnafu)??;
                     idle = Some(store);
-                    if let Some(view) = &mut accounting.observation {
-                        view.durable = receipt;
+                    if let (Some(view), Some(written)) = (&mut accounting.observation, confirmation) {
+                        view.confirm(accounting.head.origin, written);
+                        summary.send_replace(accounting.summary(Utc::now().timestamp()));
                     }
                 },
                 _ = save.tick() => due = true,
@@ -239,16 +259,12 @@ impl<S: StatsStore> Service<S> {
             if due && let Some(store) = idle.take() {
                 due = false;
                 if accounting.changed {
-                    let batch = accounting.batch().context(CapacitySnafu)?;
-                    let receipt = accounting
-                        .observation
-                        .as_ref()
-                        .map(|v| v.receipt(&batch.head));
+                    let (batch, confirmation) = accounting.batch().context(CapacitySnafu)?;
                     let cancel = stop.clone();
                     writer.spawn(app_scope!(Persist, async move {
                         persist(store, batch, cancel)
                             .await
-                            .map(|store| (store, receipt))
+                            .map(|store| (store, confirmation))
                     }));
                 } else {
                     idle = Some(store);
@@ -264,7 +280,8 @@ impl<S: StatsStore> Service<S> {
         }
         if accounting.changed {
             let store = idle.expect("writer returned after drain");
-            persist(store, accounting.batch().context(CapacitySnafu)?, stop).await?;
+            let (batch, _) = accounting.batch().context(CapacitySnafu)?;
+            persist(store, batch, stop).await?;
         }
         Ok(())
     }

@@ -1,5 +1,7 @@
 use std::fs;
 
+use super::db::{CHECKPOINT_KEY, DATABASE_FILE, META};
+use super::migration::HISTORY_FILE;
 use super::{Store, StoreError, maintenance};
 use crate::config::StatsCommand;
 use crate::requests::{Batch, Origin, SLOTS, StatsStore, Totals};
@@ -15,10 +17,9 @@ fn expired_checkpoint_restores_only_the_baseline() {
     drop(store);
     let service =
         Service::new(Store::open(tmp.path(), false).unwrap(), Requests::default()).unwrap();
-    let data = serde_json::to_value(service.subscribe().borrow().render(true)).unwrap();
-    assert_eq!(data["all"]["total"], 3);
-    assert_eq!(data["all"]["past_day"], 0);
-    assert_eq!(data["coverage"]["all"]["past_day"], 0);
+    let summary = service.subscribe().borrow().clone();
+    assert_eq!(summary.total(), 3);
+    assert_eq!(summary.past_day(), (0, 0));
 }
 
 fn next_batch(store: &mut Store) -> Batch {
@@ -84,7 +85,7 @@ fn lease_replay_fencing_and_ambiguous_ack() {
 fn json_precedes_redis_then_reimport_is_explicit_and_absolute() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let path = dir.join("requests.json");
+    let path = dir.join(HISTORY_FILE);
     fs::write(&path, r#"{"all":100,"hosts":{"a":42},"saved_at":"v2"}"#).unwrap();
     let mut store = Store::open(dir, true).unwrap();
     let batch = next_batch(&mut store);
@@ -124,20 +125,20 @@ fn json_precedes_redis_then_reimport_is_explicit_and_absolute() {
 fn bad_source_and_damaged_store_never_reinitialize() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let path = dir.join("requests.redb");
-    fs::write(dir.join("requests.json"), b"{").unwrap();
+    let path = dir.join(DATABASE_FILE);
+    fs::write(dir.join(HISTORY_FILE), b"{").unwrap();
     assert!(Store::open(dir, false).is_err());
     assert!(!path.exists());
-    fs::write(dir.join("requests.json"), br#"{"all":20}"#).unwrap();
-    fs::write(&path, b"damaged").unwrap();
+    fs::write(dir.join(HISTORY_FILE), br#"{"all":20}"#).unwrap();
+    let corrupt = b"damaged";
+    fs::write(&path, corrupt).unwrap();
     assert!(Store::open(dir, false).is_err());
-    assert_eq!(fs::read(&path).unwrap(), b"damaged");
+    assert_eq!(fs::read(&path).unwrap(), corrupt);
 }
 
 #[test]
 fn aborted_transaction_and_corrupt_checkpoint() {
-    use redb::{Database, TableDefinition};
-    const META: TableDefinition<u8, &[u8]> = TableDefinition::new("checkpoint");
+    use redb::Database;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let mut store = Store::open(dir, false).unwrap();
@@ -145,11 +146,11 @@ fn aborted_transaction_and_corrupt_checkpoint() {
     store.commit(&batch).unwrap();
     drop(store);
     for abort in [true, false] {
-        let db = Database::open(dir.join("requests.redb")).unwrap();
+        let db = Database::open(dir.join(DATABASE_FILE)).unwrap();
         let tx = db.begin_write().unwrap();
         tx.open_table(META)
             .unwrap()
-            .insert(0, b"bad".as_slice())
+            .insert(CHECKPOINT_KEY, b"bad".as_slice())
             .unwrap();
         if abort {
             tx.abort().unwrap();

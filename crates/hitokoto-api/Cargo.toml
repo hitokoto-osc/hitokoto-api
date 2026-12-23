@@ -49,6 +49,7 @@ serde_with = { version = "3.25", default-features = false, features = ["alloc"] 
 smallvec = "1.16.6"
 sha2 = "0.11"
 snafu = "0.9.2"
+strum = { version = "0.28", features = ["derive"] }
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 tempfile = "3"
 terminal_size = "0.4.4"

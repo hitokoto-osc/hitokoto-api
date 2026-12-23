@@ -11,6 +11,7 @@ use sentry::protocol::Envelope;
 
 use super::{Limits, Reporter, Settings};
 use crate::reporting::event::{Kind, PanicSite, Report};
+use crate::reporting::settings::{Environment, TEST_DSN};
 use crate::reporting::stack::Stack;
 use crate::reporting::worker::Control;
 
@@ -42,7 +43,7 @@ fn respects_receiver_backoff() {
     for (status, key, value) in [
         (200, "x-sentry-rate-limits", "30:error:project"),
         (429, "retry-after", "60"),
-        (429, "other", ""),
+        (429, "x-unrelated", ""),
     ] {
         let mut limits = Limits::default();
         let mut headers = reqwest::header::HeaderMap::new();
@@ -56,7 +57,7 @@ fn respects_receiver_backoff() {
 fn loopback_receives_only_the_approved_error() {
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let endpoint = format!("http://{}/api/42/envelope/", listener.local_addr().unwrap());
-    let settings = Settings::parse("https://public@example.invalid/42", Some("staging"), None)
+    let settings = Settings::parse(TEST_DSN, Some(Environment::Staging.into_str()), None)
         .unwrap()
         .unwrap();
     let reporter = Reporter::connect(

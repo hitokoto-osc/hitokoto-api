@@ -148,7 +148,7 @@ pub(super) fn sample(req: &Request, rate: f64) -> Option<Sample> {
         http.route = Empty,
         http.response.status_code = Empty,
         error.type = Empty,
-        hitokoto.route = Route::from_request(req).label()
+        hitokoto.route = Route::from_request(req).into_str()
     );
     if let Some(path) = req.extensions().get::<MatchedPath>() {
         span.record("http.route", path.as_str());

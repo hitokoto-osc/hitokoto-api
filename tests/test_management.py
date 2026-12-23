@@ -6,7 +6,7 @@ import socket
 import subprocess
 import time
 
-from support import ApiTest, HOST, port
+from support import HOST, OTHER_SITE, SNAPSHOT, ApiTest, port
 
 
 class Management(ApiTest):
@@ -22,7 +22,7 @@ class Management(ApiTest):
                 self.assertEqual(reply.headers.get_all("Allow"), ["GET"])
             if expected == 200:
                 self.assertEqual(reply.headers["Cache-Control"], "no-store")
-                if path == "/snapshot":
+                if path == SNAPSHOT:
                     self.assertEqual(reply.headers["Content-Type"], "application/json")
                 if path == "/metrics":
                     self.assertEqual(reply.headers["Vary"], "Accept")
@@ -31,7 +31,7 @@ class Management(ApiTest):
             conn.close()
 
     def snapshot(self):
-        return json.loads(self.admin("/snapshot")[1])
+        return json.loads(self.admin(SNAPSHOT)[1])
 
     def test_embedded_favicon_uses_business_middleware(self):
         self.private = port()
@@ -73,7 +73,7 @@ class Management(ApiTest):
         with self.assertRaises(ConnectionRefusedError):
             self.snapshot()
         self.request("/metrics", 404)
-        self.request("/snapshot", 404)
+        self.request(SNAPSHOT, 404)
 
     def test_server_id_consistency_and_fallback(self):
         for configured, expected in [
@@ -180,7 +180,7 @@ class Management(ApiTest):
         self.request("/", headers={"Host": HOST})
         self.request("/not-a-label", 404, headers={"Host": HOST + ":80"})
         self.request("/status", 405, method="DELETE")
-        for path in ["/metrics", "/snapshot"]:
+        for path in ["/metrics", SNAPSHOT]:
             for method in ["HEAD", "POST", "DELETE", "OPTIONS"]:
                 self.admin(path, 405, method)
         self.admin("/ping", 404)
@@ -198,7 +198,7 @@ class Management(ApiTest):
         self.assertIn("coverage", snap["requests"])
         self.assertNotIn("total", snap["requests"]["coverage"]["all"])
         self.assertNotIn("five_minutes_map", snap["requests"]["coverage"]["hosts"][HOST])
-        self.assertEqual(snap["sample"]["process"], {"all": 4, "sites": {HOST: 1, "other": 3}})
+        self.assertEqual(snap["sample"]["process"], {"all": 4, "sites": {HOST: 1, OTHER_SITE: 3}})
         self.assertEqual(snap["sample"]["process"], snap["sample"]["lifetime"])
         self.assertLessEqual(snap["durable"]["through_sample_seq"], snap["sample"]["sample_seq"])
         for _ in range(10):
@@ -210,7 +210,7 @@ class Management(ApiTest):
         self.assertNotIn("not-a-label", data)
         self.assertIn('hitokoto_http_requests_total{route="unknown",code_class="4xx"} 1', data)
         self.assertIn('hitokoto_http_requests_total{route="status",code_class="4xx"} 1', data)
-        self.assertIn('hitokoto_site_requests_total{site="other"} 3', data)
+        self.assertIn(f'hitokoto_site_requests_total{{site="{OTHER_SITE}"}} 3', data)
         self.assertIn('hitokoto_http_request_duration_seconds_count{route="sentence"} 1', data)
         content, data = self.admin("/metrics", accept="application/openmetrics-text;version=1.0.0")
         self.assertIn("application/openmetrics-text", content)

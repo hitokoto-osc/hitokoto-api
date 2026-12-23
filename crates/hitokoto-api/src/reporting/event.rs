@@ -4,12 +4,16 @@ use std::time::SystemTime;
 
 use axum::http::StatusCode;
 use sentry::protocol::{Event, Exception, Level};
+use strum::IntoStaticStr;
 
 use super::settings::Environment;
 use super::stack::Stack;
-use crate::http::Route;
+use crate::http::{ROUTE_LABEL, Route};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+const PANIC_KIND: &str = "panic";
+
+#[derive(Clone, Copy, PartialEq, Eq, IntoStaticStr)]
+#[strum(serialize_all = "snake_case", const_into_str)]
 pub(super) enum PanicSite {
     Sentence,
     Middleware,
@@ -17,19 +21,6 @@ pub(super) enum PanicSite {
     Bundle,
     Bootstrap,
     Unknown,
-}
-
-impl PanicSite {
-    fn code(self) -> &'static str {
-        match self {
-            Self::Sentence => "sentence",
-            Self::Middleware => "middleware",
-            Self::Statistics => "statistics",
-            Self::Bundle => "bundle",
-            Self::Bootstrap => "bootstrap",
-            Self::Unknown => "unknown",
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,7 +62,7 @@ impl Report {
         let mut event = Event {
             platform: "native".into(),
             release: Some(concat!("hitokoto-api@", env!("CARGO_PKG_VERSION")).into()),
-            environment: Some(environment.name().into()),
+            environment: Some(environment.into_str().into()),
             timestamp: self.time,
             level: if self.kind.severe() {
                 Level::Fatal
@@ -83,8 +74,8 @@ impl Report {
         let mut fingerprint: Vec<Cow<'static, str>> = vec!["hitokoto-api".into(), "v1".into()];
         let (kind, title) = match self.kind {
             Kind::Panic(site) => {
-                fingerprint.extend(["panic".into(), site.code().into()]);
-                ("panic", "Application panic")
+                fingerprint.extend([PANIC_KIND.into(), site.into_str().into()]);
+                (PANIC_KIND, "Application panic")
             }
             Kind::Stopped { subsystem, reason } => {
                 fingerprint.extend([subsystem.into(), reason.into()]);
@@ -95,11 +86,13 @@ impl Report {
                     Kind::Http(_, status) => ("http_5xx", status),
                     _ => ("serialization", StatusCode::INTERNAL_SERVER_ERROR),
                 };
-                fingerprint.extend([code.into(), route.label().into()]);
+                fingerprint.extend([code.into(), route.into_str().into()]);
                 if matches!(self.kind, Kind::Http(..)) {
                     fingerprint.push(status.as_str().to_owned().into());
                 }
-                event.tags.insert("route".into(), route.label().into());
+                event
+                    .tags
+                    .insert(ROUTE_LABEL.into(), route.into_str().into());
                 event.tags.insert("status".into(), status.as_str().into());
                 (code, "Unexpected HTTP server error")
             }

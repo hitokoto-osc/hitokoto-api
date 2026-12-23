@@ -21,8 +21,11 @@ use crate::config::StatsCommand;
 use crate::directory;
 use crate::requests::{Batch, Checkpoint, Origin, Recovery, SLOTS, StatsStore, Totals};
 
-const META: TableDefinition<u8, &[u8]> = TableDefinition::new("checkpoint");
+pub(super) const META: TableDefinition<u8, &[u8]> = TableDefinition::new("checkpoint");
 const SECONDS: TableDefinition<i64, &[u8]> = TableDefinition::new("seconds");
+pub(super) const DATABASE_FILE: &str = "requests.redb";
+const LEASE_FILE: &str = ".requests.lock";
+pub(super) const CHECKPOINT_KEY: u8 = 0;
 const CACHE: usize = 4 * 1024 * 1024;
 const SCHEMA: u32 = 1;
 
@@ -58,13 +61,14 @@ fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, StoreError> {
 fn header(db: &Database) -> Result<Header, StoreError> {
     let tx = db.begin_read().db()?;
     let table = tx.open_table(META).db()?;
-    let entry = table.get(0).db()?.ok_or(StoreError::Corrupt)?;
+    let entry = table.get(CHECKPOINT_KEY).db()?.ok_or(StoreError::Corrupt)?;
     let record: Header = decode(entry.value())?;
     ensure!(
         record.schema == SCHEMA
             && !record.head.instance_id.is_empty()
             && record.head.last_second >= 0
-            && record.rows <= SLOTS as u64,
+            && record.rows <= SLOTS as u64
+            && record.head.anchors.valid_for(&record.head),
         CorruptSnafu
     );
     Ok(record)
@@ -76,13 +80,17 @@ fn write_header(db: &Database, header: &Header) -> Result<(), StoreError> {
     tx.open_table(SECONDS).db()?;
     tx.open_table(META)
         .db()?
-        .insert(0, encode(header)?.as_slice())
+        .insert(CHECKPOINT_KEY, encode(header)?.as_slice())
         .db()?;
     tx.commit().context(UnknownSnafu)
 }
 
 fn initialize(dir: &Path, path: &Path, redis: bool) -> Result<(), StoreError> {
-    let (totals, origin) = if dir.join("requests.json").try_exists().context(FileSnafu)? {
+    let (totals, origin) = if dir
+        .join(migration::HISTORY_FILE)
+        .try_exists()
+        .context(FileSnafu)?
+    {
         (migration::read(dir)?, Origin::Json)
     } else {
         (
@@ -101,6 +109,7 @@ fn initialize(dir: &Path, path: &Path, redis: bool) -> Result<(), StoreError> {
         .db()?;
     let head = Checkpoint {
         instance_id: format!("{:032x}", rand::random::<u128>()),
+        anchors: Default::default(),
         generation: 0,
         sequence: 0,
         last_second: 0,
@@ -139,10 +148,10 @@ impl Store {
             .truncate(false)
             .write(true)
             .read(true)
-            .open(dir.join(".requests.lock"))
+            .open(dir.join(LEASE_FILE))
             .context(FileSnafu)?;
         lease.try_lock().context(LockSnafu)?;
-        let path = dir.join("requests.redb");
+        let path = dir.join(DATABASE_FILE);
         if !path.try_exists().context(FileSnafu)?
             && let Some(redis) = create
         {
@@ -238,6 +247,7 @@ pub(crate) fn maintenance(dir: &Path, command: StatsCommand) -> Result<(), Store
             ensure!(totals.includes(&record.head.totals), ConflictSnafu);
             record.head.totals = totals;
             record.head.origin = Origin::Json;
+            record.head.anchors = Default::default();
             advance(store.db()?, &mut record)
         }
     }
@@ -302,6 +312,7 @@ impl StatsStore for Store {
             return Ok(());
         }
         let head = &batch.head;
+        ensure!(head.anchors.valid_for(head), ConflictSnafu);
         let cutoff = head.last_second - SLOTS;
         ensure!(
             batch
@@ -343,7 +354,7 @@ impl StatsStore for Store {
         record.head.clone_from(head);
         tx.open_table(META)
             .db()?
-            .insert(0, encode(&record)?.as_slice())
+            .insert(CHECKPOINT_KEY, encode(&record)?.as_slice())
             .db()?;
         tx.commit().context(UnknownSnafu)
     }
