@@ -28,8 +28,6 @@ pub(crate) struct Config {
     pub(crate) sentences: Sentences,
     pub(crate) requests: Requests,
     pub(crate) redis: Redis,
-    /// Compatibility settings. The Rust service currently keeps telemetry disabled.
-    pub(crate) telemetry: Telemetry,
     #[serde(skip)]
     pub(crate) stats_command: Option<StatsCommand>,
     #[serde(skip)]
@@ -101,18 +99,6 @@ impl Default for Redis {
             password: None,
         }
     }
-}
-
-#[derive(Default, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema), schemars(deny_unknown_fields))]
-#[serde(default)]
-pub(crate) struct Telemetry {
-    #[serde(deserialize_with = "values::boolean")]
-    pub(crate) error: bool,
-    #[serde(deserialize_with = "values::boolean")]
-    pub(crate) performance: bool,
-    #[serde(deserialize_with = "values::boolean")]
-    pub(crate) debug: bool,
 }
 
 #[derive(Deserialize)]

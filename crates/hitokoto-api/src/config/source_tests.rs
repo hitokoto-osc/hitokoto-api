@@ -278,8 +278,16 @@ fn statistics_and_telemetry_defaults_and_overrides() {
     let dir = tempfile::tempdir().unwrap();
     let defaults = super::resolve(dir.path(), None, false, []).unwrap();
     assert!(!defaults.dev && defaults.redis.host.is_empty());
-    let flags = defaults.telemetry;
-    assert!(!flags.error && !flags.performance && !flags.debug);
+    std::fs::write(
+        dir.path().join("config.yml"),
+        "management: false\ntelemetry: ignored\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join(".env"),
+        "HITOKOTO_MANAGEMENT__ENABLED=true\n",
+    )
+    .unwrap();
     assert_eq!(defaults.requests.save_interval_ms, 10_000);
     let config = super::resolve(
         dir.path(),
@@ -292,7 +300,8 @@ fn statistics_and_telemetry_defaults_and_overrides() {
         ],
     )
     .unwrap();
-    assert!(config.telemetry.error && !config.telemetry.performance);
+    assert!(!super::setting_name("HITOKOTO_TELEMETRY__ERROR"));
+    assert!(!super::setting_name("hitokoto_management__port"));
     assert_eq!(config.requests.hosts, ["a", "b"]);
     assert_eq!(config.requests.save_interval_ms, 200);
     for (key, value) in [

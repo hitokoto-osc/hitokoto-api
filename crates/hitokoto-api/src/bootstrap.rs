@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::banner::Welcome;
 use crate::config::{self, Config, ConfigError, Redis};
-use crate::http::{self, Sampler};
+use crate::http::{self, Sampler, management::Management};
 use crate::logging::{self, LogError};
 use crate::requests::{Service, StatsError};
 use crate::snapshot::{Reader, SyncError, SyncService};
@@ -26,18 +26,41 @@ pub enum Error {
     #[snafu(display("logging: {source}"))]
     Logging { source: LogError },
     #[snafu(display("statistics: {source}"))]
-    Statistics { source: StoreError },
+    Statistics {
+        source: StoreError,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("statistics task: {source}"))]
-    Writer { source: StatsError<StoreError> },
+    Writer {
+        source: StatsError<StoreError>,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("bundle: {source}"))]
-    Bundle { source: SyncError },
+    Bundle {
+        source: SyncError,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("{operation} failed: {source}"))]
     Io {
         operation: &'static str,
         source: io::Error,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
     },
     #[snafu(display("supervised task failed"))]
-    Task { source: JoinError },
+    Task {
+        source: JoinError,
+        #[cfg(feature = "sentry")]
+        #[snafu(implicit)]
+        stack: crate::reporting::Failure,
+    },
     #[snafu(display("service stopped before shutdown"))]
     UnexpectedExit,
     #[snafu(display("HTTP shutdown exceeded its deadline"))]
@@ -65,27 +88,46 @@ impl Error {
 /// listeners. No listener accepts requests until all addresses are bound.
 pub fn run() -> Result<(), Error> {
     let started = Instant::now();
+    let start = chrono::Utc::now().timestamp();
+    let env = config::ObservationEnv::capture();
+    #[cfg(feature = "sentry")]
+    let reporting = crate::reporting::Settings::capture();
+    #[cfg(not(feature = "sentry"))]
+    if std::env::var_os("HITOKOTO_SENTRY__DSN").is_some_and(|dsn| !dsn.is_empty()) {
+        eprintln!("HITOKOTO_SENTRY__DSN ignored, Sentry unavailable in this build");
+    }
     let config = config::load().context(ConfigurationSnafu)?;
     if let Some(command) = config.stats_command {
         return storage::maintenance(&config.data_dir, command)
             .context(StatisticsSnafu)
             .inspect_err(|error| eprintln!("{error}"));
     }
+    let port = http::management::port(env.enabled.as_deref(), env.port.as_deref())
+        .context(ConfigurationSnafu)?;
     let addresses = config.server.addresses().context(ConfigurationSnafu)?;
     let log_path = config
         .log_path
         .as_deref()
         .expect("configuration resolves a default log path");
-    let _guard = logging::init(log_path, config.dev, config.json_logging).context(LoggingSnafu)?;
+    let guard =
+        logging::init(log_path, config.dev, config.json_logging, &env).context(LoggingSnafu)?;
     if config.sentences.reload_jitter_ms.is_some_and(|ms| ms > 0) {
         tracing::warn!("sentences.reload_jitter_ms has no effect in a single process");
     }
-    if config.telemetry.debug || config.telemetry.error || config.telemetry.performance {
-        tracing::warn!("telemetry transport unavailable, keeping telemetry disabled");
-    }
+
     if std::env::var_os("HITOKOTO_NO_UPDATE_CHECK").is_some() {
         tracing::debug!("application update checks disabled");
     }
+    #[cfg(feature = "sentry")]
+    let _reporter = reporting.and_then(|settings| {
+        let reporter = crate::reporting::Guard::start(settings);
+        if reporter.is_none() {
+            tracing::warn!("Sentry unavailable, continuing without reporting");
+        }
+        reporter
+    });
+    #[cfg(feature = "sentry")]
+    let _run = crate::reporting::enter(crate::reporting::Site::Run);
     let mut runtime = Builder::new_multi_thread();
     if config.workers != 0 {
         runtime.worker_threads(usize::from(config.workers));
@@ -98,11 +140,14 @@ pub fn run() -> Result<(), Error> {
         })
         .and_then(|runtime| {
             runtime.block_on(async {
-                let app = App::bind(&config, addresses).await?;
-                app.serve(&config, started).await
+                let app =
+                    app_scope!(Bind, App::bind(&config, addresses, port, start, &guard)).await?;
+                app_scope!(Serve, app.serve(&config, started)).await
             })
         });
     if let Err(error) = &result {
+        #[cfg(feature = "sentry")]
+        crate::reporting::stopped(error);
         tracing::error!(target: "hitokoto_api::fatal", code = error.code(), %error, "service stopped");
     }
     result
@@ -110,6 +155,7 @@ pub fn run() -> Result<(), Error> {
 
 struct App {
     listeners: Vec<TcpListener>,
+    management: Option<(TcpListener, Management)>,
     router: Router,
     sync: SyncService,
     reader: Reader,
@@ -119,7 +165,20 @@ struct App {
 }
 
 impl App {
-    async fn bind(config: &Config, addresses: Vec<&str>) -> Result<Self, Error> {
+    async fn bind(
+        config: &Config,
+        addresses: Vec<&str>,
+        port: Option<u16>,
+        start: i64,
+        _log: &logging::LogGuard,
+    ) -> Result<Self, Error> {
+        let private = if let Some(port) = port {
+            Some(Management::bind(port).await.context(IoSnafu {
+                operation: "bind loopback management listener",
+            })?)
+        } else {
+            None
+        };
         let (sync, reader) = SyncService::start(config.sentences.clone())
             .await
             .context(BundleSnafu)?;
@@ -135,24 +194,36 @@ impl App {
         let dir = config.data_dir.clone();
         let requests = config.requests.clone();
         let redis_enabled = !config.redis.host.is_empty();
-        let stats = tokio::task::spawn_blocking(move || {
-            Service::new(Store::open(&dir, redis_enabled)?, requests)
-        })
-        .await
-        .context(TaskSnafu)?
-        .context(StatisticsSnafu)?;
+        let mut stats =
+            app_blocking!(move || { Service::new(Store::open(&dir, redis_enabled)?, requests) })
+                .await
+                .context(TaskSnafu)?
+                .context(StatisticsSnafu)?;
         let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
-        let router = http::router(
+        if private.is_some() {
+            stats.enable_observation(&config.requests.hosts);
+        }
+        let status = http::StatusState::new(
             reader.clone(),
-            config.api_name.clone(),
-            config.server.compress_body,
-            config.dev,
-            stats.counters.clone(),
+            &config.api_name,
             stats.subscribe(),
             sampler.subscribe(),
         );
+        let management = private.map(|listener| (listener, Management::new(status.clone(), start)));
+        let router = http::router(
+            status,
+            config.server.compress_body,
+            config.dev,
+            http::Traffic {
+                counters: stats.counters.clone(),
+                metrics: management.as_ref().map(|(_, m)| m.metrics.clone()),
+                #[cfg(feature = "otlp")]
+                sample_rate: _log.sample_rate(),
+            },
+        );
         Ok(Self {
             listeners,
+            management,
             router,
             sync,
             reader,
@@ -182,25 +253,30 @@ impl App {
                     .await
             });
         }
+        if let Some((listener, management)) = self.management {
+            servers.spawn(management.serve(listener, stop.child_token()));
+        }
         let mut background = JoinSet::new();
         let cancel = stop.child_token();
-        background.spawn(async move {
+        background.spawn(app_scope!(Sync, async move {
             self.sync
                 .run(self.reader, cancel, due)
                 .await
                 .context(BundleSnafu)
-        });
+        }));
         let cancel = stop.child_token();
-        background.spawn(async move { self.sampler.run(cancel).await.context(TaskSnafu) });
+        background.spawn(app_scope!(Sampler, async move {
+            self.sampler.run(cancel).await.context(TaskSnafu)
+        }));
         let stats_stop = CancellationToken::new();
         let cancel = stats_stop.child_token();
         let mut writers = JoinSet::new();
-        writers.spawn(async move {
+        writers.spawn(app_scope!(Writer, async move {
             self.stats
                 .run(cancel, storage::legacy(self.redis))
                 .await
                 .context(WriterSnafu)
-        });
+        }));
         let elapsed = started.elapsed();
         tracing::info!(listeners = servers.len(), "HTTP ready");
         let signal = async {

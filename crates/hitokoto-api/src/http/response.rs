@@ -2,7 +2,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use encoding_rs::{EncoderResult, GBK};
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::query::{Encoding, Query};
 use crate::index::Payload;
@@ -46,7 +46,7 @@ fn render(
         let argument = if is_object {
             body.to_owned()
         } else {
-            json!(body).to_string()
+            quoted(body)
         };
         data = format!(";{callback}({argument});")
             .replace('\u{2028}', "\\u2028")
@@ -68,30 +68,145 @@ fn render(
         .into_response()
 }
 
-pub(super) fn object(status: StatusCode, body: Value, query: &Query) -> Response {
-    render(status, JSON, body.to_string().into(), true, query)
+fn quoted(text: &str) -> String {
+    serde_json::to_string(text).expect("serializing a string to memory cannot fail")
 }
 
-pub(super) fn sentence(row: &Payload, query: &Query) -> Response {
-    let (mime, data) = match query.encoding {
-        Encoding::Json => (JSON, row.json.clone()),
-        Encoding::Text => (TEXT, row.text.clone()),
-        Encoding::JavaScript => {
-            let text = json!(as_text(&row.text));
-            let select = json!(query.select);
-            let script = format!(
-                "(function hitokoto(){{var hitokoto={text};\
-                 var dom=document.querySelector({select});\
-                 Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;}})()"
-            );
-            (JS, script.into())
+pub(super) struct JsonResponse<T> {
+    body: T,
+    // Axum calls IntoResponse after the handler's scope has returned.
+    #[cfg(feature = "sentry")]
+    origin: Option<crate::reporting::Stack>,
+    query: Option<Query>,
+    status: StatusCode,
+}
+
+impl<T> JsonResponse<T> {
+    pub(super) fn new(body: T) -> Self {
+        Self {
+            body,
+            #[cfg(feature = "sentry")]
+            origin: crate::reporting::enabled().then(crate::reporting::Stack::current),
+            query: None,
+            status: StatusCode::OK,
         }
-    };
-    render(StatusCode::OK, mime, data, false, query)
+    }
+
+    pub(super) fn with_query(mut self, query: Query) -> Self {
+        self.query = Some(query);
+        self
+    }
+
+    pub(super) fn with_status(mut self, status: StatusCode) -> Self {
+        self.status = status;
+        self
+    }
+}
+
+impl<T: Serialize> IntoResponse for JsonResponse<T> {
+    fn into_response(self) -> Response {
+        let Ok(data) = serde_json::to_vec(&self.body) else {
+            #[cfg(feature = "sentry")]
+            if let Some(origin) = self.origin {
+                use crate::reporting::{Classification, Site};
+                return (
+                    axum::Extension(Classification::Serialization(
+                        origin.with_site(Site::Serialize),
+                    )),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                )
+                    .into_response();
+            }
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        if let Some(query) = self.query {
+            render(self.status, JSON, data.into(), true, &query)
+        } else {
+            (
+                self.status,
+                [(header::CONTENT_TYPE, "application/json; charset=utf-8")],
+                data,
+            )
+                .into_response()
+        }
+    }
+}
+
+/// The management listener serves only UTF-8 JSON, without JSONP or transcoding.
+pub(super) struct NoStoreJson<T>(pub(super) T);
+
+impl<T: Serialize> IntoResponse for NoStoreJson<T> {
+    fn into_response(self) -> Response {
+        let Ok(data) = serde_json::to_vec(&self.0) else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        (
+            [
+                (header::CONTENT_TYPE, JSON),
+                (header::CACHE_CONTROL, "no-store"),
+            ],
+            data,
+        )
+            .into_response()
+    }
+}
+
+/// Retain only the selected buffer when leaving the index reader.
+pub(super) struct SentenceResponse {
+    data: Bytes,
+    query: Query,
+}
+
+impl SentenceResponse {
+    pub(super) fn new(row: &Payload, query: Query) -> Self {
+        let data = match query.encoding {
+            Encoding::Json => row.json.clone(),
+            Encoding::Text | Encoding::JavaScript => row.text.clone(),
+        };
+        Self { data, query }
+    }
+}
+
+impl IntoResponse for SentenceResponse {
+    fn into_response(self) -> Response {
+        let Self { data, query } = self;
+        let (mime, data) = match query.encoding {
+            Encoding::Json => (JSON, data),
+            Encoding::Text => (TEXT, data),
+            Encoding::JavaScript => {
+                let text = quoted(as_text(&data));
+                let select = quoted(&query.select);
+                let script = format!(
+                    "(function hitokoto(){{var hitokoto={text};\
+                     var dom=document.querySelector({select});\
+                     Array.isArray(dom)?dom[0].innerText=hitokoto:dom.innerText=hitokoto;}})()"
+                );
+                (JS, script.into())
+            }
+        };
+        render(StatusCode::OK, mime, data, false, &query)
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::{IntoResponse, JsonResponse, NoStoreJson, StatusCode};
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn serialization_failure_is_a_sanitized_server_error() {
+        let unsupported = BTreeMap::from([((1, 2), "private-marker")]);
+        for response in [
+            JsonResponse::new(&unsupported)
+                .with_status(StatusCode::BAD_REQUEST)
+                .into_response(),
+            NoStoreJson(&unsupported).into_response(),
+        ] {
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert!(!response.headers().contains_key("content-type"));
+        }
+    }
+
     #[test]
     fn gbk_replaces_each_unmappable_scalar_once() {
         assert_eq!(super::gbk("a🐱猫🐱b"), b"a?\xc3\xa8?b");

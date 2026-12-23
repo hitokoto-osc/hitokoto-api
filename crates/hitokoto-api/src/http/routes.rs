@@ -1,14 +1,9 @@
-use std::sync::Arc;
-
 use axum::Router;
 use axum::extract::FromRef;
 
-use tokio::sync::watch;
-
 use super::error::HttpError;
-use super::status::{StatusState, SystemSample};
-use super::{middleware, ping, sentence, status};
-use crate::requests::{Counters, Summary};
+use super::status::StatusState;
+use super::{favicon, middleware, ping, sentence, status};
 use crate::snapshot::Reader;
 
 #[derive(Clone)]
@@ -29,22 +24,19 @@ impl FromRef<AppState> for StatusState {
 }
 
 pub(crate) fn router(
-    reader: Reader,
-    api_name: String,
+    status: StatusState,
     compress: bool,
     dev: bool,
-    counters: Arc<Counters>,
-    summary: watch::Receiver<Arc<Summary>>,
-    sampler: watch::Receiver<Arc<SystemSample>>,
+    traffic: middleware::Traffic,
 ) -> Router {
-    let state = AppState {
-        status: StatusState::new(reader, api_name, summary, sampler),
-    };
+    let server_id = status.server_header.clone();
+    let state = AppState { status };
     let app = sentence::router()
+        .merge(favicon::router())
         .merge(ping::router())
         .merge(status::router(dev))
         .method_not_allowed_fallback(|| async { HttpError::Method })
         .fallback(|| async { HttpError::NotFound })
         .with_state(state);
-    middleware::apply(app, counters, compress)
+    middleware::apply(app, traffic, compress, server_id)
 }

@@ -78,6 +78,18 @@ class Http(ApiTest):
         ]:
             self.assertIn(part, self.request("/?c=k&encode=js&" + query)[2])
 
+    def test_typed_jsonp_and_charset(self):
+        for path, code in [("/ping?", 200), ("/status?", 200), ("/?c=zzz&", 400)]:
+            _, headers, raw = self.request(path + "callback=cb&charset=gbk", code)
+            self.assertEqual(headers["Content-Type"], "text/javascript; charset=gbk")
+            self.assertTrue(raw.startswith(b";cb({") and raw.endswith(b"});"))
+            payload = json.loads(raw[4:-2].decode("gbk"))
+            if path.startswith("/status"):
+                self.assertNotIn("coverage", payload["requests"])
+            else:
+                self.assertEqual(payload["status"], code)
+                self.assertEqual(payload["data"], {} if code == 200 else [])
+
     def test_headers(self):
         expected = {
             "content-security-policy": (
@@ -99,7 +111,8 @@ class Http(ApiTest):
             "x-xss-protection": "0",
             "x-request-id": "offline-1",
             "access-control-allow-origin": "*",
-            "access-control-expose-headers": "X-Request-Id",
+            "x-server-id": "sh-01-X23Hwoc",
+            "access-control-expose-headers": "X-Request-Id, X-Server-Id",
         }
         for path, code in [
             ("/", 200),
@@ -108,7 +121,11 @@ class Http(ApiTest):
             ("/nope", 404),
         ]:
             _, headers, _ = self.request(
-                path, code, headers={"X-Request-Id": "offline-1"}
+                path, code, headers={
+                    "Origin": "https://example.org",
+                    "X-Request-Id": "offline-1",
+                    "X-Server-Id": "spoofed",
+                }
             )
             for key, value in expected.items():
                 self.assertEqual(headers[key], value, key)
@@ -131,6 +148,7 @@ class Http(ApiTest):
             headers["access-control-allow-methods"], "GET,HEAD,PUT,POST,DELETE,PATCH"
         )
         self.assertEqual(headers["access-control-allow-headers"], "X-Test")
+        self.assertEqual(headers["x-server-id"], "sh-01-X23Hwoc")
         self.assertEqual(uuid.UUID(headers["x-request-id"]).version, 4)
         _, headers, raw = self.request(
             "/?c=k", method="OPTIONS", headers={"X-Request-Id": ""}
@@ -149,6 +167,7 @@ class Http(ApiTest):
                 body=payload,
             )
             self.assertNotIn("access-control-allow-origin", headers)
+            self.assertEqual(headers["x-server-id"], "sh-01-X23Hwoc")
             self.assertIn("x-request-id", headers)
             if payload == b"123":
                 self.assertEqual(
@@ -185,6 +204,7 @@ class Http(ApiTest):
             _, headers, raw = self.request(
                 "/?c=k", 413, method=method, headers=headers, body=data
             )
+            self.assertEqual(headers["x-server-id"], "sh-01-X23Hwoc")
             self.assertEqual(json.loads(raw)["limit"], limit)
             self.assertEqual(json.loads(raw)["type"], "entity.too.large")
             self.assertIn("x-request-id", headers)

@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start">快速开始</a> ·
-  <a href="#docker-image-tags">Docker 镜像标签</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#docker-镜像标签">Docker 镜像标签</a> ·
   <a href="https://developer.hitokoto.cn/">API 参考</a> ·
   <a href="docs/migration-rust.md">从 v2 升级</a> ·
   <a href="https://github.com/hitokoto-osc/hitokoto-api/issues/new">报告问题</a>
@@ -21,7 +21,6 @@
   <a href="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/deploy_to_dockerhub_latest.yml"><img alt="Docker alpha" src="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/deploy_to_dockerhub_latest.yml/badge.svg?branch=main" /></a>
   <a href="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust-preview.yml"><img alt="Release packaging" src="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust-preview.yml/badge.svg?branch=main" /></a>
 </p>
-
 
 <p><a href="README.md">English</a> &middot; <strong>简体中文</strong></p>
 
@@ -102,6 +101,8 @@ curl -fsS 'http://127.0.0.1:8000/?c=k&encode=text'
 curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
+
+如需通过独立的管理端口抓取指标，或通过 OTLP 导出采样追踪数据，请参阅[节点可观测性](docs/observability.md)。这两项功能默认均关闭。
 
 ## 配置
 

@@ -10,7 +10,9 @@ See [hitokoto-api-node](https://github.com/hitokoto-osc/hitokoto-api-node) for t
 Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
-Music extension and telemetry transport are unavailable in v3.
+Music extension is unavailable in v3. Remove the old `telemetry` block.
+[Node metrics and sampled OTLP traces](observability.md) use separate,
+process-only opt-ins. Neither inherits v2 settings.
 
 ## Move a container deployment
 
@@ -18,7 +20,7 @@ Music extension and telemetry transport are unavailable in v3.
 We recommend `hitokoto/api:latest` for stable Debian deployments.
 `hitokoto/api:release` is a compatibility alias for the same image.
 Use `hitokoto/api:latest-alpine` for stable Alpine deployments.
-See [Docker image tags](../readme.md#docker-image-tags) to pin a release
+See [Docker image tags](../README.md#docker-image-tags) to pin a release
 or test a build from `main`.
 
 1. Stop the v2 writer. Copy the volume mounted at `/usr/src/app/data` into a

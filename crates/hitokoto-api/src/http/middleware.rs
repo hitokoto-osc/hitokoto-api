@@ -2,11 +2,13 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::{self, Body};
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode, Version, header};
+use axum::http::{
+    Extensions, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Version, header,
+};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::{Router, middleware};
@@ -26,7 +28,15 @@ use tower_http::trace::TraceLayer;
 use tracing::Span;
 
 use super::error::{HttpError, MAX_BODY};
+use super::metrics::{Metrics, Route};
 use crate::requests::Counters;
+#[derive(Clone)]
+pub(crate) struct Traffic {
+    pub counters: Arc<Counters>,
+    pub metrics: Option<Arc<Metrics>>,
+    #[cfg(feature = "otlp")]
+    pub sample_rate: f64,
+}
 
 // Preserve Koa's directive order and exact includeSubDomains capitalization.
 const CSP: HeaderValue = HeaderValue::from_static(concat!(
@@ -53,7 +63,12 @@ fn security() -> HelmetLayer {
     layer
 }
 
-pub(super) fn apply(app: Router, counters: Arc<Counters>, compress: bool) -> Router {
+pub(super) fn apply(
+    app: Router,
+    traffic: Traffic,
+    compress: bool,
+    server_id: HeaderValue,
+) -> Router {
     let app = if compress {
         app.layer(CompressionLayer::new().compress_when(SizeAbove::new(2048).and(text_only)))
     } else {
@@ -77,10 +92,14 @@ pub(super) fn apply(app: Router, counters: Arc<Counters>, compress: bool) -> Rou
         .on_response(record_response)
         .on_failure(());
     let layers = ServiceBuilder::new()
-        .layer(middleware::from_fn_with_state(counters, count))
+        .layer(middleware::from_fn_with_state(traffic, count))
         .layer(SetRequestIdLayer::x_request_id(MakeRequestUuid))
         .layer(trace)
         .layer(PropagateRequestIdLayer::x_request_id())
+        .layer(SetResponseHeaderLayer::overriding(
+            HeaderName::from_static("x-server-id"),
+            server_id,
+        ))
         .layer(security())
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,
@@ -124,7 +143,27 @@ fn text_only(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> 
         .is_some_and(|v| v.as_bytes().starts_with(b"text/plain"))
 }
 
-async fn count(State(counters): State<Arc<Counters>>, mut req: Request, next: Next) -> Response {
+async fn count(State(traffic): State<Traffic>, req: Request, next: Next) -> Response {
+    #[cfg(feature = "sentry")]
+    if crate::reporting::enabled() {
+        let route = Route::from_request(&req);
+        return app_scope!(Count, async {
+            let mut response = dispatch(traffic, req, next).await;
+            crate::reporting::response(route, &mut response);
+            response
+        })
+        .await;
+    }
+    dispatch(traffic, req, next).await
+}
+
+async fn dispatch(traffic: Traffic, mut req: Request, next: Next) -> Response {
+    let timing = traffic
+        .metrics
+        .as_ref()
+        .map(|m| (m, Instant::now(), Route::from_request(&req)));
+    #[cfg(feature = "otlp")]
+    let trace = super::telemetry::sample(&req, traffic.sample_rate);
     // SetRequestIdLayer only fills absent IDs, and HEAD is never compressed.
     if req
         .headers()
@@ -136,13 +175,20 @@ async fn count(State(counters): State<Arc<Counters>>, mut req: Request, next: Ne
     if req.method() == Method::HEAD {
         req.headers_mut().remove(header::ACCEPT_ENCODING);
     }
-    let counter = counters.counter(
+    let counter = traffic.counters.counter(
         req.headers()
             .get(header::HOST)
             .and_then(|v| v.to_str().ok()),
     );
     let res = next.run(req).await;
     counter.fetch_add(1, Ordering::Relaxed);
+    if let Some((metrics, start, route)) = timing {
+        metrics.record(route, res.status(), start.elapsed());
+    }
+    #[cfg(feature = "otlp")]
+    if let Some(trace) = trace {
+        trace.complete(res.status());
+    }
     res
 }
 
@@ -168,7 +214,7 @@ async fn cross_origin(State(layer): State<CorsLayer>, req: Request, next: Next) 
         // ExposeHeaders accepts HeaderName, which lowercases the v2 spelling.
         res.headers_mut().insert(
             header::ACCESS_CONTROL_EXPOSE_HEADERS,
-            HeaderValue::from_static("X-Request-Id"),
+            HeaderValue::from_static("X-Request-Id, X-Server-Id"),
         );
     }
     res

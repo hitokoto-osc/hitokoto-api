@@ -1,10 +1,11 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde::Serialize;
 
 use super::model::{SLOTS, Totals};
 
-const LIMITED_HOSTS: [&str; 6] = [
+pub(super) const LIMITED_HOSTS: [&str; 6] = [
     "v1.hitokoto.cn",
     "international.v1.hitokoto.cn",
     "api.a632079.me",
@@ -13,19 +14,54 @@ const LIMITED_HOSTS: [&str; 6] = [
     "sslapi.hitokoto.cn",
 ];
 
+#[derive(Serialize)]
+struct Series {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total: Option<u64>,
+    past_minute: u64,
+    past_hour: u64,
+    past_day: u64,
+    day_map: [u64; 24],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    five_minutes_map: Option<[u64; 5]>,
+}
+
+#[derive(Serialize)]
+struct Breakdown {
+    all: Series,
+    hosts: BTreeMap<String, Series>,
+}
+
+/// Share the published windows with each response, including optional coverage.
+#[derive(Serialize)]
+pub(crate) struct RequestSummary {
+    #[serde(flatten)]
+    counts: Arc<Breakdown>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coverage: Option<Arc<Breakdown>>,
+}
+
 pub(crate) struct Summary {
-    counts: Value,
-    coverage: Value,
+    pub(crate) observation: Option<Arc<super::Observation>>,
+    counts: Arc<Breakdown>,
+    coverage: Arc<Breakdown>,
     pub(crate) pending_import: bool,
 }
 
 impl Summary {
-    pub(crate) fn render(&self, coverage: bool) -> Value {
-        let mut result = self.counts.clone();
-        if coverage {
-            result["coverage"] = self.coverage.clone();
+    pub(crate) fn render(&self, coverage: bool) -> RequestSummary {
+        RequestSummary {
+            counts: Arc::clone(&self.counts),
+            coverage: coverage.then(|| Arc::clone(&self.coverage)),
         }
-        result
+    }
+
+    #[cfg(test)]
+    pub(crate) fn total(&self) -> u64 {
+        self.counts
+            .all
+            .total
+            .expect("counts include the cumulative total")
     }
 }
 
@@ -102,7 +138,7 @@ impl History {
         }
     }
 
-    fn series(&self, now: i64, col: usize, total: u64) -> (Value, Value) {
+    fn series(&self, now: i64, col: usize, total: u64) -> (Series, Series) {
         let range = |width: i64, i: i64| {
             let end = self.at(now - width * i, col);
             let start = self.at(now - width * (i + 1), col);
@@ -111,47 +147,49 @@ impl History {
         let (minute, cm) = range(60, 0);
         let (hour, ch) = range(3600, 0);
         let (day, cd) = range(86400, 0);
-        let chart = |width, len| {
-            (0..len)
-                .map(|i| range(width, i))
-                .unzip::<_, _, Vec<_>, Vec<_>>()
+        let hours: [_; 24] = std::array::from_fn(|i| range(3600, i as i64));
+        let minutes: Option<[_; 5]> =
+            (col == 0).then(|| std::array::from_fn(|i| range(60, i as i64)));
+        let counts = Series {
+            total: Some(total),
+            past_minute: minute,
+            past_hour: hour,
+            past_day: day,
+            day_map: hours.map(|(count, _)| count),
+            five_minutes_map: minutes.map(|m| m.map(|(count, _)| count)),
         };
-        let (hours, coverage) = chart(3600, 24);
-        let mut values = json!({
-            "total": total,
-            "past_minute": minute,
-            "past_hour": hour,
-            "past_day": day,
-            "day_map": hours,
-        });
-        let mut observed = json!({
-            "past_minute": cm,
-            "past_hour": ch,
-            "past_day": cd,
-            "day_map": coverage,
-        });
-        if col == 0 {
-            let (minutes, coverage) = chart(60, 5);
-            values["five_minutes_map"] = json!(minutes);
-            observed["five_minutes_map"] = json!(coverage);
-        }
-        (values, observed)
+        let coverage = Series {
+            total: None,
+            past_minute: cm,
+            past_hour: ch,
+            past_day: cd,
+            day_map: hours.map(|(_, seconds)| seconds),
+            five_minutes_map: minutes.map(|m| m.map(|(_, seconds)| seconds)),
+        };
+        (counts, coverage)
     }
 
     pub(super) fn summary(&self, now: i64, totals: &Totals, pending_import: bool) -> Summary {
         let (all, seconds) = self.series(now, 0, totals.all);
-        let mut counts = json!({"all":all,"hosts":{}});
-        let mut coverage = json!({"all":seconds,"hosts":{}});
+        let mut counts = Breakdown {
+            all,
+            hosts: BTreeMap::new(),
+        };
+        let mut coverage = Breakdown {
+            all: seconds,
+            hosts: BTreeMap::new(),
+        };
         for (index, host) in self.hosts.iter().enumerate() {
             if let Some(&total) = totals.hosts.get(host).filter(|n| **n > 0) {
                 let (values, observed) = self.series(now, index + 1, total);
-                counts["hosts"][host] = values;
-                coverage["hosts"][host] = observed;
+                counts.hosts.insert(host.clone(), values);
+                coverage.hosts.insert(host.clone(), observed);
             }
         }
         Summary {
-            counts,
-            coverage,
+            observation: None,
+            counts: Arc::new(counts),
+            coverage: Arc::new(coverage),
             pending_import,
         }
     }

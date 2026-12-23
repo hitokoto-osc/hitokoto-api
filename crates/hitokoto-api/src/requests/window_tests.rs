@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde_json::json;
+use serde_json::to_value;
 
 use super::window::History;
 use super::{SLOTS, Totals};
@@ -60,7 +60,7 @@ fn cold_start_keeps_baseline_outside_observations() {
     let mut history = History::new(&[HOST.into(), "other.example".into()]);
     let mut totals = sample(1000, None);
     let mut legacy = Legacy::default();
-    let empty = history.summary(0, &totals, false).render(true);
+    let empty = to_value(history.summary(0, &totals, false).render(true)).unwrap();
     assert_eq!(empty["coverage"]["all"]["past_minute"], 0);
     for second in 1..=61 {
         let n = u64::from(second <= 7);
@@ -70,8 +70,13 @@ fn cold_start_keeps_baseline_outside_observations() {
         legacy.tick(second, &totals);
         if [20, 59, 60, 61].contains(&second) {
             let summary = history.summary(second, &totals, false);
-            assert!(summary.render(false).get("coverage").is_none());
-            let data = summary.render(true);
+            assert!(
+                to_value(summary.render(false))
+                    .unwrap()
+                    .get("coverage")
+                    .is_none()
+            );
+            let data = to_value(summary.render(true)).unwrap();
             assert_eq!(data["all"]["total"], 1007);
             assert_eq!(data["all"]["past_minute"], if second == 61 { 6 } else { 7 });
             assert_eq!(data["coverage"]["all"]["past_minute"], second.min(60));
@@ -99,18 +104,18 @@ fn gaps_late_hosts_known_zero_and_expiry() {
     assert_eq!(legacy.0[&61].all, 10);
     assert_eq!(legacy.diff(121, 60, false), Some(0));
     assert_eq!(legacy.diff(121, 120, true), None);
-    let data = history.summary(121, &totals, false).render(true);
+    let data = to_value(history.summary(121, &totals, false).render(true)).unwrap();
     assert_eq!(data["all"]["past_minute"], 10);
     assert_eq!(data["coverage"]["all"]["past_hour"], 2);
     assert_eq!(data["coverage"]["hosts"][HOST]["past_hour"], 1);
     assert!(data["hosts"].get("hidden.example").is_none());
     history.observe(181, &sample(0, None));
-    let data = history.summary(181, &totals, false).render(true);
+    let data = to_value(history.summary(181, &totals, false).render(true)).unwrap();
     assert_eq!(data["all"]["past_minute"], 0);
     assert_eq!(data["coverage"]["all"]["past_minute"], 1);
     assert_eq!(data["coverage"]["hosts"][HOST]["past_minute"], 0);
     history.observe(181 + SLOTS, &sample(0, Some(0)));
-    let data = history.summary(181 + SLOTS, &totals, false).render(true);
+    let data = to_value(history.summary(181 + SLOTS, &totals, false).render(true)).unwrap();
     assert_eq!(data["all"]["total"], 10);
     assert_eq!(data["all"]["past_day"], 0);
     assert_eq!(data["coverage"]["hosts"][HOST]["past_hour"], 1);
@@ -136,7 +141,7 @@ fn complete_ring_matches_legacy_after_wrap_and_orders_bursts() {
         legacy.tick(s, &totals);
     }
     assert!(!legacy.0.contains_key(&20));
-    let data = history.summary(now, &totals, false).render(true);
+    let data = to_value(history.summary(now, &totals, false).render(true)).unwrap();
     let all = &data["all"];
     for (key, width) in [
         ("past_minute", 60),
@@ -146,7 +151,10 @@ fn complete_ring_matches_legacy_after_wrap_and_orders_bursts() {
         assert_eq!(all[key], legacy.diff(now, width, false).unwrap());
         assert_eq!(data["coverage"]["all"][key], width);
     }
-    assert_eq!(all["five_minutes_map"], json!([64, 63, 60, 60, 60]));
+    assert_eq!(
+        all["five_minutes_map"],
+        to_value([64, 63, 60, 60, 60]).unwrap()
+    );
     let hours = all["day_map"].as_array().unwrap();
     assert_eq!(hours.len(), 24);
     assert_eq!(hours[0], 3607);

@@ -22,7 +22,6 @@
   <a href="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust-preview.yml"><img alt="Release packaging" src="https://github.com/hitokoto-osc/hitokoto-api/actions/workflows/rust-preview.yml/badge.svg?branch=main" /></a>
 </p>
 
-
 <p><strong>English</strong> &middot; <a href="README-zh.md">简体中文</a></p>
 
 > [!NOTE]
@@ -119,6 +118,9 @@ curl -fsS 'http://127.0.0.1:8000/?c=k&encode=text'
 curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
+
+For out-of-band scrapes and optional sampled traces, see
+[Node observability](docs/observability.md). Both are off by default.
 
 ## Configuration
 
