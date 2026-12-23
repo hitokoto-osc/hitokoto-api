@@ -34,10 +34,25 @@ class Snapshots(ApiTest):
         shutil.copyfile(self.fixtures / name / REQUESTS_DB, self.root / REQUESTS_DB)
         self.private = port()
 
-    def launch(self, **settings):
+    def launch(self, *, pending_import=False, **settings):
         self.start(MANAGEMENT__ENABLED="true", MANAGEMENT__PORT=self.private, **settings)
-        self.until(lambda: self.snapshot()["sample"] is not None)
-        self.until(lambda: self.snapshot()["durable"] is not None)
+        view = None
+
+        def ready():
+            nonlocal view
+            view = self.snapshot()
+            sample = view["sample"]
+            # A committed tick can precede the readiness ping. Redis import
+            # can also clear the sample and receipt between polls.
+            return (
+                view["pending_import"] == pending_import
+                and sample is not None
+                and sample["process"]["all"] >= 1
+                and view["durable"] is not None
+            )
+
+        self.until(ready)
+        return view
 
     def snapshot(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.private, timeout=5)
@@ -53,8 +68,7 @@ class Snapshots(ApiTest):
 
     def test_oldest_eviction_and_original_receipts_across_restarts(self):
         self.load_fixture("local")
-        self.launch()
-        first = self.snapshot()
+        first = self.launch()
         self.assertEqual(len(first["anchors"]), 12)
         self.assertEqual(first["sample"]["process"]["all"], 1)
         self.assertEqual(first["sample"]["lifetime"]["all"], 16)
@@ -76,8 +90,7 @@ class Snapshots(ApiTest):
                 "through_sample_seq": batch * 3, "last_second": batch * 3 * 3600,
             })
         self.stop()
-        self.launch()
-        after = self.snapshot()
+        after = self.launch()
         self.assertGreater(after["sample"]["generation"], first["sample"]["generation"])
         self.assertEqual(after["durable"]["generation"], after["sample"]["generation"])
         retained = [a for a in after["anchors"] if a["generation"] == 1]
@@ -88,8 +101,7 @@ class Snapshots(ApiTest):
         self.load_fixture("local")
         (self.root / REQUESTS_JSON).write_text(json.dumps({"all": 500}))
         self.check_exit(0, "--import-requests")
-        self.launch()
-        after = self.snapshot()
+        after = self.launch()
         self.assertEqual(after["sample"]["lifetime"]["all"], 501)
         self.assertFalse(any(a["generation"] == 1 for a in after["anchors"]))
 
@@ -101,21 +113,15 @@ class Snapshots(ApiTest):
                     self.wfile.write(b"*2\r\n$3\r\n500\r\n$2\r\n{}\r\n")
 
         self.load_fixture("pending")
-        self.launch()
-        before = self.snapshot()
-        self.assertTrue(before["pending_import"])
+        before = self.launch(pending_import=True)
         self.assertEqual(len(before["anchors"]), 12)
         self.assertTrue(all(a["pending_import"] for a in before["anchors"]))
         self.stop()
         with serving(socketserver.TCPServer(("127.0.0.1", 0), Redis)) as redis:
-            self.launch(REDIS__HOST="127.0.0.1", REDIS__PORT=redis.server_address[1])
-            self.until(lambda: not self.snapshot()["pending_import"])
-            self.until(lambda: self.snapshot()["durable"] is not None)
-            self.assertFalse(any(a["pending_import"] for a in self.snapshot()["anchors"]))
+            imported = self.launch(REDIS__HOST="127.0.0.1", REDIS__PORT=redis.server_address[1])
+            self.assertFalse(any(a["pending_import"] for a in imported["anchors"]))
             self.stop()
-        self.launch()
-        after = self.snapshot()
-        self.assertFalse(after["pending_import"])
+        after = self.launch()
         self.assertGreaterEqual(after["sample"]["lifetime"]["all"], 515)
         self.assertTrue(all(a["generation"] > before["sample"]["generation"]
                             for a in after["anchors"]))
