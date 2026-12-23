@@ -8,7 +8,10 @@ import socketserver
 import subprocess
 import tempfile
 
-from support import ApiTest, port, serving
+from support import (
+    OTHER_SITE, REDIS_HISTORY_QUERY, REQUESTS_DB, REQUESTS_JSON, SNAPSHOT,
+    ApiTest, port, serving,
+)
 
 
 class Snapshots(ApiTest):
@@ -28,7 +31,7 @@ class Snapshots(ApiTest):
         )
 
     def load_fixture(self, name):
-        shutil.copyfile(self.fixtures / name / "requests.redb", self.root / "requests.redb")
+        shutil.copyfile(self.fixtures / name / REQUESTS_DB, self.root / REQUESTS_DB)
         self.private = port()
 
     def launch(self, **settings):
@@ -39,7 +42,7 @@ class Snapshots(ApiTest):
     def snapshot(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.private, timeout=5)
         try:
-            conn.request("GET", "/snapshot")
+            conn.request("GET", SNAPSHOT)
             response = conn.getresponse()
             self.assertEqual(response.status, 200)
             data = json.loads(response.read())
@@ -65,7 +68,7 @@ class Snapshots(ApiTest):
             self.assertEqual(a["instance_id"], first["sample"]["instance_id"])
             self.assertEqual(a["sample_seq"], hour)
             self.assertFalse(a["pending_import"])
-            self.assertEqual(a["lifetime"], {"all": hour, "sites": {"other": hour}})
+            self.assertEqual(a["lifetime"], {"all": hour, "sites": {OTHER_SITE: hour}})
             self.assertEqual(a["process"], a["lifetime"])
             batch = (hour + 2) // 3
             self.assertEqual(a["durable"], {
@@ -83,7 +86,7 @@ class Snapshots(ApiTest):
 
     def test_explicit_import_invalidates_persisted_anchors(self):
         self.load_fixture("local")
-        (self.root / "requests.json").write_text(json.dumps({"all": 500}))
+        (self.root / REQUESTS_JSON).write_text(json.dumps({"all": 500}))
         self.check_exit(0, "--import-requests")
         self.launch()
         after = self.snapshot()
@@ -94,8 +97,7 @@ class Snapshots(ApiTest):
         class Redis(socketserver.StreamRequestHandler):
             def handle(self):
                 self.connection.settimeout(5)
-                request = b"*3\r\n$4\r\nMGET\r\n$14\r\ncache:requests\r\n$20\r\ncache:requests:hosts\r\n"
-                if self.rfile.read(len(request)) == request:
+                if self.rfile.read(len(REDIS_HISTORY_QUERY)) == REDIS_HISTORY_QUERY:
                     self.wfile.write(b"*2\r\n$3\r\n500\r\n$2\r\n{}\r\n")
 
         self.load_fixture("pending")

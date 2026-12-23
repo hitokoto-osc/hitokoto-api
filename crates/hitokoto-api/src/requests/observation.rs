@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Checkpoint, Origin, Totals, window::LIMITED_HOSTS};
+use super::{Checkpoint, Origin, Totals};
+use crate::site::SiteKey;
 
 // Retention is a migration policy, not an assertion that missing hours are covered.
 const ANCHOR_CAPACITY: usize = 12;
@@ -13,16 +14,12 @@ const ANCHOR_CAPACITY: usize = 12;
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub(crate) struct Counts {
     all: u64,
-    pub(crate) sites: BTreeMap<String, u64>,
+    pub(crate) sites: BTreeMap<SiteKey, u64>,
 }
 
 impl Counts {
     fn valid(&self) -> bool {
-        self.sites.contains_key("other")
-            && self
-                .sites
-                .keys()
-                .all(|name| name == "other" || LIMITED_HOSTS.contains(&name.as_str()))
+        self.sites.contains_key(&SiteKey::OTHER)
             && self
                 .sites
                 .values()
@@ -35,12 +32,12 @@ impl Counts {
         let mut sites = self.sites.clone();
         let mut other = totals.all;
         for (name, value) in &mut sites {
-            if name != "other" {
-                *value = totals.hosts.get(name).copied().unwrap_or_default();
+            if *name != SiteKey::OTHER {
+                *value = totals.hosts.get(name.as_str()).copied().unwrap_or_default();
                 other = other.checked_sub(*value)?;
             }
         }
-        sites.insert("other".into(), other);
+        sites.insert(SiteKey::OTHER, other);
         Some(Self {
             all: totals.all,
             sites,
@@ -177,12 +174,10 @@ pub(crate) struct Observation {
 impl Observation {
     pub(super) fn new(hosts: &[String], anchors: Anchors) -> Self {
         let mut process = Counts::default();
-        for host in LIMITED_HOSTS {
-            if hosts.iter().any(|h| h == host) {
-                process.sites.insert(host.to_owned(), 0);
-            }
+        for site in hosts.iter().filter_map(|host| SiteKey::from_host(host)) {
+            process.sites.insert(site, 0);
         }
-        process.sites.insert("other".into(), 0);
+        process.sites.insert(SiteKey::OTHER, 0);
         Self {
             process,
             sample: None,
@@ -269,7 +264,8 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use super::{ANCHOR_CAPACITY, Anchors, Checkpoint, LIMITED_HOSTS, Observation, Origin, Totals};
+    use super::{ANCHOR_CAPACITY, Anchors, Checkpoint, Observation, Origin, Totals};
+    use crate::site::{DEFAULT_HOSTS, SiteKey};
 
     fn checkpoint() -> Checkpoint {
         Checkpoint {
@@ -287,14 +283,42 @@ mod tests {
     }
 
     #[test]
+    fn site_keys_preserve_the_wire_format_and_reject_unknown_labels() {
+        let host = DEFAULT_HOSTS[0];
+        let mut view = Observation::new(
+            &[host.into(), SiteKey::OTHER.as_str().into()],
+            Anchors::default(),
+        );
+        let delta = Totals {
+            all: 9,
+            hosts: BTreeMap::from([(host.into(), 5), (SiteKey::OTHER.as_str().into(), 1)]),
+        };
+        view.observe(&checkpoint(), &delta);
+        let encoded = serde_json::to_vec(&view.process.sites).unwrap();
+        let wire: BTreeMap<String, u64> = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(
+            wire,
+            BTreeMap::from([(host.into(), 5), (SiteKey::OTHER.as_str().into(), 4)])
+        );
+        let restored: BTreeMap<SiteKey, u64> = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(restored, view.process.sites);
+        let bad = BTreeMap::from([("unknown.invalid", 1)]);
+        assert!(
+            serde_json::from_slice::<BTreeMap<SiteKey, u64>>(&serde_json::to_vec(&bad).unwrap())
+                .is_err()
+        );
+    }
+
+    #[test]
     fn same_batch_history_process_and_acknowledgement_are_distinct() {
-        let site = LIMITED_HOSTS[0];
-        let mut view = Observation::new(&[site.into(), "unlisted".into()], Anchors::default());
+        const UNLISTED: &str = "unlisted";
+        let site = DEFAULT_HOSTS[0];
+        let mut view = Observation::new(&[site.into(), UNLISTED.into()], Anchors::default());
         let mut head = checkpoint();
         head.origin = Origin::RedisPending;
         let delta = Totals {
             all: 10,
-            hosts: BTreeMap::from([(site.into(), 7), ("unlisted".into(), 2)]),
+            hosts: BTreeMap::from([(site.into(), 7), (UNLISTED.into(), 2)]),
         };
         head.totals.add(&delta).unwrap();
         view.observe(&head, &delta);
@@ -325,7 +349,7 @@ mod tests {
             sample.lifetime.as_ref().unwrap().all - sample.process.all,
             590
         );
-        assert_eq!(sample.process.sites["other"], 3 * sample.sample_seq);
+        assert_eq!(sample.process.sites[&SiteKey::OTHER], 3 * sample.sample_seq);
         assert_eq!(last.durable.through_sample_seq, sample.sample_seq);
         assert_eq!(view.durable.unwrap().last_second, sample.sampled_at_s);
         assert!(view.anchors.valid_for(&head));

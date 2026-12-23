@@ -76,7 +76,7 @@ impl StatusState {
 }
 
 pub(super) fn router(dev: bool) -> Router<AppState> {
-    let routes = Router::new().route("/status", routing::get(status));
+    let routes = Router::new().route(super::paths::STATUS, routing::get(status));
     if dev {
         routes.merge(debug::router())
     } else {

@@ -42,7 +42,7 @@ fn respects_receiver_backoff() {
     for (status, key, value) in [
         (200, "x-sentry-rate-limits", "30:error:project"),
         (429, "retry-after", "60"),
-        (429, "other", ""),
+        (429, "x-unrelated", ""),
     ] {
         let mut limits = Limits::default();
         let mut headers = reqwest::header::HeaderMap::new();

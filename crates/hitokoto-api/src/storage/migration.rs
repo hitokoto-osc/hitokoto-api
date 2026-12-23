@@ -13,8 +13,12 @@ use crate::config::Redis;
 use crate::directory;
 use crate::requests::Totals;
 
+pub(super) const HISTORY_FILE: &str = "requests.json";
+const REDIS_TOTAL_KEY: &str = "cache:requests";
+const REDIS_HOSTS_KEY: &str = "cache:requests:hosts";
+
 pub(super) fn read(dir: &Path) -> Result<Totals, StoreError> {
-    let bytes = fs::read(dir.join("requests.json")).context(FileSnafu)?;
+    let bytes = fs::read(dir.join(HISTORY_FILE)).context(FileSnafu)?;
     serde_json::from_slice(&bytes).context(FormatSnafu)
 }
 
@@ -32,8 +36,7 @@ pub(super) fn export(dir: &Path, totals: &Totals) -> Result<(), StoreError> {
     };
     serde_json::to_writer(&mut temp, &body).context(FormatSnafu)?;
     temp.as_file().sync_all().context(FileSnafu)?;
-    temp.persist(dir.join("requests.json"))
-        .context(ExportSnafu)?;
+    temp.persist(dir.join(HISTORY_FILE)).context(ExportSnafu)?;
     directory::sync(dir).context(FileSnafu)
 }
 
@@ -54,8 +57,8 @@ async fn fetch(config: Redis) -> redis::RedisResult<(Option<String>, Option<Stri
     let client = redis::Client::open(info)?;
     let mut conn = client.get_multiplexed_async_connection().await?;
     redis::cmd("MGET")
-        .arg("cache:requests")
-        .arg("cache:requests:hosts")
+        .arg(REDIS_TOTAL_KEY)
+        .arg(REDIS_HOSTS_KEY)
         .query_async(&mut conn)
         .await
 }

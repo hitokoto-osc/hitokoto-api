@@ -7,9 +7,11 @@ use std::time::Duration;
 use axum::extract::{MatchedPath, Request};
 use axum::http::StatusCode;
 
+use super::paths;
 use crate::requests::Observation;
 
-const ROUTES: [&str; 5] = ["sentence", "ping", "status", "debug", "unknown"];
+const TOTAL_SUFFIX: &str = "_total";
+pub(crate) const ROUTE_LABEL: &str = "route";
 const LIMITS: [u64; 8] = [
     1_000, 3_000, 10_000, 25_000, 50_000, 100_000, 250_000, 1_000_000,
 ];
@@ -18,27 +20,62 @@ const SITE: &str = "hitokoto_site_requests";
 const DURATION: &str = "hitokoto_http_request_duration_seconds";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(crate) struct Route(usize);
+pub(crate) enum Route {
+    Sentence,
+    Ping,
+    Status,
+    Debug,
+    Unknown,
+}
 
 impl Route {
+    const ALL: [Self; 5] = [
+        Self::Sentence,
+        Self::Ping,
+        Self::Status,
+        Self::Debug,
+        Self::Unknown,
+    ];
+
     pub(crate) fn from_request(req: &Request) -> Self {
-        Self(
-            match req
-                .extensions()
-                .get::<MatchedPath>()
-                .map(MatchedPath::as_str)
-            {
-                Some("/") => 0,
-                Some("/ping") => 1,
-                Some("/status") => 2,
-                Some("/test" | "/crash") => 3,
-                _ => 4,
-            },
-        )
+        match req
+            .extensions()
+            .get::<MatchedPath>()
+            .map(MatchedPath::as_str)
+        {
+            Some(paths::SENTENCE) => Self::Sentence,
+            Some(paths::PING) => Self::Ping,
+            Some(paths::STATUS) => Self::Status,
+            Some(paths::TEST | paths::CRASH) => Self::Debug,
+            _ => Self::Unknown,
+        }
     }
-    #[cfg(any(feature = "otlp", feature = "sentry"))]
+
     pub(crate) fn label(self) -> &'static str {
-        ROUTES[self.0]
+        match self {
+            Self::Sentence => "sentence",
+            Self::Ping => "ping",
+            Self::Status => "status",
+            Self::Debug => "debug",
+            Self::Unknown => "unknown",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum MetricKind {
+    Counter,
+    Histogram,
+    Gauge,
+}
+
+impl MetricKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Counter => "counter",
+            Self::Histogram => "histogram",
+            Self::Gauge => "gauge",
+        }
     }
 }
 
@@ -50,7 +87,7 @@ struct Histogram {
 }
 
 #[derive(Default)]
-pub(crate) struct Metrics([Histogram; ROUTES.len()]);
+pub(crate) struct Metrics([Histogram; Route::ALL.len()]);
 
 pub(super) struct Gauges {
     pub start: i64,
@@ -62,7 +99,7 @@ pub(super) struct Gauges {
 
 impl Metrics {
     pub(super) fn record(&self, route: Route, status: StatusCode, elapsed: Duration) {
-        let histogram = &self.0[route.0];
+        let histogram = &self.0[route as usize];
         let class = usize::from(status.as_u16() / 100).clamp(1, 5) - 1;
         let bucket = LIMITS.partition_point(|&n| elapsed > Duration::from_micros(n));
         histogram.codes[class].fetch_add(1, Relaxed);
@@ -74,18 +111,20 @@ impl Metrics {
 
     pub(super) fn render(&self, om: bool, view: &Observation, g: Gauges) -> String {
         let mut out = String::with_capacity(10000);
-        let suffix = if om { "" } else { "_total" };
+        let suffix = if om { "" } else { TOTAL_SUFFIX };
         family(
             &mut out,
             &format!("{HTTP}{suffix}"),
-            "counter",
+            MetricKind::Counter,
             "Responses by route and status class.",
         );
-        for (route, histogram) in ROUTES.iter().zip(&self.0) {
+        for route in Route::ALL {
+            let histogram = &self.0[route as usize];
+            let route = route.label();
             for (i, n) in histogram.codes.iter().enumerate() {
                 writeln!(
                     out,
-                    r#"{HTTP}_total{{route="{route}",code_class="{}xx"}} {}"#,
+                    r#"{HTTP}{TOTAL_SUFFIX}{{{ROUTE_LABEL}="{route}",code_class="{}xx"}} {}"#,
                     i + 1,
                     n.load(Relaxed)
                 )
@@ -95,19 +134,22 @@ impl Metrics {
         family(
             &mut out,
             &format!("{SITE}{suffix}"),
-            "counter",
+            MetricKind::Counter,
             "Process requests at the latest accounting tick.",
         );
         for (site, value) in &view.process.sites {
-            writeln!(out, r#"{SITE}_total{{site="{site}"}} {value}"#).unwrap();
+            let site = site.as_str();
+            writeln!(out, r#"{SITE}{TOTAL_SUFFIX}{{site="{site}"}} {value}"#).unwrap();
         }
         family(
             &mut out,
             DURATION,
-            "histogram",
+            MetricKind::Histogram,
             "Seconds until application response headers.",
         );
-        for (route, histogram) in ROUTES.iter().zip(&self.0) {
+        for route in Route::ALL {
+            let histogram = &self.0[route as usize];
+            let route = route.label();
             let mut total = 0;
             for (i, n) in histogram.buckets.iter().enumerate() {
                 total += n.load(Relaxed);
@@ -116,17 +158,21 @@ impl Metrics {
                     .map_or_else(|| "+Inf".to_owned(), |n| format!("{:?}", *n as f64 / 1e6));
                 writeln!(
                     out,
-                    r#"{DURATION}_bucket{{route="{route}",le="{le}"}} {total}"#
+                    r#"{DURATION}_bucket{{{ROUTE_LABEL}="{route}",le="{le}"}} {total}"#
                 )
                 .unwrap();
             }
             writeln!(
                 out,
-                r#"{DURATION}_sum{{route="{route}"}} {}"#,
+                r#"{DURATION}_sum{{{ROUTE_LABEL}="{route}"}} {}"#,
                 histogram.micros.load(Relaxed) as f64 / 1e6
             )
             .unwrap();
-            writeln!(out, r#"{DURATION}_count{{route="{route}"}} {total}"#).unwrap();
+            writeln!(
+                out,
+                r#"{DURATION}_count{{{ROUTE_LABEL}="{route}"}} {total}"#
+            )
+            .unwrap();
         }
         gauge(
             &mut out,
@@ -170,11 +216,12 @@ impl Metrics {
     }
 }
 
-fn family(out: &mut String, name: &str, kind: &str, help: &str) {
+fn family(out: &mut String, name: &str, kind: MetricKind, help: &str) {
+    let kind = kind.as_str();
     writeln!(out, "# HELP {name} {help}\n# TYPE {name} {kind}").unwrap();
 }
 fn gauge(out: &mut String, name: &str, help: &str, value: impl std::fmt::Display) {
-    family(out, name, "gauge", help);
+    family(out, name, MetricKind::Gauge, help);
     writeln!(out, "{name} {value}").unwrap();
 }
 
@@ -185,19 +232,25 @@ mod tests {
     fn boundaries_are_inclusive() {
         let metrics = Metrics::default();
         for n in LIMITS {
-            metrics.record(Route(0), StatusCode::OK, Duration::from_micros(n));
+            metrics.record(Route::Sentence, StatusCode::OK, Duration::from_micros(n));
             metrics.record(
-                Route(0),
+                Route::Sentence,
                 StatusCode::NOT_FOUND,
                 Duration::from_micros(n) + Duration::from_nanos(1),
             );
         }
         assert_eq!(
-            metrics.0[0].buckets.each_ref().map(|v| v.load(Relaxed)),
+            metrics.0[Route::Sentence as usize]
+                .buckets
+                .each_ref()
+                .map(|v| v.load(Relaxed)),
             [1, 2, 2, 2, 2, 2, 2, 2, 1]
         );
         assert_eq!(
-            metrics.0[0].codes.each_ref().map(|v| v.load(Relaxed)),
+            metrics.0[Route::Sentence as usize]
+                .codes
+                .each_ref()
+                .map(|v| v.load(Relaxed)),
             [0, 8, 0, 8, 0]
         );
     }

@@ -7,7 +7,9 @@ use sentry::protocol::{Event, Exception, Level};
 
 use super::settings::Environment;
 use super::stack::Stack;
-use crate::http::Route;
+use crate::http::{ROUTE_LABEL, Route};
+
+const PANIC_KIND: &str = "panic";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PanicSite {
@@ -83,8 +85,8 @@ impl Report {
         let mut fingerprint: Vec<Cow<'static, str>> = vec!["hitokoto-api".into(), "v1".into()];
         let (kind, title) = match self.kind {
             Kind::Panic(site) => {
-                fingerprint.extend(["panic".into(), site.code().into()]);
-                ("panic", "Application panic")
+                fingerprint.extend([PANIC_KIND.into(), site.code().into()]);
+                (PANIC_KIND, "Application panic")
             }
             Kind::Stopped { subsystem, reason } => {
                 fingerprint.extend([subsystem.into(), reason.into()]);
@@ -99,7 +101,7 @@ impl Report {
                 if matches!(self.kind, Kind::Http(..)) {
                     fingerprint.push(status.as_str().to_owned().into());
                 }
-                event.tags.insert("route".into(), route.label().into());
+                event.tags.insert(ROUTE_LABEL.into(), route.label().into());
                 event.tags.insert("status".into(), status.as_str().into());
                 (code, "Unexpected HTTP server error")
             }

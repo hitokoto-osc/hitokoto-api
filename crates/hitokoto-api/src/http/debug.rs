@@ -8,14 +8,15 @@ use chrono::Utc;
 use serde::Serialize;
 
 use super::error::HttpError;
+use super::paths;
 use super::response::JsonResponse;
 use super::routes::AppState;
 use super::status::{Cpu, StatusState, SystemStatus};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
-        .route("/test", routing::get(test))
-        .route("/crash", routing::get(|| async { HttpError::Crash }))
+        .route(paths::TEST, routing::get(test))
+        .route(paths::CRASH, routing::get(|| async { HttpError::Crash }))
 }
 
 #[derive(Serialize)]
@@ -78,7 +79,9 @@ async fn test(State(state): State<StatusState>, req: Request) -> JsonResponse<Di
     let hostname = authority.as_ref().map_or("", Authority::host);
     let origin = format!("http://{host}");
     let uri = req.uri();
-    let url = uri.path_and_query().map_or("/", |pq| pq.as_str());
+    let url = uri
+        .path_and_query()
+        .map_or(paths::SENTENCE, |pq| pq.as_str());
     let mut params: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (k, v) in form_urlencoded::parse(uri.query().unwrap_or_default().as_bytes()) {
         params

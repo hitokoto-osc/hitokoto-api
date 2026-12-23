@@ -138,7 +138,7 @@ mod tests {
         for rate in ["NaN", "inf", "-0.1", "1.00001", ""] {
             assert!(Settings::parse(demo, None, Some(rate)).is_err());
         }
-        assert!(Settings::parse(demo, Some("other"), None).is_err());
+        assert!(Settings::parse(demo, Some("invalid-environment"), None).is_err());
         for dsn in [
             "http://public@example.invalid/42",
             "https://example.invalid/42",

@@ -7,7 +7,7 @@ use super::response::JsonResponse;
 use super::routes::AppState;
 
 pub(super) fn router() -> Router<AppState> {
-    Router::new().route("/ping", routing::get(ping))
+    Router::new().route(super::paths::PING, routing::get(ping))
 }
 
 #[derive(Serialize)]

@@ -42,6 +42,21 @@ enforce port policy in `Port`, identifier syntax in `ServerId` and the finite
 range `0.0..=1.0` in `SampleRate`. Accept these types in downstream APIs so
 callers cannot bypass the checks.
 
+Define each fixed string once in the module that owns its meaning. Never
+repeat magic string literals for fallback buckets such as `"other"`, site
+labels, storage keys, table names or protocol tags. Share a named `const`
+with the narrowest visibility that works, using `pub(crate)` for crate-wide
+values. For a closed set, parse into an enum or a checked newtype with
+`FromStr`, `TryFrom` or a domain-specific parser at the boundary. Match
+variants internally and keep the wire spelling in one place. Use the same
+definitions in tests and fixtures.
+
+## Security-sensitive code
+
+Prefer mature, audited crates for authentication, cryptography, CSRF
+protection and constant-time comparisons. Use their supported primitives
+and verification APIs. Do not implement these operations by hand.
+
 ## HTTP responses and data models
 
 - Define known fields in Rust structs and derive `Serialize`. Use typed enums
