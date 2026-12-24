@@ -93,7 +93,7 @@ With [rustup](https://rustup.rs/) installed, run these commands in the
 repository root. The build uses the pinned toolchain and lockfile.
 
 ```sh
-cargo build --release --locked
+cargo build --release --locked --features sentry,otlp
 HITOKOTO_SERVER__HOSTS=127.0.0.1 ./target/release/hitokoto-api
 ```
 
@@ -119,8 +119,12 @@ curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
-For out-of-band scrapes and optional sampled traces, see
-[Node observability](docs/observability.md). Both are off by default.
+Starting with v3.1.0, the standard download and both Docker images include
+Prometheus metrics, Sentry errors and OTLP traces. All three are off by default.
+Set `HITOKOTO_MANAGEMENT__ENABLED=true` for local scrapes, supply
+`HITOKOTO_SENTRY__DSN` for errors, or set `HITOKOTO_TELEMETRY__EXPORTER=otlp`
+for traces. See [Node observability](docs/observability.md) for Docker
+networking, sampling and the Sentry-only download.
 
 ## Configuration
 

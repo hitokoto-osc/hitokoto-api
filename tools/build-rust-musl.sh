@@ -9,7 +9,7 @@ compiler=$(command -v musl-gcc)
 rustup target add "$target"
 key=${target//-/_}
 export "CC_${key}=$compiler" "CARGO_TARGET_${key^^}_LINKER=$compiler"
-cargo build --locked --release --target "$target"
+cargo build --locked --release --features sentry,otlp --target "$target"
 binary="target/$target/release/hitokoto-api"
 headers=$(readelf -lW "$binary")
 dynamic=$(readelf -dW "$binary")

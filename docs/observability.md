@@ -10,7 +10,7 @@ The retired process variables `HITOKOTO_TELEMETRY__DEBUG`,
 `HITOKOTO_TELEMETRY__ERROR` and `HITOKOTO_TELEMETRY__PERFORMANCE` have
 no effect. Setting any of them produces one warning on stderr without
 printing their values. CLI help, version and offline statistics commands
-start neither facility.
+do not start exporters or the management listener.
 
 Every business response includes `X-Server-Id` even when observation is
 disabled. Cross-origin clients can read it alongside `X-Request-Id`.
@@ -19,7 +19,42 @@ Use a public-facing ASCII identifier without surrounding whitespace.
 Empty or invalid names fall back to `unallocated`. The value is informational
 and must never be trusted for authentication.
 
-## Build both variants
+## Choose a v3.1 build
+
+| Artifact | Metrics and snapshots | Sentry | OTLP traces |
+| --- | --- | --- | --- |
+| Standard `hitokoto-api-<platform>` download | Yes | Yes | Yes |
+| `hitokoto-api-sentry-<platform>` download | Yes | Yes | No |
+| `hitokoto/api:3.1.0` and `hitokoto/api:3.1.0-alpine` | Yes | Yes | Yes |
+
+On Windows append `.exe`. For a source build matching the standard feature set,
+run `cargo build --release --locked --features sentry,otlp`. Cargo's default
+features remain empty. Without opt-in, the server starts no management
+listener, Sentry worker or OTLP exporter.
+
+### Configure a container
+
+Pass runtime settings through Docker's `--env-file` or Compose's `environment`.
+Keep the Sentry DSN in your secret store. For example, with the DSN already
+exported in the host shell, run the following command to enable all three.
+
+```sh
+docker run --rm --name hitokoto -p 127.0.0.1:8000:8000 \
+  -v hitokoto-data:/data \
+  -e HITOKOTO_MANAGEMENT__ENABLED=true \
+  -e HITOKOTO_SENTRY__DSN -e HITOKOTO_SENTRY__ENVIRONMENT=production \
+  -e HITOKOTO_TELEMETRY__EXPORTER=otlp -e HITOKOTO_TELEMETRY__SAMPLE_RATE=0.01 \
+  hitokoto/api:3.1.0
+```
+
+Check metrics with `docker exec hitokoto curl -fsS http://127.0.0.1:9108/metrics`.
+The scraper and OTLP collector must share the node's network namespace.
+For a Compose sidecar, use `network_mode: "service:api"` when the node service
+is named `api`. Listen for OTLP HTTP on loopback port 4318 in that namespace.
+Publishing port 9108 or joining the same bridge alone does not give another
+container access to the loopback listener.
+
+### Stage local development variants
 
 From the repository root run `python tools/build-rust-variants.py`.
 This stages two native executables in `target/variants/release/`
@@ -113,11 +148,11 @@ number. A live sample can be newer than the last confirmed write.
 
 ## Sample server spans
 
-Use the OTLP binary with a local collector listening on
+Use a build with OTLP support and a local collector listening on
 `http://127.0.0.1:4318/v1/traces`.
 
 ```sh
-HITOKOTO_TELEMETRY__EXPORTER=otlp HITOKOTO_TELEMETRY__SAMPLE_RATE=0.01 hitokoto-api-otlp
+HITOKOTO_TELEMETRY__EXPORTER=otlp HITOKOTO_TELEMETRY__SAMPLE_RATE=0.01 hitokoto-api
 ```
 
 The exporter defaults to `off`. When enabled, the default probability is 0.01.
@@ -140,10 +175,8 @@ HTTP drains.
 
 ## Report errors to Sentry
 
-Choose the `hitokoto-api-sentry-<platform>` release binary (`.exe` on Windows).
-The standard binary and OTLP-only builds exclude Sentry. For a custom build,
-use `--features sentry` or `--features otlp,sentry`. The client starts only
-in server mode after configuration succeeds.
+Use either v3.1 download or container image. The client starts only in
+server mode after configuration succeeds.
 
 | Process variable | Behavior |
 | --- | --- |

@@ -78,7 +78,7 @@ docker run --rm --name hitokoto \
 安装 [rustup](https://rustup.rs/) 后，在仓库根目录运行以下命令。构建使用固定的工具链和锁定文件。
 
 ```sh
-cargo build --release --locked
+cargo build --release --locked --features sentry,otlp
 HITOKOTO_SERVER__HOSTS=127.0.0.1 ./target/release/hitokoto-api
 ```
 
@@ -102,7 +102,7 @@ curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
-如需通过独立的管理端口抓取指标，或通过 OTLP 导出采样追踪数据，请参阅[节点可观测性](docs/observability.md)。这两项功能默认均关闭。
+从 v3.1.0 起，标准下载包和 Debian、Alpine 镜像均内置 Prometheus 指标、Sentry 错误上报和 OTLP 追踪，三项默认关闭。通过进程环境变量分别启用指标（`HITOKOTO_MANAGEMENT__ENABLED=true`）、错误上报（`HITOKOTO_SENTRY__DSN`）或追踪（`HITOKOTO_TELEMETRY__EXPORTER=otlp`）。容器内的采集方式、采样率和仅带 Sentry 的可选下载包见[节点可观测性](docs/observability.md)。
 
 ## 配置
 

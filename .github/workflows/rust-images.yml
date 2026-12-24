@@ -48,7 +48,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools
-          cargo build --release --locked
+          cargo build --release --locked --features sentry,otlp
           bash tools/build-rust-musl.sh
       - name: Test both variants and save the tested images
         env:

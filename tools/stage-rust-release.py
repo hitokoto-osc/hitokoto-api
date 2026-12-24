@@ -57,9 +57,9 @@ def main(platform):
     if MACOS:
         env["CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO"] = "packed"
     # Stage each pair before Cargo overwrites the previous executable and symbols.
-    for suffix, options in [("-sentry", ["--features", "sentry"]), ("", [])]:
+    for suffix, features in [("-sentry", "sentry"), ("", "sentry,otlp")]:
         cmd = ["cargo", "rustc" if WINDOWS else "build", "--package", NAME, "--bin", NAME,
-               "--release", "--locked", *options]
+               "--release", "--locked", "--features", features]
         if WINDOWS:
             # Keep the builder's absolute PDB path out of the PE debug directory.
             cmd += ["--", "-C", f"link-arg=/PDBALTPATH:{PDB_NAME}"]

@@ -112,10 +112,23 @@ exercise() {
   stop_server
 
   # No mounted source, network or JSON export. Only redb can supply the first count.
-  server=$(docker run -d "${common[@]}" "${data[@]}" --network none "$second")
+  # Probe the actual packaged binary on loopback, without an external receiver.
+  server=$(docker run -d "${common[@]}" "${data[@]}" --network none \
+    -e HITOKOTO_MANAGEMENT__ENABLED=true -e HITOKOTO_TELEMETRY__EXPORTER=otlp \
+    -e HITOKOTO_SENTRY__DSN=invalid "$second")
   docker exec "$server" curl -fsS --max-time 5 --retry 12 --retry-all-errors \
     --retry-delay 1 http://127.0.0.1:8000/status |
     jq -e '.server_status.hitokoto.total == 43 and .requests.all.total >= 3'
+  docker exec "$server" curl -fsS http://127.0.0.1:9108/metrics > "$work/metrics"
+  grep -q '^hitokoto_http_requests_total{' "$work/metrics"
+  docker exec "$server" curl -fsS http://127.0.0.1:9108/snapshot |
+    jq -e '.schema_version == 1'
+  docker logs "$server" > "$work/startup" 2>&1
+  grep -Fq 'invalid HITOKOTO_SENTRY__DSN, Sentry disabled' "$work/startup"
+  if grep -Eq 'OTLP tracing unavailable|cannot initialize loopback OTLP exporter' "$work/startup"; then
+    echo 'Expected a working OTLP exporter in the container' >&2
+    exit 1
+  fi
   docker exec "$server" sh -ec 'test -s /data/requests.redb && test ! -e /data/requests.json'
   docker exec "$server" curl -fsS -H 'Host: counter.test' 'http://127.0.0.1:8000/?c=k' |
     jq -e '.id == 4850'
