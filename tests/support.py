@@ -70,6 +70,7 @@ class ApiTest(unittest.TestCase):
             "REQUESTS__HOSTS": json.dumps([HOST]),
             "REQUESTS__SAVE_INTERVAL_MS": 100,
             "NO_UPDATE_CHECK": 1,
+            "SENTRY__ENABLED": "false",
             **options,
         }
         env.update(

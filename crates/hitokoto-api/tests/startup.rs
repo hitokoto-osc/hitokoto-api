@@ -7,6 +7,7 @@ fn failure_flushes_one_safe_json_record_per_sink() {
     let dir = tempfile::tempdir().expect("test directory");
     let output = Command::new(env!("CARGO_BIN_EXE_hitokoto-api"))
         .env_clear()
+        .env("HITOKOTO_SENTRY__ENABLED", "false")
         .env("HITOKOTO_DATA_DIR", dir.path())
         .env("RUST_LOG", "off")
         .env("HITOKOTO_JSON_LOGGING", "true")

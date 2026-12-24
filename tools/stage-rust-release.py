@@ -46,7 +46,7 @@ def stage(target, output, stem):
             run("strip", "--strip-all", binary)
             run("objcopy", f"--add-gnu-debuglink={debug}", binary)
             symbols.write(debug, debug.name)
-    run(binary, "--version")
+    subprocess.run([binary, "--version"], check=True, env=dict(os.environ, HITOKOTO_SENTRY__ENABLED="false"))
     print(f"{binary.name}: {binary.stat().st_size} bytes, symbols: {archive.stat().st_size} bytes")
 
 
@@ -57,9 +57,9 @@ def main(platform):
     if MACOS:
         env["CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO"] = "packed"
     # Stage each pair before Cargo overwrites the previous executable and symbols.
-    for suffix, options in [("-sentry", ["--features", "sentry"]), ("", [])]:
+    for suffix, features in [("-telemetry", "sentry,otlp"), ("", "sentry")]:
         cmd = ["cargo", "rustc" if WINDOWS else "build", "--package", NAME, "--bin", NAME,
-               "--release", "--locked", *options]
+               "--release", "--locked", "--features", features]
         if WINDOWS:
             # Keep the builder's absolute PDB path out of the PE debug directory.
             cmd += ["--", "-C", f"link-arg=/PDBALTPATH:{PDB_NAME}"]

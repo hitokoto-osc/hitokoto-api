@@ -42,6 +42,11 @@
 
 ## Quick start
 
+**Starting with v3.1.0, official binaries and images report errors to Hitokoto's
+Sentry project by default.** Set `HITOKOTO_SENTRY__ENABLED=false` in the process
+environment before startup to disable reporting. For Docker, add
+`-e HITOKOTO_SENTRY__ENABLED=false` before the image name.
+
 ### Docker
 
 **Start with `hitokoto/api:latest`**, the recommended stable image based on
@@ -76,7 +81,12 @@ support Linux on amd64 and arm64.
 For `<version>`, use the release number without the leading `v`.
 Pin the image digest for repeatable deployments.
 
-Each push to `main` triggers a build of both `alpha` images. These previews
+For OTLP tracing, append `-telemetry` to a version, `latest` or `alpha` tag,
+after `-alpine` if present. For example, use `hitokoto/api:3.1.0-telemetry`
+or `hitokoto/api:3.1.0-alpine-telemetry`. Standard images such as
+`hitokoto/api:3.1.0` omit OTLP.
+
+Each push to `main` builds all four `alpha` images. These previews
 can change between releases. Use a stable tag for production.
 
 ### Standalone binary
@@ -93,7 +103,7 @@ With [rustup](https://rustup.rs/) installed, run these commands in the
 repository root. The build uses the pinned toolchain and lockfile.
 
 ```sh
-cargo build --release --locked
+cargo build --release --locked --features sentry
 HITOKOTO_SERVER__HOSTS=127.0.0.1 ./target/release/hitokoto-api
 ```
 
@@ -119,8 +129,11 @@ curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
-For out-of-band scrapes and optional sampled traces, see
-[Node observability](docs/observability.md). Both are off by default.
+Enable local metrics with `HITOKOTO_MANAGEMENT__ENABLED=true` in either edition.
+For traces, select the `-telemetry-` download or a `-telemetry` image and set
+`HITOKOTO_TELEMETRY__EXPORTER=otlp`. Metrics and tracing are off by default.
+See [Node observability](docs/observability.md) for Sentry settings,
+reported data, sampling and Docker networking.
 
 ## Configuration
 

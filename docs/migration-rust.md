@@ -11,8 +11,11 @@ Keep a backup of the v2 executable, configuration, environment and data.
 Rehearse the change on a copy with its own port. Stop the active writer before
 copying live data, migrating totals or switching versions. The NetEase Cloud
 Music extension is unavailable in v3. Remove the old `telemetry` block.
-[Node metrics and sampled OTLP traces](observability.md) use separate,
-process-only opt-ins. Neither inherits v2 settings.
+[Metrics, Sentry errors and OTLP traces](observability.md) use independent
+process environment variables. None inherit v2 settings. Official v3.1
+builds report errors to Hitokoto by default. For an offline deployment or
+to opt out, set `HITOKOTO_SENTRY__ENABLED=false` in the process environment
+before starting the new version. Metrics and tracing remain off by default.
 
 ## Move a container deployment
 

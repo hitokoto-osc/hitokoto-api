@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   offline:
+    env:
+      HITOKOTO_SENTRY__ENABLED: 'false'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

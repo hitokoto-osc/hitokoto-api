@@ -134,7 +134,8 @@ class Management(ApiTest):
             _, stderr = child.communicate(timeout=30)
             self.assertEqual(child.returncode, 1)
         self.assertEqual(stderr.count(b"ignoring management/telemetry/sentry"), 1)
-        self.assertEqual(stderr.count(b"HITOKOTO_SENTRY__DSN"), 1)
+        # The explicit test opt-out takes precedence over a malformed override.
+        self.assertNotIn(b"HITOKOTO_SENTRY__DSN", stderr)
         self.assertNotIn(marker.encode(), stderr)
 
     def test_invalid_port_and_bind_collision(self):

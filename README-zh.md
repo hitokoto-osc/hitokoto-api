@@ -38,6 +38,8 @@
 
 ## 快速开始
 
+**从 v3.1.0 起，官方下载包和镜像默认向一言的 Sentry 项目上报错误。** 如需关闭，请在启动前设置进程环境变量 `HITOKOTO_SENTRY__ENABLED=false`。使用 Docker 时，在镜像名前添加 `-e HITOKOTO_SENTRY__ENABLED=false`。
+
 ### Docker
 
 **使用 `hitokoto/api:latest` 启动**，这是推荐的稳定镜像，基于 Debian slim。首次运行会下载句子数据包。后续启动请保留命名卷。
@@ -67,7 +69,9 @@ docker run --rm --name hitokoto \
 
 `<version>` 请使用不带前导 `v` 的版本号。为实现可重复部署，请固定镜像摘要（digest）。
 
-每次推送到 `main` 都会触发两个 `alpha` 镜像的构建。这些预览版本可能在发布之间发生变化。生产环境请使用稳定标签。
+标准镜像（如 `hitokoto/api:3.1.0`）不含 OTLP。需要追踪时，在版本号、`latest` 或 `alpha` 标签末尾加上 `-telemetry`。Alpine 的后缀放在它前面，例如 `hitokoto/api:3.1.0-telemetry` 和 `hitokoto/api:3.1.0-alpine-telemetry`。
+
+每次推送到 `main` 都会触发四个 `alpha` 镜像的构建。这些预览版本可能在发布之间发生变化。生产环境请使用稳定标签。
 
 ### 独立二进制文件
 
@@ -78,7 +82,7 @@ docker run --rm --name hitokoto \
 安装 [rustup](https://rustup.rs/) 后，在仓库根目录运行以下命令。构建使用固定的工具链和锁定文件。
 
 ```sh
-cargo build --release --locked
+cargo build --release --locked --features sentry
 HITOKOTO_SERVER__HOSTS=127.0.0.1 ./target/release/hitokoto-api
 ```
 
@@ -102,7 +106,7 @@ curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
-如需通过独立的管理端口抓取指标，或通过 OTLP 导出采样追踪数据，请参阅[节点可观测性](docs/observability.md)。这两项功能默认均关闭。
+两个版本均可设置 `HITOKOTO_MANAGEMENT__ENABLED=true` 开启本地指标。需要追踪时，请选择文件名含 `-telemetry-` 的下载包或标签以 `-telemetry` 结尾的镜像，并设置 `HITOKOTO_TELEMETRY__EXPORTER=otlp`。指标和追踪均默认关闭。Sentry 上报内容、采样率与容器配置见[节点可观测性](docs/observability.md)。
 
 ## 配置
 
