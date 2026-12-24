@@ -5,6 +5,10 @@ use reqwest::Url;
 use sentry::types::Dsn;
 use strum::{EnumString, IntoStaticStr};
 
+// Public ingestion address, without a secret key. Only an absent override falls back.
+const DEFAULT_DSN: &str =
+    "https://9e3019aa154c45ba8affa9a34c7fe162@o673612.ingest.us.sentry.io/5768310";
+const ENABLED: &str = "HITOKOTO_SENTRY__ENABLED";
 const DSN: &str = "HITOKOTO_SENTRY__DSN";
 const ENVIRONMENT: &str = "HITOKOTO_SENTRY__ENVIRONMENT";
 const SAMPLE_RATE: &str = "HITOKOTO_SENTRY__SAMPLE_RATE";
@@ -67,28 +71,35 @@ impl SampleRate {
 
 impl Settings {
     pub(crate) fn capture() -> Option<Self> {
-        let read = |key| {
-            env::var_os(key)
-                .map(|v| v.into_string().map_err(|_| key))
-                .transpose()
-        };
-        let parse = || {
-            let Some(dsn) = read(DSN)? else {
-                return Ok(None);
-            };
-            if dsn.is_empty() {
-                return Ok(None);
-            }
-            Self::parse(
-                &dsn,
-                read(ENVIRONMENT)?.as_deref(),
-                read(SAMPLE_RATE)?.as_deref(),
-            )
-        };
-        parse().unwrap_or_else(|key: &'static str| {
+        Self::from_env(env::var_os).unwrap_or_else(|key| {
             eprintln!("invalid {key}, Sentry disabled");
             None
         })
+    }
+
+    fn from_env(
+        get: impl Fn(&'static str) -> Option<std::ffi::OsString>,
+    ) -> Result<Option<Self>, &'static str> {
+        let read = |key| {
+            get(key)
+                .map(|v| v.into_string().map_err(|_| key))
+                .transpose()
+        };
+        match read(ENABLED)?.as_deref() {
+            Some("false") => return Ok(None),
+            Some("true") | None => {}
+            _ => return Err(ENABLED),
+        }
+        let dsn = read(DSN)?;
+        let dsn = dsn.as_deref().unwrap_or(DEFAULT_DSN);
+        if dsn.is_empty() {
+            return Ok(None);
+        }
+        Self::parse(
+            dsn,
+            read(ENVIRONMENT)?.as_deref(),
+            read(SAMPLE_RATE)?.as_deref(),
+        )
     }
 
     pub(super) fn parse(
@@ -121,7 +132,32 @@ pub(super) const TEST_DSN: &str = "https://public@example.invalid/42";
 
 #[cfg(test)]
 mod tests {
-    use super::{Settings, TEST_DSN};
+    use super::{DSN, ENABLED, SAMPLE_RATE, Settings, TEST_DSN};
+
+    #[test]
+    fn only_a_missing_dsn_uses_the_public_project() {
+        // Parse settings in isolation. Never construct a transport for the public DSN.
+        let settings = Settings::from_env(|_| None).unwrap().unwrap();
+        assert_eq!(
+            settings.project.endpoint().as_str(),
+            "https://o673612.ingest.us.sentry.io/api/5768310/envelope/"
+        );
+        let custom = Settings::from_env(|key| (key == DSN).then(|| TEST_DSN.into()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            custom.project.endpoint().as_str(),
+            "https://example.invalid/api/42/envelope/"
+        );
+        for (key, value) in [(ENABLED, "false"), (DSN, ""), (SAMPLE_RATE, "0")] {
+            let result = Settings::from_env(|k| (k == key).then(|| value.into()));
+            assert!(result.unwrap().is_none());
+        }
+        for key in [DSN, ENABLED] {
+            let result = Settings::from_env(|k| (k == key).then(|| "invalid".into()));
+            assert_eq!(result.err(), Some(key));
+        }
+    }
 
     #[test]
     fn fail_closed_and_never_return_input_in_errors() {

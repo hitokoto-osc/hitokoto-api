@@ -23,6 +23,8 @@ permissions:
 
 jobs:
   native:
+    env:
+      HITOKOTO_SENTRY__ENABLED: 'false'
     name: Test and export (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -44,18 +46,21 @@ jobs:
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("crates/hitokoto-api/Cargo.toml", "rb"))["package"]["version"])')
           [[ $TAG =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           [[ $TAG == "v$version" && $GITHUB_REF == "refs/tags/$TAG" ]]
-      - name: Build GNU and static musl binaries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-          cargo build --release --locked --features sentry,otlp
-          bash tools/build-rust-musl.sh
-      - name: Test both variants and save the tested images
+      - name: Build, test and save standard and telemetry images on Debian and Alpine
         env:
           RUST_IMAGE_DIR: ${{ runner.temp }}/images
         run: |
-          bash tools/test-rust-docker.sh target/release/hitokoto-api \
-            "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          for edition in standard telemetry; do
+            features=sentry
+            if [[ $edition == telemetry ]]; then features=sentry,otlp; fi
+            cargo build --release --locked --features "$features"
+            bash tools/build-rust-musl.sh "$edition"
+            # Save each tested pair before Cargo overwrites the executables.
+            bash tools/test-rust-docker.sh target/release/hitokoto-api \
+              "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api" "$edition"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: images-${{ matrix.arch }}
@@ -72,13 +77,13 @@ jobs:
         with:
           pattern: images-*
           path: input
-      - name: Assemble both OCI indexes and verify their platforms
+      - name: Assemble all four OCI indexes and verify their platforms
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends podman skopeo
           mkdir output
-          for variant in debian alpine; do
+          for variant in debian alpine debian-telemetry alpine-telemetry; do
             list="localhost/hitokoto:$variant"
             podman manifest create "$list"
             for arch in amd64 arm64; do
@@ -128,6 +133,12 @@ jobs:
           publish() {
             skopeo copy --all --preserve-digests "oci:output/$1:tested" "docker://docker.io/hitokoto/api:$2"
           }
+          publish_editions() {
+            publish debian "$1"
+            publish alpine "$1-alpine"
+            publish debian-telemetry "$1-telemetry"
+            publish alpine-telemetry "$1-alpine-telemetry"
+          }
           printf '%s' "$DOCKERHUB_TOKEN" | skopeo login --username "$DOCKERHUB_USERNAME" --password-stdin docker.io
           unset DOCKERHUB_TOKEN
           trap 'skopeo logout docker.io' EXIT
@@ -138,8 +149,7 @@ jobs:
               echo "Skipping superseded commit on main."
               exit 0
             fi
-            publish debian alpha
-            publish alpine alpha-alpine
+            publish_editions alpha
           elif [[ $GITHUB_EVENT_NAME == release ]]; then
             # Recheck the live tag and release after waiting for the publishing lock.
             release=$(gh api "$repo/releases/$RELEASE_ID")
@@ -147,15 +157,13 @@ jobs:
             commit=$(gh api "$repo/commits/$TAG" --jq '.sha')
             [[ $commit == "$GITHUB_SHA" ]]
             version=${TAG#v}
-            publish debian "$version"
-            publish alpine "$version-alpine"
+            publish_editions "$version"
             latest=$(gh api "$repo/releases/latest" --jq '.id')
             if [[ $latest != "$RELEASE_ID" ]]; then
               echo "Only the current stable release can move floating tags."
               exit 0
             fi
-            publish debian latest
-            publish alpine latest-alpine
+            publish_editions latest
             publish debian release
           else
             exit 1

@@ -3,6 +3,11 @@
 set -euo pipefail
 gnu=${1:?pass the native GNU executable}
 musl=${2:?pass the native static musl executable}
+case ${3:-standard} in
+  standard) suffix= ;;
+  telemetry) suffix=-telemetry ;;
+  *) echo 'Expected standard or telemetry' >&2; exit 1 ;;
+esac
 work=$(mktemp -d)
 server=
 mirror=
@@ -32,7 +37,7 @@ build_image() {
   image=$(cat "$work/$variant")
   size=$(docker image inspect -f '{{.Size}}' "$image")
   archive=$(docker image save "$image" | gzip -1 | wc -c)
-  printf '| %s | %s | %s | %s | %s |\n' "$(uname -m)" "$variant" \
+  printf '| %s | %s | %s | %s | %s |\n' "$(uname -m)" "$variant$suffix" \
     "$(stat -c %s "$binary")" "$size" "$archive" >> "$work/sizes"
 }
 build_image debian "$gnu"
@@ -61,6 +66,7 @@ done
 docker exec "$mirror" cat /data/caddy/pki/authorities/local/root.crt > "$work/ca.pem"
 chmod 0444 "$work/ca.pem"
 common=(--read-only --tmpfs /tmp:rw,noexec,nosuid
+  -e HITOKOTO_SENTRY__ENABLED=false
   -e HITOKOTO_SENTENCES__INDEX_URL=https://mirror.test/version.json
   -e HITOKOTO_SENTENCES__FILES_URL=https://mirror.test/
   -e HITOKOTO_SENTENCES__STARTUP_RETRIES=1
@@ -114,8 +120,7 @@ exercise() {
   # No mounted source, network or JSON export. Only redb can supply the first count.
   # Probe the actual packaged binary on loopback, without an external receiver.
   server=$(docker run -d "${common[@]}" "${data[@]}" --network none \
-    -e HITOKOTO_MANAGEMENT__ENABLED=true -e HITOKOTO_TELEMETRY__EXPORTER=otlp \
-    -e HITOKOTO_SENTRY__DSN=invalid "$second")
+    -e HITOKOTO_MANAGEMENT__ENABLED=true -e HITOKOTO_TELEMETRY__EXPORTER=otlp "$second")
   docker exec "$server" curl -fsS --max-time 5 --retry 12 --retry-all-errors \
     --retry-delay 1 http://127.0.0.1:8000/status |
     jq -e '.server_status.hitokoto.total == 43 and .requests.all.total >= 3'
@@ -124,8 +129,9 @@ exercise() {
   docker exec "$server" curl -fsS http://127.0.0.1:9108/snapshot |
     jq -e '.schema_version == 1'
   docker logs "$server" > "$work/startup" 2>&1
-  grep -Fq 'invalid HITOKOTO_SENTRY__DSN, Sentry disabled' "$work/startup"
-  if grep -Eq 'OTLP tracing unavailable|cannot initialize loopback OTLP exporter' "$work/startup"; then
+  if [[ -z $suffix ]]; then
+    grep -Fq 'OTLP tracing unavailable in this build' "$work/startup"
+  elif grep -Eq 'OTLP tracing unavailable|cannot initialize loopback OTLP exporter' "$work/startup"; then
     echo 'Expected a working OTLP exporter in the container' >&2
     exit 1
   fi
@@ -156,6 +162,6 @@ exercise alpine debian
 if [[ -n ${RUST_IMAGE_DIR:-} ]]; then
   mkdir -p "$RUST_IMAGE_DIR"
   for variant in debian alpine; do
-    docker image save -o "$RUST_IMAGE_DIR/$variant.tar" "$(cat "$work/$variant")"
+    docker image save -o "$RUST_IMAGE_DIR/$variant$suffix.tar" "$(cat "$work/$variant")"
   done
 fi

@@ -159,8 +159,10 @@ check for another writer and restore a backup if needed. Follow the
 when crossing the v2 boundary.
 
 Development mode (`-D`) enables `/test` and a controlled `/crash` (500).
-Diagnostics expose only allowed headers and limited CPU details. The v3.1 standard
-release includes [metrics, Sentry and OTLP](../observability.md), all disabled
-by default. Legacy telemetry settings produce a warning. There is no program
+Diagnostics expose only allowed headers and limited CPU details. Official v3.1 builds enable
+[Sentry reporting](../observability.md) by default. Set
+`HITOKOTO_SENTRY__ENABLED=false` for tests and offline deployments.
+Local metrics are opt-in. Only the telemetry edition includes OTLP.
+Legacy telemetry settings produce a warning. There is no program
 update check. `HITOKOTO_NO_UPDATE_CHECK=1` leaves sentence sync
 active. Use `sentences.local_dir` for an offline deployment.

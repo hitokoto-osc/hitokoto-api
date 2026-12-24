@@ -97,7 +97,9 @@ pub fn run() -> Result<(), Error> {
     #[cfg(feature = "sentry")]
     let reporting = crate::reporting::Settings::capture();
     #[cfg(not(feature = "sentry"))]
-    if std::env::var_os("HITOKOTO_SENTRY__DSN").is_some_and(|dsn| !dsn.is_empty()) {
+    if !std::env::var("HITOKOTO_SENTRY__ENABLED").is_ok_and(|v| v == "false")
+        && std::env::var_os("HITOKOTO_SENTRY__DSN").is_some_and(|dsn| !dsn.is_empty())
+    {
         eprintln!("HITOKOTO_SENTRY__DSN ignored, Sentry unavailable in this build");
     }
     let config = config::load().context(ConfigurationSnafu)?;

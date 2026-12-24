@@ -1,7 +1,9 @@
 # Node observability
 
-Local metrics, sampled request traces and error reports are independent
-and off by default.
+**Official v3.1 binaries and images send error reports to Hitokoto's Sentry
+project by default.** Set `HITOKOTO_SENTRY__ENABLED=false` to opt out before
+startup. Local metrics and sampled request traces are independent and off
+by default.
 Set these options in the **process environment** before starting the service.
 The application's own `.env` loader ignores them. File-based `management`,
 `telemetry` and `sentry` sections are ignored with a warning, even when set
@@ -23,28 +25,33 @@ and must never be trusted for authentication.
 
 | Artifact | Metrics and snapshots | Sentry | OTLP traces |
 | --- | --- | --- | --- |
-| Standard `hitokoto-api-<platform>` download | Yes | Yes | Yes |
-| `hitokoto-api-sentry-<platform>` download | Yes | Yes | No |
-| `hitokoto/api:3.1.0` and `hitokoto/api:3.1.0-alpine` | Yes | Yes | Yes |
+| Standard `hitokoto-api-<platform>` download | Yes | Yes | No |
+| `hitokoto-api-telemetry-<platform>` download | Yes | Yes | Yes |
+| `hitokoto/api:3.1.0` and `hitokoto/api:3.1.0-alpine` | Yes | Yes | No |
+| `hitokoto/api:3.1.0-telemetry` and `hitokoto/api:3.1.0-alpine-telemetry` | Yes | Yes | Yes |
 
-On Windows append `.exe`. For a source build matching the standard feature set,
-run `cargo build --release --locked --features sentry,otlp`. Cargo's default
-features remain empty. Without opt-in, the server starts no management
-listener, Sentry worker or OTLP exporter.
+On Windows append `.exe`. The old `-sentry-` download is now the standard
+edition. For a matching source build, use `cargo build --release --locked
+--features sentry` or add OTLP with `--features sentry,otlp`.
+Cargo's default features remain empty. Both editions keep the management
+listener and OTLP exporter off until configured.
 
 ### Configure a container
 
-Pass runtime settings through Docker's `--env-file` or Compose's `environment`.
-Keep the Sentry DSN in your secret store. For example, with the DSN already
-exported in the host shell, run the following command to enable all three.
+Pass settings through Docker's `--env-file` or Compose's `environment`.
+For the standard edition with error reporting disabled, run
+`docker run --rm -e HITOKOTO_SENTRY__ENABLED=false hitokoto/api:3.1.0`.
+
+For a telemetry node with all three facilities enabled, run the following
+command with a local collector.
 
 ```sh
 docker run --rm --name hitokoto -p 127.0.0.1:8000:8000 \
   -v hitokoto-data:/data \
   -e HITOKOTO_MANAGEMENT__ENABLED=true \
-  -e HITOKOTO_SENTRY__DSN -e HITOKOTO_SENTRY__ENVIRONMENT=production \
+  -e HITOKOTO_SENTRY__ENVIRONMENT=production \
   -e HITOKOTO_TELEMETRY__EXPORTER=otlp -e HITOKOTO_TELEMETRY__SAMPLE_RATE=0.01 \
-  hitokoto/api:3.1.0
+  hitokoto/api:3.1.0-telemetry
 ```
 
 Check metrics with `docker exec hitokoto curl -fsS http://127.0.0.1:9108/metrics`.
@@ -61,7 +68,7 @@ This stages two native executables in `target/variants/release/`
 (with `.exe` on Windows). `hitokoto-api` omits the exporter and warns
 if asked to export traces. `hitokoto-api-otlp` includes it via
 `cargo build --release --locked --features otlp`. Both variants support
-scraping. Local staging does not sign or publish the binaries.
+scraping and omit Sentry. Local staging does not sign or publish the binaries.
 
 ## Scrape a node
 
@@ -175,12 +182,17 @@ HTTP drains.
 
 ## Report errors to Sentry
 
-Use either v3.1 download or container image. The client starts only in
-server mode after configuration succeeds.
+The client starts only in server mode after configuration succeeds.
+With the `sentry` feature, omitting the DSN selects the public Hitokoto
+project (5768310 at `o673612.ingest.us.sentry.io`). An empty DSN, a zero
+sample rate or `HITOKOTO_SENTRY__ENABLED=false` prevents client and worker
+initialization and all Sentry network requests. Set the switch explicitly
+in tests and offline installations.
 
 | Process variable | Behavior |
 | --- | --- |
-| `HITOKOTO_SENTRY__DSN` | Supply an HTTPS project DSN through the service secret store. Omit it to disable reporting. Private keys, query strings and fragments are rejected. |
+| `HITOKOTO_SENTRY__ENABLED` | `true` (default) or `false`. Setting `false` takes precedence over all other Sentry settings. |
+| `HITOKOTO_SENTRY__DSN` | Supply an HTTPS project DSN to override the default. Set it to an empty string to disable reporting. Private keys, query strings and fragments are rejected. |
 | `HITOKOTO_SENTRY__ENVIRONMENT` | Set `production`, `staging` or `development` (default). Use separate projects to isolate environments. |
 | `HITOKOTO_SENTRY__SAMPLE_RATE` | Error probability from 0 to 1, default 1. Zero disables the client. This also applies to panics. |
 
@@ -189,7 +201,7 @@ upstream sampling headers and log levels do not control this client.
 Tracing, profiling and sessions are disabled. Delivery uses direct HTTPS
 with certificate verification, no proxy, no redirects and no retries.
 The receiver can see the node's egress IP. Use an approved receiver and
-review its retention and privacy settings before enabling reports.
+review its retention and privacy settings before starting the service.
 
 The service reports panics (including caught panics), unexpected business
 5xx responses and the first internal fault that stops the service. It

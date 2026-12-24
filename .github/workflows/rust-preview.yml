@@ -50,6 +50,7 @@ jobs:
           - { platform: windows-x64, os: windows-latest, ext: '.exe' }
     env:
       FILE: hitokoto-api-${{ matrix.platform }}${{ matrix.ext }}
+      HITOKOTO_SENTRY__ENABLED: 'false'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,13 +59,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Build full and Sentry-only binaries with matching symbol archives
+      - name: Build standard and telemetry binaries with matching symbol archives
         run: python tools/stage-rust-release.py ${{ matrix.platform }}
-      - name: Exercise the Sentry executable with export disabled
+      - name: Exercise the telemetry executable with export disabled
         env:
-          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/hitokoto-api-sentry-${{ matrix.platform }}${{ matrix.ext }}
+          HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/hitokoto-api-telemetry-${{ matrix.platform }}${{ matrix.ext }}
         run: python -m unittest discover -s tests -p test_management.py -v
-      - name: Exercise the standard executable with Sentry and OTLP compiled in
+      - name: Exercise the standard executable with reporting disabled
         env:
           HITOKOTO_TEST_BINARY: ${{ github.workspace }}/preview/${{ env.FILE }}
         run: python -m unittest discover -s tests -v
@@ -79,16 +80,18 @@ jobs:
           /usr/bin/python3 tools/test-schema.py
           cp crates/hitokoto-api/config.{schema.json,example.yml} preview/
       # Build musl for containers only. Keep the GNU asset in preview/ unchanged.
-      - name: Build a native static musl executable for Alpine
+      - name: Verify both editions on Debian and static musl Alpine
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools
-          bash tools/build-rust-musl.sh
-      - name: Verify Debian and Alpine on the native runner
-        if: runner.os == 'Linux'
-        run: |
-          bash tools/test-rust-docker.sh "preview/$FILE" "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api"
+          for edition in standard telemetry; do
+            file="$FILE"
+            if [[ $edition == telemetry ]]; then file="${FILE/hitokoto-api-/hitokoto-api-telemetry-}"; fi
+            bash tools/build-rust-musl.sh "$edition"
+            bash tools/test-rust-docker.sh "preview/$file" \
+              "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api" "$edition"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: rust-preview-${{ matrix.platform }}
@@ -192,7 +195,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $tool = $env:CERTUM_SIGNTOOL_PATH
           if (!$tool) { throw 'Windows SDK SignTool not found' }
-          foreach ($file in 'input/hitokoto-api-windows-x64.exe', 'input/hitokoto-api-sentry-windows-x64.exe') {
+          foreach ($file in 'input/hitokoto-api-windows-x64.exe', 'input/hitokoto-api-telemetry-windows-x64.exe') {
             & $tool sign /sha1 $env:THUMBPRINT /fd sha256 /tr http://time.certum.pl /td sha256 $file
             & $tool verify /pa /all /tw $file
             $sig = Get-AuthenticodeSignature -LiteralPath $file
@@ -210,7 +213,7 @@ jobs:
           name: signed-windows
           path: |
             input/hitokoto-api-windows-x64.exe
-            input/hitokoto-api-sentry-windows-x64.exe
+            input/hitokoto-api-telemetry-windows-x64.exe
           if-no-files-found: error
           overwrite: true
 
@@ -307,7 +310,7 @@ jobs:
             exit 1
           fi
 
-          for file in input/hitokoto-api{,-sentry}-darwin-{x64,arm64}; do
+          for file in input/hitokoto-api{,-telemetry}-darwin-{x64,arm64}; do
             platform=${file##*-}
             arch=$platform
             if [[ $platform == x64 ]]; then arch=x86_64; fi
@@ -341,7 +344,7 @@ jobs:
           for platform in x64 arm64; do
             # Submit both signed variants together per architecture.
             mkdir "$tmp/$platform"
-            cp input/hitokoto-api{,-sentry}-darwin-"$platform" "$tmp/$platform/"
+            cp input/hitokoto-api{,-telemetry}-darwin-"$platform" "$tmp/$platform/"
             ditto -c -k "$tmp/$platform" "$tmp/$platform.zip"
           done
 
@@ -500,7 +503,7 @@ jobs:
             *) echo "::error::Unexpected notarization result"; exit 1 ;;
           esac
           shasum -a 256 -c "$RUNNER_TEMP/signed-macos.sha256"
-          for file in input/hitokoto-api{,-sentry}-darwin-{x64,arm64}; do
+          for file in input/hitokoto-api{,-telemetry}-darwin-{x64,arm64}; do
             codesign --verify --strict "$file"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -510,8 +513,8 @@ jobs:
           path: |
             input/hitokoto-api-darwin-x64
             input/hitokoto-api-darwin-arm64
-            input/hitokoto-api-sentry-darwin-x64
-            input/hitokoto-api-sentry-darwin-arm64
+            input/hitokoto-api-telemetry-darwin-x64
+            input/hitokoto-api-telemetry-darwin-arm64
           if-no-files-found: error
           overwrite: true
 
@@ -559,14 +562,14 @@ jobs:
           fi
           case "$WINDOWS" in
             true)
-              install -m 755 signed-windows/hitokoto-api{,-sentry}-windows-x64.exe release/
+              install -m 755 signed-windows/hitokoto-api{,-telemetry}-windows-x64.exe release/
               signing="Both Windows executables carry timestamped Certum signatures." ;;
             false) signing="Both Windows executables are unsigned." ;;
             *) exit 1 ;;
           esac
           case "$MACOS/$NOTARIZED" in
             true/true|true/false)
-              install -m 755 signed-macos/hitokoto-api{,-sentry}-darwin-{x64,arm64} release/
+              install -m 755 signed-macos/hitokoto-api{,-telemetry}-darwin-{x64,arm64} release/
               signing+=" All four macOS executables have timestamped Developer ID Application signatures and use the Hardened Runtime."
               if [[ $NOTARIZED == true ]]; then
                 signing+=" Apple accepted both notarization submissions."
@@ -582,7 +585,7 @@ jobs:
         working-directory: release
         run: |
           files=(config.schema.json config.example.yml)
-          for stem in hitokoto-api{,-sentry}-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,windows-x64}; do
+          for stem in hitokoto-api{,-telemetry}-{linux-x64,linux-arm64,darwin-x64,darwin-arm64,windows-x64}; do
             ext=
             if [[ $stem == *-windows-* ]]; then ext=.exe; fi
             files+=("$stem$ext" "$stem-symbols.zip")
@@ -674,7 +677,7 @@ jobs:
 
           Choose Linux or macOS for x64 or arm64, or Windows for x64. Verify the download against \`SHA256SUMS\` and grant execute permission on Unix. The example configuration uses a test bundle. Set your own local directory or remove \`sentences.local_dir\` to use a mirror.
 
-          Standard binaries include [metrics, Sentry and OTLP tracing](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/observability.md). All three are off by default. The \`-sentry-\` variant omits OTLP. Keep the symbols ZIP matching your exact binary.
+          Both editions report errors to the Hitokoto Sentry project by default. Set \`HITOKOTO_SENTRY__ENABLED=false\` in the process environment to disable reporting. Both include local metrics. Only the \`-telemetry-\` edition includes OTLP tracing. Metrics and tracing are off by default. See [observability settings](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/observability.md). Keep the symbols ZIP matching your exact binary.
 
           $SIGNING
           EOF
