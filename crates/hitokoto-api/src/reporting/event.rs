@@ -11,57 +11,61 @@ use super::stack::Stack;
 use crate::http::{ROUTE_LABEL, Route};
 
 const PANIC_KIND: &str = "panic";
+pub(super) const STACK_SOURCE: &str = "stack_source";
 
 #[derive(Clone, Copy, PartialEq, Eq, IntoStaticStr)]
 #[strum(serialize_all = "snake_case", const_into_str)]
-pub(super) enum PanicSite {
-    Sentence,
-    Middleware,
+pub(super) enum Subsystem {
     Statistics,
     Bundle,
-    Bootstrap,
-    Unknown,
+    Runtime,
+    Listener,
+}
+
+#[derive(IntoStaticStr)]
+#[strum(serialize_all = "snake_case", const_into_str)]
+pub(super) enum StackSource {
+    Origin,
+    Boundary,
+    Unavailable,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
-    Panic(PanicSite),
+    Panic,
     Http(Route, StatusCode),
     Serialization(Route),
     Stopped {
-        subsystem: &'static str,
+        subsystem: Subsystem,
         reason: &'static str,
     },
 }
 
 impl Kind {
     pub(super) fn severe(self) -> bool {
-        matches!(self, Self::Panic(_) | Self::Stopped { .. })
+        matches!(self, Self::Panic | Self::Stopped { .. })
     }
 }
 
-#[derive(Clone, Copy)]
 pub(super) struct Report {
     pub kind: Kind,
     pub stack: Stack,
-    pub origin: bool,
     pub time: SystemTime,
 }
 
 impl Report {
-    pub(super) fn new(kind: Kind, stack: Stack, origin: bool) -> Self {
+    pub(super) fn new(kind: Kind, stack: Stack) -> Self {
         Self {
             kind,
             stack,
-            origin,
             time: SystemTime::now(),
         }
     }
 
-    pub(super) fn event(self, environment: Environment) -> Event<'static> {
+    pub(super) fn event(&self, environment: Environment) -> Event<'static> {
         let mut event = Event {
             platform: "native".into(),
-            release: Some(concat!("hitokoto-api@", env!("CARGO_PKG_VERSION")).into()),
+            release: Some(concat!(env!("CARGO_PKG_NAME"), "@", env!("CARGO_PKG_VERSION")).into()),
             environment: Some(environment.into_str().into()),
             timestamp: self.time,
             level: if self.kind.severe() {
@@ -71,14 +75,15 @@ impl Report {
             },
             ..Event::default()
         };
-        let mut fingerprint: Vec<Cow<'static, str>> = vec!["hitokoto-api".into(), "v1".into()];
+        let mut fingerprint: Vec<Cow<'static, str>> =
+            vec![env!("CARGO_PKG_NAME").into(), "v1".into()];
         let (kind, title) = match self.kind {
-            Kind::Panic(site) => {
-                fingerprint.extend([PANIC_KIND.into(), site.into_str().into()]);
+            Kind::Panic => {
+                fingerprint.extend([PANIC_KIND.into(), "{{ default }}".into()]);
                 (PANIC_KIND, "Application panic")
             }
             Kind::Stopped { subsystem, reason } => {
-                fingerprint.extend([subsystem.into(), reason.into()]);
+                fingerprint.extend([subsystem.into_str().into(), reason.into()]);
                 (reason, "Service stopped")
             }
             Kind::Http(route, _) | Kind::Serialization(route) => {
@@ -97,16 +102,18 @@ impl Report {
                 (code, "Unexpected HTTP server error")
             }
         };
-        let stacktrace = self.stack.encode();
+        let stacktrace = self.stack.attach(&mut event);
         let source = if stacktrace.is_none() {
-            "unavailable"
-        } else if self.origin {
-            "origin"
+            StackSource::Unavailable
+        } else if matches!(self.kind, Kind::Panic | Kind::Serialization(_)) {
+            StackSource::Origin
         } else {
-            "boundary"
+            StackSource::Boundary
         };
         event.tags.insert("error_kind".into(), kind.into());
-        event.tags.insert("stack_source".into(), source.into());
+        event
+            .tags
+            .insert(STACK_SOURCE.into(), source.into_str().into());
         event.fingerprint = Cow::Owned(fingerprint);
         event.exception.values.push(Exception {
             ty: kind.into(),

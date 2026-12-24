@@ -147,12 +147,9 @@ async fn count(State(traffic): State<Traffic>, req: Request, next: Next) -> Resp
     #[cfg(feature = "sentry")]
     if crate::reporting::enabled() {
         let route = Route::from_request(&req);
-        return app_scope!(Count, async {
-            let mut response = dispatch(traffic, req, next).await;
-            crate::reporting::response(route, &mut response);
-            response
-        })
-        .await;
+        let mut response = dispatch(traffic, req, next).await;
+        crate::reporting::response(route, &mut response);
+        return response;
     }
     dispatch(traffic, req, next).await
 }

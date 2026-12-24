@@ -1,4 +1,4 @@
-//! Only the worker touches the SDK and blocking HTTP client.
+//! Only the worker builds SDK events and runs the blocking HTTP client.
 use std::cell::Cell;
 use std::panic;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -160,9 +160,7 @@ fn install_hook() {
                 .try_with(|flag| !flag.replace(true))
                 .unwrap_or(false)
         {
-            let mut stack = Stack::current();
-            let (site, origin) = stack.panic(info.location());
-            offer(Report::new(Kind::Panic(site), stack, origin));
+            offer(Report::new(Kind::Panic, Stack::capture()));
             let _ = SUPPRESS.try_with(|flag| flag.set(false));
         }
         previous(info);
@@ -243,7 +241,7 @@ impl Drop for Guard {
 #[cfg(test)]
 mod tests {
     use super::{Control, Guard, Inbox, Ingress, NORMAL, RESERVED};
-    use crate::reporting::event::{Kind, PanicSite, Report};
+    use crate::reporting::event::{Kind, Report};
     use crate::reporting::stack::Stack;
     use std::sync::{Arc, atomic::Ordering, mpsc};
     use std::thread;
@@ -269,18 +267,10 @@ mod tests {
             axum::body::Body::empty(),
         ));
         for _ in 0..=NORMAL {
-            ingress.offer(Report::new(
-                Kind::Serialization(route),
-                Stack::default(),
-                true,
-            ));
+            ingress.offer(Report::new(Kind::Serialization(route), Stack::default()));
         }
         for _ in 0..=RESERVED {
-            ingress.offer(Report::new(
-                Kind::Panic(PanicSite::Unknown),
-                Stack::default(),
-                false,
-            ));
+            ingress.offer(Report::new(Kind::Panic, Stack::default()));
         }
         assert_eq!(control.full.load(Ordering::Relaxed), 2);
         for _ in 0..RESERVED {

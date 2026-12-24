@@ -22,8 +22,6 @@ struct Ping {
 }
 
 async fn ping(query: Query) -> JsonResponse<Ping> {
-    #[cfg(feature = "sentry")]
-    let _scope = crate::reporting::enter(crate::reporting::Site::Ping);
     JsonResponse::new(Ping {
         status: 200,
         message: "ok",
