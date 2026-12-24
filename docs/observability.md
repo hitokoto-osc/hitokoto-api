@@ -233,8 +233,13 @@ In a rolling minute it allows five attempts per ordinary fingerprint and
 [receiver rate limits](https://develop.sentry.dev/sdk/foundations/transport/rate-limiting/).
 Each attempt has a one-second timeout. Once the service drains, the worker
 gets up to two additional seconds to finish. Overload, network failures
-and abrupt exit can lose reports. Use full metrics for alerts. To roll back,
-remove the DSN and restart the process.
+and abrupt exit can lose reports. Use full metrics for alerts.
+
+To disable Sentry, set `HITOKOTO_SENTRY__ENABLED=false` in the process
+environment and restart the service. You can also set
+`HITOKOTO_SENTRY__DSN=""` or `HITOKOTO_SENTRY__SAMPLE_RATE=0` and restart.
+Removing a custom DSN alone restores the default Hitokoto Sentry project
+and leaves error reporting enabled.
 
 ### Match release symbols
 
