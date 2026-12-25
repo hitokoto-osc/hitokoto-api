@@ -218,11 +218,11 @@ jobs:
           overwrite: true
 
   macos:
-    name: Sign and verify both macOS binaries
+    name: Sign and verify both macOS editions
     needs: build
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     environment: release-signing
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
       # Set to "true" once Apple enables notarization for the team (status 7000).
@@ -261,6 +261,105 @@ jobs:
           pattern: rust-preview-darwin-*
           merge-multiple: true
           path: input
+      - name: Install pinned rcodesign and prepare the verifier
+        if: steps.policy.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-yaml python3-asn1crypto zip
+          cd "$RUNNER_TEMP"
+          name=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$name.tar.gz" -o rcodesign.tar.gz
+          echo 'dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz' | sha256sum -c -
+          tar -xzf rcodesign.tar.gz --strip-components=1 "$name/rcodesign"
+          chmod 700 rcodesign
+          ./rcodesign --version
+
+          # Keep the privileged job independent of a repository checkout.
+          cat > verify-macos.py <<'PY'
+          """Verify a thin standalone Mach-O without executing the downloaded artifact."""
+          import os
+          from pathlib import Path
+          import re
+          import struct
+          import subprocess
+          import sys
+          import tempfile
+
+          from asn1crypto import cms, pem, tsp  # Register RFC 3161 content types.
+          import yaml
+
+
+          def require(ok, reason):
+              if not ok:
+                  raise SystemExit(f"::error::{binary.name}: {reason}")
+
+
+          binary = Path(sys.argv[1])
+          team = os.environ["APPLE_TEAM_ID"]
+          cpu = {"x64": 0x01000007, "arm64": 0x0100000C}[binary.name.split("-")[-1]]
+          with binary.open("rb") as f:
+              magic, actual, _, kind = struct.unpack("<4I", f.read(16))
+          require((magic, actual, kind) == (0xFEEDFACF, cpu, 2), "expected a thin 64-bit Mach-O executable")
+
+          tool = Path(os.environ["RUNNER_TEMP"]) / "rcodesign"
+          subprocess.run([tool, "verify", binary], check=True)
+          entity, = yaml.safe_load(subprocess.check_output([tool, "print-signature-info", binary]))
+          signature = entity["entity"]["mach_o"]["signature"]
+          directory = signature["code_directory"]
+          require(directory["team_name"] == team, "unexpected TeamIdentifier")
+          require(re.search(r"\bRUNTIME\b", directory["flags"]), "missing Hardened Runtime")
+          signer, = signature["cms"]["signers"]
+          tsa, = signer["time_stamp_token"]["signers"]
+          require(signer["signature_verifies"] and tsa["signature_verifies"], "invalid CMS or timestamp")
+          leaf, = [c for c in signature["cms"]["certificates"]
+                   if c.get("apple_certificate_profile") == "developer-id-application"]
+          require(leaf["chains_to_apple_root_ca"] and leaf["apple_team_id"] == team,
+                  "expected an Apple Developer ID Application certificate for the configured team")
+
+          # Verify the detached content and the timestamp imprint as well as the signatures.
+          # Trust only Apple Inc. Root, Apple Root CA G2 and G3, never an arbitrary embedded root.
+          roots = {
+              "b0b1730ecbc7ff4505142c49f1295e6eda6bcaed7e2c68c5be91b5a11001f024",
+              "c2b9b042dd57830e7d117dac55ac8ae19407d38e41d88f3215bc3a890444a050",
+              "63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179",
+          }
+          with tempfile.TemporaryDirectory() as temp:
+              d = Path(temp)
+              for what in ("cms-raw", "code-directory-raw"):
+                  (d / what).write_bytes(subprocess.check_output([tool, "extract", what, binary]))
+              signed = cms.ContentInfo.load((d / "cms-raw").read_bytes())["content"]
+              info, = signed["signer_infos"]
+              token, = [attr["values"][0] for attr in info["unsigned_attrs"]
+                        if attr["type"].native == "signature_time_stamp_token"]
+              certs = [c.chosen for c in signed["certificates"]]
+              # OpenSSL does not know Apple's critical Developer ID Application extension.
+              # Check it on the actual signer and reject any other unknown critical extension.
+              developer_id = "1.2.840.113635.100.6.1.13"
+              common = {"basic_constraints", "key_usage", "extended_key_usage"}
+              sid = info["sid"].chosen
+              cert, = [c for c in certs if c.serial_number == sid["serial_number"].native
+                       and c.issuer == sid["issuer"]]
+              require(developer_id in cert.critical_extensions and
+                      cert.subject.native["organizational_unit_name"] == team and
+                      "code_signing" in cert.extended_key_usage_value.native, "wrong signing identity")
+              for c in certs:
+                  allowed = common | {developer_id} if c is cert else common
+                  require(c.critical_extensions <= allowed, "unexpected critical extension")
+              certs.extend(c.chosen for c in token["content"]["certificates"])
+              (d / "roots.pem").write_bytes(b"".join(
+                  pem.armor("CERTIFICATE", c.dump()) for c in certs if c.sha256.hex() in roots))
+              subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-in", "cms-raw",
+                              "-content", "code-directory-raw", "-CAfile", "roots.pem", "-no-CApath",
+                              "-no-CAstore", "-purpose", "any", "-ignore_critical", "-out", os.devnull],
+                             cwd=d, check=True)
+              (d / "token").write_bytes(token.dump())
+              (d / "signature").write_bytes(info["signature"].native)
+              subprocess.run(["openssl", "ts", "-verify", "-token_in", "-in", "token",
+                              "-data", "signature", "-CAfile", "roots.pem"], cwd=d, check=True)
+          PY
       - name: Sign both architectures with Developer ID Application
         if: steps.policy.outputs.ready == 'true'
         shell: bash
@@ -271,60 +370,42 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          # Save the user search order before create-keychain can change it.
-          # macOS Bash lacks mapfile. Read one quoted path per line, including spaces.
-          original=()
-          paths=$(security list-keychains -d user | sed -E 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
-          while IFS= read -r path; do
-            if [[ -n $path ]]; then original+=("$path"); fi
-          done <<< "$paths"
-          tmp=$(mktemp -d "$RUNNER_TEMP/signing.XXXXXX")
-          keychain="$tmp/signing.keychain-db"
-          cleanup() {
-            if (( ${#original[@]} )); then
-              security list-keychains -d user -s "${original[@]}" || echo "::warning::Could not restore keychain search list"
-            fi
-            security delete-keychain "$keychain" || true
-            rm -rf "$tmp"
-          }
+          tmp=$(mktemp -d /dev/shm/hitokoto-sign.XXXXXX)
+          cleanup() { rm -rf -- "$tmp"; }
           trap cleanup EXIT
-          password=$(openssl rand -hex 32)
-          echo "::add-mask::$password"
-          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 -D > "$tmp/identity.p12"
-          unset APPLE_CERTIFICATE_BASE64
-          security create-keychain -p "$password" "$keychain"
-          # codesign also consults the user search list with --keychain.
-          search=("$keychain")
-          if (( ${#original[@]} )); then search+=("${original[@]}"); fi
-          security list-keychains -d user -s "${search[@]}"
-          security set-keychain-settings -lut 3600 "$keychain"
-          security unlock-keychain -p "$password" "$keychain"
-          security import "$tmp/identity.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          unset APPLE_CERTIFICATE_PASSWORD
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
-          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application: / {print $2}')
-          [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]] || { echo "::error::Expected one Developer ID Application identity"; exit 1; }
-          if ! security find-identity -v -p codesigning |
-            awk -v expected="$identity" 'toupper($2) == toupper(expected) { found = 1 } END { exit !found }'; then
-            echo "::error::Imported Developer ID identity is missing from the user search list"
+          printf '%s' "$APPLE_CERTIFICATE_PASSWORD" > "$tmp/password"
+          printf '%s' "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$tmp/identity.p12"
+          unset APPLE_CERTIFICATE_PASSWORD APPLE_CERTIFICATE_BASE64
+
+          # rcodesign 0.29 uses p12 0.6.3, which cannot read PBES2 or select a leaf
+          # from a chain. Adapt the single identity in tmpfs with a fresh password.
+          # Only the pipe carries the unencrypted key. Never print PKCS#12 diagnostics.
+          openssl rand -hex 32 > "$tmp/temporary-password"
+          read_identity=(openssl pkcs12 -legacy -in "$tmp/identity.p12" -passin "file:$tmp/password")
+          if ! (
+            "${read_identity[@]}" -clcerts -nokeys -out "$tmp/leaf.pem" &&
+            [[ $(grep -c '^-----BEGIN CERTIFICATE-----' "$tmp/leaf.pem") == 1 ]] &&
+            "${read_identity[@]}" -nocerts -noenc |
+              openssl pkcs12 -export -inkey /dev/stdin -in "$tmp/leaf.pem" \
+                -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 \
+                -passout "file:$tmp/temporary-password" -out "$tmp/signing.p12"
+          ) >/dev/null 2>&1; then
+            echo "::error::Cannot import a single Developer ID Application identity"
             exit 1
           fi
-
+          : > "$RUNNER_TEMP/signed-macos.sha256"
           for file in input/hitokoto-api{,-telemetry}-darwin-{x64,arm64}; do
-            platform=${file##*-}
-            arch=$platform
-            if [[ $platform == x64 ]]; then arch=x86_64; fi
-            lipo "$file" -verify_arch "$arch"
-            chmod +x "$file"
-            codesign --force --sign "$identity" --keychain "$keychain" --options runtime --timestamp "$file"
-            codesign --verify --strict "$file"
-            details=$(codesign --display --verbose=4 "$file" 2>&1)
-            grep -q '^Authority=Developer ID Application: ' <<< "$details"
-            grep -Fxq "TeamIdentifier=$APPLE_TEAM_ID" <<< "$details"
-            grep -q '^Timestamp=' <<< "$details"
-            grep -q 'flags=.*runtime' <<< "$details"
-
-            shasum -a 256 "$file" | tee -a "$RUNNER_TEMP/signed-macos.sha256"
+            chmod 755 "$file"
+            # --for-notarization enforces local signing prerequisites only.
+            if ! "$RUNNER_TEMP/rcodesign" sign --for-notarization \
+              --p12-file "$tmp/signing.p12" --p12-password-file "$tmp/temporary-password" \
+              --code-signature-flags runtime --timestamp-url http://timestamp.apple.com/ts01 \
+              "$file" >/dev/null 2>&1; then
+              echo "::error::Developer ID signing or timestamping failed for $file"
+              exit 1
+            fi
+            /usr/bin/python3 -I "$RUNNER_TEMP/verify-macos.py" "$file"
+            sha256sum "$file" | tee -a "$RUNNER_TEMP/signed-macos.sha256"
           done
       - name: Require two accepted Apple submissions
         id: notary
@@ -338,162 +419,100 @@ jobs:
           set -euo pipefail
           umask 077
           tmp=$(mktemp -d "$RUNNER_TEMP/notary.XXXXXX")
-          trap 'rm -rf "$tmp"' EXIT
-          printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$tmp/AuthKey.p8"
+          cleanup() { rm -rf -- "$tmp"; }
+          trap cleanup EXIT
+          tool="$RUNNER_TEMP/rcodesign"
+          printf '%s' "$APPLE_API_KEY_BASE64" | base64 --decode > "$tmp/AuthKey.p8"
           unset APPLE_API_KEY_BASE64
+          if ! "$tool" encode-app-store-connect-api-key --output-path "$tmp/key.json" \
+              "$APPLE_API_ISSUER_ID" "$APPLE_API_KEY_ID" "$tmp/AuthKey.p8" >/dev/null 2>&1; then
+            echo "::error::Cannot prepare App Store Connect credentials"
+            exit 1
+          fi
+          rm -f -- "$tmp/AuthKey.p8"
+          sha256sum -c "$RUNNER_TEMP/signed-macos.sha256"
           for platform in x64 arm64; do
-            # Submit both signed variants together per architecture.
-            mkdir "$tmp/$platform"
-            cp input/hitokoto-api{,-telemetry}-darwin-"$platform" "$tmp/$platform/"
-            ditto -c -k "$tmp/$platform" "$tmp/$platform.zip"
+            zip -q -j "$tmp/$platform.zip" input/hitokoto-api{,-telemetry}-darwin-"$platform"
           done
-
-          auth=(--key "$tmp/AuthKey.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID")
-          ids=()
-          for platform in x64 arm64; do
-            xcrun notarytool submit "$tmp/$platform.zip" --no-wait "${auth[@]}" \
-              --output-format json > "$tmp/$platform-submit.json"
-            id=$(jq -er '.id | strings | ascii_downcase' "$tmp/$platform-submit.json")
-            [[ $id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || {
-              echo "::error::Invalid submission ID for $platform"
-              exit 1
-            }
-            echo "macOS $platform submission $id"
-            ids+=("$id")
-          done
-          [[ "${ids[0]}" != "${ids[1]}" ]] || { echo "::error::Duplicate submission ID"; exit 1; }
-
-          # Keep the signing job independent of a repository checkout.
-          python3 -u - "${ids[@]}" "${auth[@]}" <<'PY'
+          /usr/bin/python3 -I -u - "$tool" "$tmp" <<'PY'
           import asyncio
-          import json
           import re
           import sys
-          from time import monotonic
+          import time
 
-          # One wall-clock budget for both submissions, including final info and log calls.
-          budget = 120 * 60
-          transient = re.compile(
-              r"NSURLErrorDomain.*?-(?:1001|1003|1004|1005|1006|1009)\b|"
-              r"timed?\s*out|offline|network|connection (?:reset|lost|refused)|"
-              r"ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|temporary failure|"
-              r"could not (?:connect|resolve)|\b(?:408|429|500|502|503|504)\b",
-              re.I,
-          )
+          tool, tmp = sys.argv[1:]
+          auth = ["--api-key-file", f"{tmp}/key.json"]
+          created = re.compile(r"created submission ID: ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
+          poll = re.compile(r"poll state after \d+s: (\w+)")
+          ids = set()
 
 
-          async def call(action, submission, auth, timeout):
-              args = ["xcrun", "notarytool", action, submission, *auth]
-              if action != "log":
-                  args.extend(["--output-format", "json"])
-              if action == "wait":
-                  args.extend(["--timeout", "120m"])
-              proc = await asyncio.create_subprocess_exec(
-                  *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-              )
-              try:
-                  stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout)
-              except asyncio.TimeoutError:
-                  return None
-              finally:
-                  # A hung connection can outlive notarytool's own timeout.
-                  if proc.returncode is None:
-                      try:
-                          proc.kill()
-                      except ProcessLookupError:
-                          pass
-                      await proc.communicate()
-
-              if proc.returncode:
-                  # Never print raw transport errors or the authentication arguments.
-                  if proc.returncode == 124 or transient.search(stderr.decode(errors="replace")):
-                      return None
-                  raise ValueError("notarytool failed")
-              result = json.loads(stdout)
-              if not isinstance(result, dict):
-                  raise ValueError("invalid response")
-              if action != "log" and str(result.get("id")).lower() != submission:
-                  raise ValueError("submission ID mismatch")
-              return result
-
-
-          async def track(arch, submission, auth, deadline):
-              label = f"macOS {arch} submission {submission}"
-              # Allow time for an info retry even if wait hangs until its hard limit.
-              result = await call("wait", submission, auth, deadline - monotonic() - 120)
+          async def track(arch, deadline):
+              submission = None
               delay = 5
-              while True:
-                  if result is not None:
-                      status = result.get("status")
-                      if status in ("Accepted", "Invalid", "Rejected"):
-                          print(f"{label} returned {status}")
-                          return status == "Accepted"
-                      if status != "In Progress":
-                          raise ValueError("unknown status")
-                  remaining = deadline - monotonic()
-                  if remaining <= 30:
-                      print(f"::error::{label} exhausted the status budget")
-                      return False
-                  if result is None:
-                      print(f"::warning::{label} timed out or lost connectivity. Rechecking with info.")
-                  final = remaining <= 60
-                  result = await call("info", submission, auth, min(30, remaining - 30))
-                  if result is None or result.get("status") == "In Progress":
-                      # Poll only the original ID, never resubmit the archive.
-                      if final:
-                          print(f"::error::{label} still unconfirmed after the final lookup")
-                          return False
-                      await asyncio.sleep(max(0, min(delay, deadline - monotonic() - 60)))
-                      delay = min(delay * 2, 60)
-
-
-          async def diagnostic(arch, submission, auth, deadline):
-              for pause in (0, 2, 4):
-                  if deadline - monotonic() <= pause:
-                      break
-                  await asyncio.sleep(pause)
+              # Upload once. rcodesign 0.29 notary-wait alone can exit zero on rejection.
+              args = ["notary-submit", "--wait", f"{tmp}/{arch}.zip"]
+              while time.monotonic() < deadline:
+                  remaining = max(1, int(deadline - time.monotonic()))
+                  proc = await asyncio.create_subprocess_exec(
+                      tool, *args, *auth, "--max-wait-seconds", str(remaining),
+                      stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+                  )
+                  state = None
                   try:
-                      log = await call("log", submission, auth, min(8, deadline - monotonic()))
-                  except ValueError:
-                      continue
-                  if log is not None:
-                      print(json.dumps({"arch": arch, "log": log}))
+                      async with asyncio.timeout(remaining):
+                          # Only echo validated identifiers and known states, never raw tool output.
+                          async for line in proc.stderr:
+                              text = line.decode(errors="replace").strip()
+                              if match := created.fullmatch(text):
+                                  new = match[1].lower()
+                                  if submission or new in ids:
+                                      raise ValueError("duplicate submission")
+                                  ids.add(new)
+                                  submission = new
+                                  print(f"macOS {arch} submission {submission}")
+                              if match := poll.fullmatch(text):
+                                  state = match[1]
+                                  if state not in ("Accepted", "InProgress", "Invalid", "Rejected"):
+                                      raise ValueError("unknown status")
+                          code = await proc.wait()
+                  finally:
+                      if proc.returncode is None:
+                          proc.kill()
+                          await proc.communicate()
+
+                  if not submission or state in ("Invalid", "Rejected"):
+                      raise ValueError(f"{arch} rejected or missing submission ID")
+                  if code == 0:
+                      if state != "Accepted":
+                          raise ValueError("unconfirmed submission")
+                      print(f"macOS {arch} submission {submission} Accepted")
                       return
-              print(f"::warning::No diagnostic log available for {arch} submission {submission}")
+                  # A network failure after upload must not trigger a second upload.
+                  print(f"::warning::Rechecking macOS {arch} submission {submission}")
+                  args = ["notary-wait", submission]
+                  await asyncio.sleep(min(delay, max(0, deadline - time.monotonic())))
+                  delay = min(60, delay * 2)
+              raise TimeoutError
 
 
-          async def main(x64, arm64, *auth):
-              deadline = monotonic() + budget
-              tasks = {
-                  asyncio.create_task(track(arch, submission, auth, deadline)): (arch, submission)
-                  for arch, submission in (("x64", x64), ("arm64", arm64))
-              }
-              pending = set(tasks)
-              while pending:
-                  done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
-                  failed = []
-                  for task in done:
-                      arch, submission = tasks[task]
-                      try:
-                          if task.result():
-                              continue
-                      except ValueError:
-                          print(f"::error::Cannot verify macOS {arch} submission {submission}")
-                      failed.append((arch, submission))
-                  if failed:
-                      for task in pending:
-                          task.cancel()
-                      await asyncio.gather(*pending, return_exceptions=True)
-                      await asyncio.gather(*(diagnostic(*item, auth, deadline) for item in failed))
-                      sys.exit("Both macOS submissions must be Accepted")
+          async def main():
+              deadline = time.monotonic() + 7200
+              async with asyncio.TaskGroup() as group:
+                  for arch in ("x64", "arm64"):
+                      group.create_task(track(arch, deadline))
 
 
-          asyncio.run(main(*sys.argv[1:]))
+          try:
+              asyncio.run(main())
+          except Exception:
+              sys.exit("::error::Both macOS submissions must be confirmed Accepted")
           PY
-      - name: Recheck both signed binaries before upload
+      - name: Recheck all four signed binaries before upload
         if: steps.policy.outputs.ready == 'true'
         shell: bash
         env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           NOTARY_RESULT: ${{ steps.notary.outcome }}
         run: |
           set -euo pipefail
@@ -502,9 +521,9 @@ jobs:
             true/success) ;;
             *) echo "::error::Unexpected notarization result"; exit 1 ;;
           esac
-          shasum -a 256 -c "$RUNNER_TEMP/signed-macos.sha256"
+          sha256sum -c "$RUNNER_TEMP/signed-macos.sha256"
           for file in input/hitokoto-api{,-telemetry}-darwin-{x64,arm64}; do
-            codesign --verify --strict "$file"
+            /usr/bin/python3 -I "$RUNNER_TEMP/verify-macos.py" "$file"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.policy.outputs.ready == 'true'

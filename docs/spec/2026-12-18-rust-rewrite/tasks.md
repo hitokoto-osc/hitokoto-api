@@ -535,7 +535,7 @@ five native builds, stable releases require both Certum and Developer ID
 signatures. Only previews allow an entirely absent signing configuration
 for a platform. The summary and draft identify any unsigned downloads.
 Incomplete required settings, failed signing, failed verification or
-missing replacements block the draft. Hash the final seven files after replacing
+missing replacements block the draft. Hash all 22 distribution files after replacing
 signed assets. Use `rust-distribution` or draft attachments. Intermediate
 `rust-preview-*` artifacts have no release signature.
 
@@ -544,7 +544,7 @@ signed assets. Use `rust-distribution` or draft attachments. Intermediate
 1. Push a new matching tag on an approved commit and review the deployments.
    Check SimplySign login, signing, verification and logout. Confirm that the
    draft reports both signing results and the actual notarization status.
-2. Download all assets from that draft. Verify all seven files with
+2. Download all assets from that draft. Verify all 22 files with
    `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS.
 3. In a Windows SDK shell run [SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
    with `signtool verify /pa /all /tw hitokoto-api-windows-x64.exe` and require
@@ -556,47 +556,47 @@ signed assets. Use `rust-distribution` or draft attachments. Intermediate
    TeamIdentifier, runtime and Timestamp. Test Gatekeeper online with the
    quarantine attribute intact. Run `--version` on every platform.
 
-#### Apple notarization
+#### macOS signing and Apple notarization
 
-The v3.0.0 release set `ENABLE_APPLE_NOTARIZATION` to `"false"` pending
-Apple team configuration (status 7000). With this setting, the job skips
-the API credentials, ZIP creation and submission. Gatekeeper may block
-the downloads. Both architectures still require timestamped Developer ID
-signatures with the Hardened Runtime, a matching Team ID and strict
-verification. Before uploading `signed-macos`,
-the job checks both SHA-256 hashes recorded after signing and repeats strict
-signature verification.
+The x64 and arm64 builds and tests still run on native macOS runners.
+The separate tag-only signing job uses Ubuntu x86_64 and
+[rcodesign 0.29.0](https://github.com/indygreg/apple-platform-rs/releases/tag/apple-codesign/0.29.0).
+It checks the Linux archive against the SHA-256 pinned in the workflow.
+When upgrading, verify the upstream checksum, CLI flags, signature metadata
+and notarization status output before changing the pin.
 
-Once Apple enables the team, set `ENABLE_APPLE_NOTARIZATION` to `"true"` in
-[the release workflow](../../../.github/workflows/rust-preview.yml). The job
-then requires all three App Store Connect settings for signed builds and
-creates one ZIP per architecture. It uploads both with
-[`notarytool submit --no-wait`](https://developer.apple.com/documentation/technotes/tn3147-migrating-to-the-latest-notarization-tool)
-and prints each submission ID as soon as the upload finishes. Keep the IDs
-and hashes with the run so that a slow submission can be investigated.
+The signing job uses the existing PKCS#12 identity. OpenSSL isolates the leaf
+certificate and converts the identity in a private memory-backed directory
+for compatibility with rcodesign's PKCS#12 reader. Only password file paths
+are passed to the tools. The job signs both editions on both architectures
+with Developer ID Application, Hardened Runtime and an Apple timestamp.
+It checks the Mach-O architecture, Team ID, code signature, Apple certificate
+chain and timestamp before recording each SHA-256 digest. These Linux checks
+do not replace the native Gatekeeper check above.
 
-Both `notarytool wait` calls run concurrently under one **120-minute deadline**
-measured from the start of the waits. The job allows 150 minutes for signing,
-uploads, polling and final verification. A stalled wait is stopped two minutes
-before the deadline to leave time for status checks and diagnostics.
+Keep `ENABLE_APPLE_NOTARIZATION` set to `"false"` pending Apple team
+configuration (status 7000). In this mode no API credentials are required
+and the job skips ZIP creation and submission. Gatekeeper may block the
+downloads even though they are signed.
 
-After a timeout, network interruption or pending result, the job queries
-`notarytool info` for the original ID. Each lookup has a 30-second limit.
-Pending results and transient failures trigger retries after 5, 10, 20, 40
-and then 60 seconds, with a final lookup in the last minute. Neither the
-deadline nor the submission ID changes on retry.
+Once Apple enables the team, set the switch to `"true"` in
+[the release workflow](../../../.github/workflows/rust-preview.yml).
+The job then requires all three App Store Connect settings, writes the
+temporary API key JSON with `rcodesign encode-app-store-connect-api-key`
+and runs `rcodesign notary-submit --wait` concurrently for two ZIPs.
+Each ZIP contains both editions for one architecture. The submissions share
+a 120-minute deadline within the 150-minute job. Keep the submission IDs
+and hashes from the run. On a transport failure after receiving an ID,
+the job uses `notary-wait` with the same ID and never resubmits the ZIP.
+Apple may continue processing after a local timeout. Check the original ID
+before rerunning a job.
 
-An `Accepted` result ends that submission's wait. An `Invalid` or `Rejected`
-result stops both waits immediately. A mismatched ID, malformed response,
-permanent error or unconfirmed final status also fails the job. The job tries
-`notarytool log` up to three times for each failed submission, with eight
-seconds per attempt and delays of two and four seconds within the same
-deadline. Apple can keep processing after a local timeout. Check the original
-ID before resubmitting.
+Two distinct IDs and two explicit `Accepted` results are required when
+notarization is enabled. A rejected or unverifiable submission blocks
+distribution checksums and draft creation. In either mode the job rechecks
+all four signed files against `signed-macos.sha256` and repeats verification
+before uploading `signed-macos`.
 
-Both IDs must be accepted. The job then rechecks the recorded hashes and
-signatures before uploading `signed-macos`. A pending, invalid or unverifiable
-submission blocks distribution checksums and draft creation.
 [Apple's workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)
 accepts a ZIP containing a standalone Mach-O. Neither supports stapling.
 Distribute the same signed binaries. Gatekeeper may need network access on
