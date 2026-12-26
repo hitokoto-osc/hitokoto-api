@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
       - name: Verify the stable or preview tag against the crate version
         env:
           REF_NAME: ${{ github.ref_name }}
@@ -34,6 +36,10 @@ jobs:
           else
             valid_tag "$REF_NAME"
           fi
+      - name: Install verified git-cliff
+        run: bash tools/install-git-cliff.sh
+      - name: Check release notes against published tags offline
+        run: python3 tools/test-release-notes.py
 
   build:
     needs: validate
@@ -664,41 +670,36 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Install verified git-cliff
+        run: bash tools/install-git-cliff.sh
+      - name: Render release notes for the validated tag
+        env:
+          SIGNING: ${{ needs.checksums.outputs.signing }}
+          TAG: ${{ github.ref_name }}
+        run: python3 tools/release_notes.py "$TAG" --signing "$SIGNING" > "$RUNNER_TEMP/notes.md"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: rust-distribution
-          path: release
+          path: ${{ runner.temp }}/release
       - name: Create a draft on the validated stable or preview tag
+        working-directory: ${{ runner.temp }}
         env:
-          SIGNING: ${{ needs.checksums.outputs.signing }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          test -n "$SIGNING"
+          test -s notes.md
           (cd release && sha256sum --check SHA256SUMS)
           flags=(--draft --verify-tag --title "$TAG")
           case "$TAG" in
-            v*) heading="Hitokoto API $TAG (stable)" ;;
-            rust-preview-v*)
-              heading="Hitokoto API Rust preview"
-              flags+=(--prerelease --latest=false) ;;
+            v*) ;;
+            rust-preview-v*) flags+=(--prerelease --latest=false) ;;
             *) exit 1 ;;
           esac
-          cat > notes.md <<EOF
-          ## $heading
-
-          This Rust release serves quotes from a shared in-memory index, restores snapshots offline and keeps request history locally.
-
-          **Upgrading from v2?** [Migrate your environment variables and data volume](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/migration-rust.md) before starting the service. The NetEase Cloud Music extension is unavailable in v3.
-
-          ## Downloads
-
-          Choose Linux or macOS for x64 or arm64, or Windows for x64. Verify the download against \`SHA256SUMS\` and grant execute permission on Unix. The example configuration uses a test bundle. Set your own local directory or remove \`sentences.local_dir\` to use a mirror.
-
-          Both editions report errors to the Hitokoto Sentry project by default. Set \`HITOKOTO_SENTRY__ENABLED=false\` in the process environment to disable reporting. Both include local metrics. Only the \`-telemetry-\` edition includes OTLP tracing. Metrics and tracing are off by default. See [observability settings](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/observability.md). Keep the symbols ZIP matching your exact binary.
-
-          $SIGNING
-          EOF
           gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" \
             "${flags[@]}" --notes-file notes.md
