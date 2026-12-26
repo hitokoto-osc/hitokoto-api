@@ -58,13 +58,13 @@ jobs:
       FILE: hitokoto-api-${{ matrix.platform }}${{ matrix.ext }}
       HITOKOTO_SENTRY__ENABLED: 'false'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6.3.0
         with:
-          python-version: '3.13'
+          python-version: '3.13.18'
       - name: Build standard and telemetry binaries with matching symbol archives
         run: python tools/stage-rust-release.py ${{ matrix.platform }}
       - name: Exercise the telemetry executable with export disabled
@@ -98,7 +98,7 @@ jobs:
             bash tools/test-rust-docker.sh "preview/$file" \
               "target/$(uname -m)-unknown-linux-musl/release/hitokoto-api" "$edition"
           done
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: rust-preview-${{ matrix.platform }}
           path: preview/
@@ -136,7 +136,7 @@ jobs:
               echo "ready=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Incomplete Certum configuration"; exit 1 ;;
           esac
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.policy.outputs.ready == 'true'
         with:
           name: rust-preview-windows-x64
@@ -213,7 +213,7 @@ jobs:
         if: always() && (steps.login.outcome == 'success' || steps.login.outcome == 'failure' || steps.login.outcome == 'cancelled')
         shell: pwsh
         run: ./.certum/scripts/teardown.ps1
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.policy.outputs.ready == 'true'
         with:
           name: signed-windows
@@ -261,7 +261,7 @@ jobs:
               echo "ready=false" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::Incomplete Apple configuration"; exit 1 ;;
           esac
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.policy.outputs.ready == 'true'
         with:
           pattern: rust-preview-darwin-*
@@ -531,7 +531,7 @@ jobs:
           for file in input/hitokoto-api{,-telemetry}-darwin-{x64,arm64}; do
             /usr/bin/python3 -I "$RUNNER_TEMP/verify-macos.py" "$file"
           done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.policy.outputs.ready == 'true'
         with:
           name: signed-macos
@@ -553,17 +553,17 @@ jobs:
     outputs:
       signing: ${{ steps.collect.outputs.signing }}
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: rust-preview-*
           merge-multiple: true
           path: release
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.windows.outputs.signed == 'true'
         with:
           name: signed-windows
           path: signed-windows
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.macos.outputs.signed == 'true'
         with:
           name: signed-macos
@@ -620,7 +620,7 @@ jobs:
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-distribution
           path: release/
@@ -642,7 +642,7 @@ jobs:
           if [[ $CONFIGURED != true ]]; then
             echo "Sentry upload skipped. Symbol archives remain in the release." >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.config.outputs.ready == 'true'
         with:
           name: rust-distribution
@@ -682,7 +682,7 @@ jobs:
           SIGNING: ${{ needs.checksums.outputs.signing }}
           TAG: ${{ github.ref_name }}
         run: python3 tools/release_notes.py "$TAG" --signing "$SIGNING" > "$RUNNER_TEMP/notes.md"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rust-distribution
           path: ${{ runner.temp }}/release

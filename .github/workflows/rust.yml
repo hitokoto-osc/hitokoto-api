@@ -21,7 +21,7 @@ jobs:
           - { os: ubuntu-latest, ext: '' }
           - { os: windows-latest, ext: '.exe' }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Use pinned Rust toolchain
         run: rustup show active-toolchain
       - run: cargo fmt --all -- --check
@@ -33,9 +33,9 @@ jobs:
       - run: cargo test --workspace --features sentry --locked
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: cargo test --workspace --all-features --locked
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v6.3.0
         with:
-          python-version: '3.13'
+          python-version: '3.13.18'
       - run: python tools/build-rust-variants.py --debug
       - name: Check static logo and foreground terminal behavior
         if: runner.os == 'Linux'
