@@ -35,7 +35,7 @@ jobs:
       - run: cargo test --workspace --all-features --locked
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.13'
+          python-version: '3.15'
       - run: python tools/build-rust-variants.py --debug
       - name: Check static logo and foreground terminal behavior
         if: runner.os == 'Linux'
