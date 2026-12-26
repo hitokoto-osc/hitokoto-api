@@ -211,7 +211,7 @@ fn choose<'a>(
     // filter_map keeps the source length as its upper bound. Long requests
     // trade a second traversal for a fixed bound on temporary memory.
     if windows.size_hint().1.is_some_and(|n| n <= INLINE) {
-        let candidates: SmallVec<[_; INLINE]> = windows.collect();
+        let candidates: SmallVec<_, INLINE> = windows.collect();
         if candidates.is_empty() {
             return None;
         }
