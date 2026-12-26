@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl iproute2 procps \
     && rm -rf /var/lib/apt/lists/*
 
-FROM alpine:3.23 AS runtime-alpine
+FROM alpine:3.25 AS runtime-alpine
 RUN apk add --no-cache ca-certificates curl iproute2-minimal iproute2-ss
 
 FROM runtime-${VARIANT}

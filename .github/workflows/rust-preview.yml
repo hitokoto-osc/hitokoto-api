@@ -64,7 +64,7 @@ jobs:
       - run: rustup show active-toolchain
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.13'
+          python-version: '3.15'
       - name: Build standard and telemetry binaries with matching symbol archives
         run: python tools/stage-rust-release.py ${{ matrix.platform }}
       - name: Exercise the telemetry executable with export disabled
