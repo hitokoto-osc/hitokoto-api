@@ -155,31 +155,36 @@ impl Sampler {
 
 fn sample_system(dev: bool) -> SystemSample {
     const MIB: f64 = 1024.0 * 1024.0;
-    let mut system = System::new();
-    let pid = Pid::from_u32(std::process::id());
-    system.refresh_memory();
-    system.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[pid]),
-        false,
-        ProcessRefreshKind::nothing().with_memory(),
-    );
-    let rss = system.process(pid).map_or(0, |p| p.memory());
-    let load = System::load_average();
-    let cpu = dev.then(|| {
-        system.refresh_cpu_frequency();
-        system
-            .cpus()
-            .iter()
-            .map(|cpu| Cpu {
-                model: cpu.brand().to_owned(),
-                speed: cpu.frequency(),
-            })
-            .collect()
-    });
+    let load = System::load_average().unwrap_or_default();
+    let (total_mem, free_mem, rss, cpu) = match System::new() {
+        Ok(mut system) => {
+            let pid = Pid::from_u32(std::process::id());
+            system.refresh_memory();
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                false,
+                ProcessRefreshKind::nothing().with_memory(),
+            );
+            let rss = system.process(pid).map_or(0, |p| p.memory());
+            let cpu = dev.then(|| {
+                system.refresh_cpu_frequency();
+                system
+                    .cpus()
+                    .iter()
+                    .map(|cpu| Cpu {
+                        model: cpu.brand().to_owned(),
+                        speed: cpu.frequency(),
+                    })
+                    .collect()
+            });
+            (system.total_memory(), system.free_memory(), rss, cpu)
+        }
+        Err(_) => (0, 0, 0, dev.then(Vec::new)),
+    };
     let status = SystemStatus {
         memory: Memory {
-            total: system.total_memory() as f64 / MIB,
-            free: system.free_memory() as f64 / MIB,
+            total: total_mem as f64 / MIB,
+            free: free_mem as f64 / MIB,
             usage: rss as f64 / MIB,
         },
         load: [load.one, load.five, load.fifteen],
