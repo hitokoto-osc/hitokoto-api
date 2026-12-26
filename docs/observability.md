@@ -1,6 +1,6 @@
 # Node observability
 
-**Official v3.1 binaries and images send error reports to Hitokoto's Sentry
+**Official v3.2 binaries and images send error reports to Hitokoto's Sentry
 project by default.** Set `HITOKOTO_SENTRY__ENABLED=false` to opt out before
 startup. Local metrics and sampled request traces are independent and off
 by default.
@@ -21,14 +21,14 @@ Use a public-facing ASCII identifier without surrounding whitespace.
 Empty or invalid names fall back to `unallocated`. The value is informational
 and must never be trusted for authentication.
 
-## Choose a v3.1 build
+## Choose a v3.2 build
 
 | Artifact | Metrics and snapshots | Sentry | OTLP traces |
 | --- | --- | --- | --- |
 | Standard `hitokoto-api-<platform>` download | Yes | Yes | No |
 | `hitokoto-api-telemetry-<platform>` download | Yes | Yes | Yes |
-| `hitokoto/api:3.1.0` and `hitokoto/api:3.1.0-alpine` | Yes | Yes | No |
-| `hitokoto/api:3.1.0-telemetry` and `hitokoto/api:3.1.0-alpine-telemetry` | Yes | Yes | Yes |
+| `hitokoto/api:3.2.0` and `hitokoto/api:3.2.0-alpine` | Yes | Yes | No |
+| `hitokoto/api:3.2.0-telemetry` and `hitokoto/api:3.2.0-alpine-telemetry` | Yes | Yes | Yes |
 
 On Windows append `.exe`. The old `-sentry-` download is now the standard
 edition. For a matching source build, use `cargo build --release --locked
@@ -40,7 +40,7 @@ listener and OTLP exporter off until configured.
 
 Pass settings through Docker's `--env-file` or Compose's `environment`.
 For the standard edition with error reporting disabled, run
-`docker run --rm -e HITOKOTO_SENTRY__ENABLED=false hitokoto/api:3.1.0`.
+`docker run --rm -e HITOKOTO_SENTRY__ENABLED=false hitokoto/api:3.2.0`.
 
 For a telemetry node with all three facilities enabled, run the following
 command with a local collector.
@@ -51,7 +51,7 @@ docker run --rm --name hitokoto -p 127.0.0.1:8000:8000 \
   -e HITOKOTO_MANAGEMENT__ENABLED=true \
   -e HITOKOTO_SENTRY__ENVIRONMENT=production \
   -e HITOKOTO_TELEMETRY__EXPORTER=otlp -e HITOKOTO_TELEMETRY__SAMPLE_RATE=0.01 \
-  hitokoto/api:3.1.0-telemetry
+  hitokoto/api:3.2.0-telemetry
 ```
 
 Check metrics with `docker exec hitokoto curl -fsS http://127.0.0.1:9108/metrics`.
@@ -156,7 +156,7 @@ number. A live sample can be newer than the last confirmed write.
 
 ## Push snapshots to Moe
 
-Snapshot push is opt-in in builds containing this feature (after v3.1).
+Both editions support opt-in snapshot push starting with v3.2.0.
 It works without a listening management port. Enable the loopback listener
 separately if a local agent such as vmagent also scrapes `/metrics`.
 

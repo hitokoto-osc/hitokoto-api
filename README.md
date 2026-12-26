@@ -82,9 +82,9 @@ For `<version>`, use the release number without the leading `v`.
 Pin the image digest for repeatable deployments.
 
 For OTLP tracing, append `-telemetry` to a version, `latest` or `alpha` tag,
-after `-alpine` if present. For example, use `hitokoto/api:3.1.0-telemetry`
-or `hitokoto/api:3.1.0-alpine-telemetry`. Standard images such as
-`hitokoto/api:3.1.0` omit OTLP.
+after `-alpine` if present. For example, use `hitokoto/api:3.2.0-telemetry`
+or `hitokoto/api:3.2.0-alpine-telemetry`. Standard images such as
+`hitokoto/api:3.2.0` omit OTLP.
 
 Each push to `main` builds all four `alpha` images. These previews
 can change between releases. Use a stable tag for production.
@@ -130,6 +130,8 @@ curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
 Enable local metrics with `HITOKOTO_MANAGEMENT__ENABLED=true` in either edition.
+Starting with v3.2.0, either edition can also [push snapshots to Moe](docs/observability.md#push-snapshots-to-moe)
+without opening a management port.
 For traces, select the `-telemetry-` download or a `-telemetry` image and set
 `HITOKOTO_TELEMETRY__EXPORTER=otlp`. Metrics and tracing are off by default.
 See [Node observability](docs/observability.md) for Sentry settings,

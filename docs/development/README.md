@@ -159,7 +159,7 @@ check for another writer and restore a backup if needed. Follow the
 when crossing the v2 boundary.
 
 Development mode (`-D`) enables `/test` and a controlled `/crash` (500).
-Diagnostics expose only allowed headers and limited CPU details. Official v3.1 builds enable
+Diagnostics expose only allowed headers and limited CPU details. Official v3.2 builds enable
 [Sentry reporting](../observability.md) by default. Set
 `HITOKOTO_SENTRY__ENABLED=false` for tests and offline deployments.
 Local metrics are opt-in. Only the telemetry edition includes OTLP.
