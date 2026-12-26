@@ -11,3 +11,10 @@ sentences:
 requests:
   save_interval_ms: 10000
   hosts: []
+
+# Optional outbound snapshots. Set these in the process environment only.
+# HITOKOTO_MANAGEMENT__PUSH_URL=https://ingest.example.org
+# HITOKOTO_MANAGEMENT__PUSH_TOKEN_FILE=/run/secrets/moe.token
+# HITOKOTO_MANAGEMENT__PUSH_INTERVAL_SECS=6
+# Use PUSH_TOKEN instead of PUSH_TOKEN_FILE only for a fixed credential.
+# See docs/observability.md for rotation and local forwarding.

@@ -176,6 +176,13 @@ pub(crate) struct Observation {
 }
 
 impl Observation {
+    /// The ingest endpoint requires both a live sample and a durable checkpoint.
+    pub(crate) fn push_cursor(&self) -> Option<(u64, u64)> {
+        self.durable?;
+        let sample = self.sample.as_ref()?;
+        Some((sample.generation, sample.sample_seq))
+    }
+
     pub(super) fn new(hosts: &[String], anchors: Anchors) -> Self {
         let mut process = Counts::default();
         for site in hosts.iter().filter_map(|host| SiteKey::from_host(host)) {

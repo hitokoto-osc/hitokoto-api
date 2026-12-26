@@ -7,7 +7,7 @@ use serde::Serialize;
 use super::query::{Encoding, Query};
 use crate::index::Payload;
 
-const JSON: &str = "application/json";
+pub(super) const JSON: &str = "application/json";
 const TEXT: &str = "text/plain";
 const JS: &str = "application/javascript";
 

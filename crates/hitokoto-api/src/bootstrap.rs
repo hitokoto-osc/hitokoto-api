@@ -12,7 +12,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::banner::Welcome;
 use crate::config::{self, Config, ConfigError, Redis};
-use crate::http::{self, Sampler, management::Management};
+use crate::http::{
+    self, Sampler,
+    management::{
+        Management,
+        push::{Push, PushConfig},
+    },
+};
 use crate::logging::{self, LogError};
 use crate::requests::{Service, StatsError};
 use crate::snapshot::{Reader, SyncError, SyncService};
@@ -94,6 +100,7 @@ pub fn run() -> Result<(), Error> {
     let started = Instant::now();
     let start = chrono::Utc::now().timestamp();
     let env = config::ObservationEnv::capture();
+    let push = PushConfig::capture();
     #[cfg(feature = "sentry")]
     let reporting = crate::reporting::Settings::capture();
     #[cfg(not(feature = "sentry"))]
@@ -110,6 +117,7 @@ pub fn run() -> Result<(), Error> {
     }
     let port = http::management::port(env.enabled.as_deref(), env.port.as_deref())
         .context(ConfigurationSnafu)?;
+    let push = push.context(ConfigurationSnafu)?;
     let addresses = config.server.addresses().context(ConfigurationSnafu)?;
     let log_path = config
         .log_path
@@ -144,7 +152,7 @@ pub fn run() -> Result<(), Error> {
         })
         .and_then(|runtime| {
             runtime.block_on(async {
-                let app = App::bind(&config, addresses, port, start, &guard).await?;
+                let app = App::bind(&config, addresses, port, push, start, &guard).await?;
                 app.serve(&config, started).await
             })
         });
@@ -159,6 +167,7 @@ pub fn run() -> Result<(), Error> {
 struct App {
     listeners: Vec<TcpListener>,
     management: Option<(TcpListener, Management)>,
+    push: Option<Push>,
     router: Router,
     sync: SyncService,
     reader: Reader,
@@ -172,6 +181,7 @@ impl App {
         config: &Config,
         addresses: Vec<&str>,
         port: Option<u16>,
+        push: Option<PushConfig>,
         start: i64,
         _log: &logging::LogGuard,
     ) -> Result<Self, Error> {
@@ -204,7 +214,7 @@ impl App {
         .context(TaskSnafu)?
         .context(StatisticsSnafu)?;
         let sampler = Sampler::start(config.dev).await.context(TaskSnafu)?;
-        if private.is_some() {
+        if private.is_some() || push.is_some() {
             stats.enable_observation(&config.requests.hosts);
         }
         let status = http::StatusState::new(
@@ -214,6 +224,7 @@ impl App {
             sampler.subscribe(),
         );
         let management = private.map(|listener| (listener, Management::new(status.clone(), start)));
+        let push = push.and_then(|config| Push::new(config, status.clone()));
         let router = http::router(
             status,
             config.server.compress_body,
@@ -228,6 +239,7 @@ impl App {
         Ok(Self {
             listeners,
             management,
+            push,
             router,
             sync,
             reader,
@@ -273,11 +285,22 @@ impl App {
         let stats_stop = CancellationToken::new();
         let cancel = stats_stop.child_token();
         let mut writers = JoinSet::new();
+        let pushing = self
+            .push
+            .map(|push| tokio::spawn(push.run(stop.child_token())));
         writers.spawn(async move {
-            self.stats
-                .run(cancel, storage::legacy(self.redis))
+            let tail = self
+                .stats
+                .run(cancel, storage::legacy(self.redis), pushing.is_some())
                 .await
-                .context(WriterSnafu)
+                .context(WriterSnafu)?;
+            if let Some(task) = pushing {
+                match (task.await, tail) {
+                    (Ok(mut push), Some(summary)) => push.finish(&summary).await,
+                    _ => tracing::warn!("final snapshot unavailable"),
+                }
+            }
+            Ok(())
         });
         let elapsed = started.elapsed();
         tracing::info!(listeners = servers.len(), "HTTP ready");

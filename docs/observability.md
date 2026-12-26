@@ -127,7 +127,8 @@ Each accounting sample pairs `lifetime` and `process` counts (`all` and
 disjoint `sites`) from the same drain. A null sample means no observation is
 ready. A null lifetime means historical host totals could not be reconciled.
 `anchors` holds up to **12 observed UTC hour boundaries**, oldest first.
-The sampler records only ticks on the hour while management is enabled.
+The sampler records ticks on the hour while the listener or snapshot push
+is enabled.
 A skipped tick, downtime or a partial second rounded up at shutdown cannot
 supply an anchor. Twelve entries can span more than twelve hours. Check the
 timestamps for gaps before using a series as continuous evidence.
@@ -152,6 +153,49 @@ coverage, a non-null lifetime, no pending import and a receipt for the same
 generation with `through_sample_seq >= sample_seq` and
 `last_second >= sampled_at_s`. The receipt's `sequence` is the storage batch
 number. A live sample can be newer than the last confirmed write.
+
+## Push snapshots to Moe
+
+Snapshot push is opt-in in builds containing this feature (after v3.1).
+It works without a listening management port. Enable the loopback listener
+separately if a local agent such as vmagent also scrapes `/metrics`.
+
+```sh
+HITOKOTO_MANAGEMENT__PUSH_URL=https://ingest.example.org \
+HITOKOTO_MANAGEMENT__PUSH_TOKEN_FILE=/run/secrets/moe.token \
+HITOKOTO_MANAGEMENT__PUSH_INTERVAL_SECS=6 hitokoto-api
+```
+
+Pass all settings in the process environment. Without `PUSH_URL` the worker
+stays off. Use a base origin with an optional port and trailing slash.
+Credentials, paths, queries and fragments are rejected. Use HTTPS for a
+public collector. Plain HTTP is restricted to localhost, loopback, RFC 1918
+IPv4 or unique-local IPv6 literals. Use it only over a trusted network
+or encrypted tunnel, for example `http://127.0.0.1:18082` for a local
+EasyTier port forward or `http://10.1.2.3:8082` on a private network.
+
+Set exactly one of `HITOKOTO_MANAGEMENT__PUSH_TOKEN_FILE` and
+`HITOKOTO_MANAGEMENT__PUSH_TOKEN`. Prefer a read-only file shared with
+vmagent. Store only the raw node token (at most 4096 bytes including
+whitespace). The worker opens and trims the file for every attempt.
+Replace the file atomically for rotation. A missing, unreadable or invalid
+file skips that attempt without reusing an old credential. A fixed token
+requires restarting to rotate. Invalid startup settings fail configuration.
+
+Every 6 seconds (configurable from 1 to 15), the worker sends the same
+schema as `GET /snapshot` in a JSON POST to `/ingest/v1/snapshot` with
+`Authorization: Bearer <token>`. It waits for a sample and the first
+confirmed checkpoint, so the first POST can take longer than one interval.
+There is one request at a time, with a 512 KiB payload limit, a 2-second
+connect timeout and a 5-second overall deadline. Redirects and environment
+proxies are disabled. Only 2xx succeeds. Failures log a warning and the
+next interval uses a newer sample. There is no backlog or replay.
+
+On graceful shutdown the node cancels any in-flight push, drains HTTP
+requests and waits for the next real accounting tick (up to one second).
+After confirming the final write it makes one last attempt with a 3-second
+deadline. A clock rollback that prevents a fresh tick suppresses the final
+POST while preserving cumulative counts on disk.
 
 ## Sample server spans
 
