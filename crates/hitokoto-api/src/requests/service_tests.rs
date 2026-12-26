@@ -60,6 +60,41 @@ impl StatsStore for FakeStore {
 }
 
 #[tokio::test]
+async fn final_snapshot_waits_for_a_verified_commit_and_includes_the_tail() {
+    let store = FakeStore {
+        lose_ack: true,
+        ..Default::default()
+    };
+    let mut service = Service::new(store, Requests::default()).unwrap();
+    service.enable_observation(&[]);
+    service
+        .accounting
+        .tick(1, &service.counters, false)
+        .unwrap();
+    assert!(
+        service
+            .accounting
+            .observation
+            .as_ref()
+            .unwrap()
+            .push_cursor()
+            .is_none()
+    );
+    service.counters.counter(None).store(4, Ordering::Relaxed);
+    let stop = CancellationToken::new();
+    stop.cancel();
+    let summary = service
+        .run(stop, std::future::pending(), true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(summary.total(), 4);
+    let view = summary.observation.as_ref().unwrap();
+    assert_eq!(view.push_cursor(), Some((1, 2)));
+    assert!(view.durable.unwrap().last_second <= chrono::Utc::now().timestamp());
+}
+
+#[tokio::test]
 async fn verify_before_retry_including_shutdown() {
     for lose_ack in [true, false] {
         let store = FakeStore {
@@ -120,7 +155,7 @@ async fn slow_commit_keeps_sampling_and_coalesces_before_final_flush() {
     let counters = service.counters.clone();
     counters.counter(None).store(3, Ordering::Relaxed);
     let stop = CancellationToken::new();
-    let task = tokio::spawn(service.run(stop.clone(), std::future::pending()));
+    let task = tokio::spawn(service.run(stop.clone(), std::future::pending(), false));
     time::timeout(Duration::from_secs(10), async {
         let first = rx.recv().await.unwrap();
         assert_eq!(first.head.totals.all, 3);

@@ -21,9 +21,14 @@ fn schema() -> String {
         ("telemetry", "HITOKOTO_TELEMETRY__"),
         ("sentry", "HITOKOTO_SENTRY__"),
     ] {
+        let push = if key == "management" {
+            " Snapshot push uses PUSH_URL, PUSH_TOKEN or PUSH_TOKEN_FILE, and optional PUSH_INTERVAL_SECS (1-15, default 6) under this prefix."
+        } else {
+            ""
+        };
         document["properties"][key] = serde_json::json!({
             "deprecated": true,
-            "description": format!("Ignored in files. Use {prefix}* process environment variables only.")
+            "description": format!("Ignored in files. Use {prefix}* process environment variables only.{push}")
         });
     }
     serde_json::to_string_pretty(&document).unwrap() + "\n"

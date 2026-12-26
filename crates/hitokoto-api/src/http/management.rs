@@ -1,4 +1,6 @@
-//! Private listener. Never layer business counting, CORS or debug routes here.
+//! Private observations. Never layer business counting, CORS or debug routes here.
+pub(crate) mod push;
+
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,7 +22,7 @@ use super::metrics::{Gauges, Metrics};
 use super::response::NoStoreJson;
 use super::status::{ServerStatus, StatusState};
 use crate::config::ConfigError;
-use crate::requests::{Observation, RequestSummary};
+use crate::requests::{Observation, RequestSummary, Summary};
 
 pub(crate) fn port(enabled: Option<&str>, port: Option<&str>) -> Result<Option<u16>, ConfigError> {
     match enabled.unwrap_or("false") {
@@ -137,23 +139,29 @@ struct Snapshot {
 async fn snapshot(
     State(state): State<Management>,
 ) -> Result<NoStoreJson<Snapshot>, ManagementError> {
-    let source = state.source;
+    let source = &state.source;
     let summary = Arc::clone(&source.summary.borrow());
-    let observation = summary
-        .observation
-        .clone()
-        .ok_or(ManagementError::Unavailable)?;
-    let sample = Arc::clone(&source.sampler.borrow());
-    Ok(NoStoreJson(Snapshot {
-        observation,
-        schema_version: 1,
-        server_id: source.server_id().to_owned(),
-        version: env!("CARGO_PKG_VERSION"),
-        system_sampled_at_s: sample.sampled_at_s,
-        server_status: source.server_status(&sample),
-        requests: summary.render(true),
-        pending_import: summary.pending_import,
-    }))
+    Snapshot::capture(source, &summary).map(NoStoreJson)
+}
+
+impl Snapshot {
+    fn capture(source: &StatusState, summary: &Summary) -> Result<Self, ManagementError> {
+        let observation = summary
+            .observation
+            .clone()
+            .ok_or(ManagementError::Unavailable)?;
+        let sample = Arc::clone(&source.sampler.borrow());
+        Ok(Self {
+            observation,
+            schema_version: 1,
+            server_id: source.server_id().to_owned(),
+            version: env!("CARGO_PKG_VERSION"),
+            system_sampled_at_s: sample.sampled_at_s,
+            server_status: source.server_status(&sample),
+            requests: summary.render(true),
+            pending_import: summary.pending_import,
+        })
+    }
 }
 
 struct MetricsResponse {

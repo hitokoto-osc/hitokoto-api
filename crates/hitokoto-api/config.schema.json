@@ -51,7 +51,7 @@
     },
     "management": {
       "deprecated": true,
-      "description": "Ignored in files. Use HITOKOTO_MANAGEMENT__* process environment variables only."
+      "description": "Ignored in files. Use HITOKOTO_MANAGEMENT__* process environment variables only. Snapshot push uses PUSH_URL, PUSH_TOKEN or PUSH_TOKEN_FILE, and optional PUSH_INTERVAL_SECS (1-15, default 6) under this prefix."
     },
     "telemetry": {
       "deprecated": true,

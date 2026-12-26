@@ -44,6 +44,10 @@ pub enum ConfigError {
     InvalidStatistics,
     #[snafu(display("invalid management environment (expected true/false and port 1..=65535)"))]
     Management,
+    #[snafu(display(
+        "invalid management push environment (expected an origin, one token source and interval 1..=15 seconds)"
+    ))]
+    Push,
 }
 
 // Config::try_from (the serializer) omits empty lists. Directly deserialize

@@ -209,7 +209,8 @@ impl<S: StatsStore> Service<S> {
         self,
         stop: CancellationToken,
         migration: impl Future<Output = Option<Totals>>,
-    ) -> Result<(), StatsError<S::Error>> {
+        final_snapshot: bool,
+    ) -> Result<Option<Arc<Summary>>, StatsError<S::Error>> {
         let Self {
             counters,
             summary,
@@ -271,19 +272,33 @@ impl<S: StatsStore> Service<S> {
                 }
             }
         }
-        let end = (Utc::now().timestamp_millis() + 999) / 1000;
+        // An outbound snapshot needs a fresh cursor. Wait for a real tick:
+        // rounding a partial second could manufacture an hourly anchor.
+        let end = if final_snapshot {
+            sample.tick().await;
+            Utc::now().timestamp()
+        } else {
+            (Utc::now().timestamp_millis() + 999) / 1000
+        };
+        let observed = final_snapshot && end > accounting.head.last_second;
         accounting
-            .tick(end, &counters, true)
+            .tick(end, &counters, !observed)
             .context(CapacitySnafu)?;
         if let Some(result) = writer.join_next().await {
             idle = Some(result.context(TaskSnafu)??.0);
         }
         if accounting.changed {
             let store = idle.expect("writer returned after drain");
-            let (batch, _) = accounting.batch().context(CapacitySnafu)?;
+            let (batch, confirmation) = accounting.batch().context(CapacitySnafu)?;
             persist(store, batch, stop).await?;
+            if observed
+                && let (Some(view), Some(written)) = (&mut accounting.observation, confirmation)
+            {
+                view.confirm(accounting.head.origin, written);
+                return Ok(Some(accounting.summary(end)));
+            }
         }
-        Ok(())
+        Ok(None)
     }
 }
 
