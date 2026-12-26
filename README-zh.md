@@ -69,7 +69,7 @@ docker run --rm --name hitokoto \
 
 `<version>` 请使用不带前导 `v` 的版本号。为实现可重复部署，请固定镜像摘要（digest）。
 
-标准镜像（如 `hitokoto/api:3.1.0`）不含 OTLP。需要追踪时，在版本号、`latest` 或 `alpha` 标签末尾加上 `-telemetry`。Alpine 的后缀放在它前面，例如 `hitokoto/api:3.1.0-telemetry` 和 `hitokoto/api:3.1.0-alpine-telemetry`。
+标准镜像（如 `hitokoto/api:3.2.0`）不含 OTLP。需要追踪时，在版本号、`latest` 或 `alpha` 标签末尾加上 `-telemetry`。Alpine 的后缀放在它前面，例如 `hitokoto/api:3.2.0-telemetry` 和 `hitokoto/api:3.2.0-alpine-telemetry`。
 
 每次推送到 `main` 都会触发四个 `alpha` 镜像的构建。这些预览版本可能在发布之间发生变化。生产环境请使用稳定标签。
 
@@ -106,7 +106,9 @@ curl -fsS 'http://127.0.0.1:8000/?c=a&c=b&min_length=10&max_length=30'
 curl -fsS 'http://127.0.0.1:8000/status?coverage=1'
 ```
 
-两个版本均可设置 `HITOKOTO_MANAGEMENT__ENABLED=true` 开启本地指标。需要追踪时，请选择文件名含 `-telemetry-` 的下载包或标签以 `-telemetry` 结尾的镜像，并设置 `HITOKOTO_TELEMETRY__EXPORTER=otlp`。指标和追踪均默认关闭。Sentry 上报内容、采样率与容器配置见[节点可观测性](docs/observability.md)。
+两个版本均可设置 `HITOKOTO_MANAGEMENT__ENABLED=true` 开启本地指标。从 v3.2.0 起，两个版本都可以[向 Moe 推送快照](docs/observability.md#push-snapshots-to-moe)，无需开放管理端口。
+
+需要追踪时，请选择文件名含 `-telemetry-` 的下载包或标签以 `-telemetry` 结尾的镜像，并设置 `HITOKOTO_TELEMETRY__EXPORTER=otlp`。指标和追踪均默认关闭。Sentry 上报内容、采样率与容器配置见[节点可观测性](docs/observability.md)。
 
 ## 配置
 
