@@ -23,6 +23,25 @@ Keep standing rules here. Record decisions, open questions and acceptance
 evidence under `docs/spec/YYYY-MM-DD-topic/`. Update the architecture guide
 as ownership changes. Read each design together with its task list.
 
+## Prepare release notes
+
+For a breaking change or a rollout reminder, commit an optional Markdown
+introduction at `docs/release-notes/<tag>.md` before tagging the release.
+Use the exact tag, including the leading `v` or the full preview suffix.
+The draft starts with that file, then lists Conventional Commits grouped
+by [cliff.toml](../../cliff.toml) and ends with the packaging job's signing
+result. The comparison starts at the highest earlier stable version in the
+tag's ancestry. Preview tags never split a stable release.
+
+With full Git history, tags, Python 3.11+ and git-cliff 2.14.2 installed,
+check the three historical releases and preview behavior offline. Use a
+placeholder signing result only for a local preview.
+
+```sh
+python tools/test-release-notes.py
+python tools/release_notes.py v3.2.0 --signing "Local preview only"
+```
+
 ## Run from a local bundle
 
 From the repository root, use a separate data directory for each test source.

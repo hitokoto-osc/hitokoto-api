@@ -1,0 +1,44 @@
+# tools/release_notes.py selects one explicit stable-to-tag range.
+[changelog]
+header = ""
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+{% for commit in commits %}
+- {% if commit.breaking %}**Breaking** · {% endif %}\
+{% if commit.scope %}**{{ commit.scope }}** · {% endif %}\
+{{ commit.message | split(pat="\n") | first | upper_first }} \
+([{{ commit.id | truncate(length=7, end="") }}](https://github.com/hitokoto-osc/hitokoto-api/commit/{{ commit.id }}))\
+{% endfor %}
+{% endfor %}
+"""
+footer = ""
+trim = true
+
+[git]
+# A preview within the range must never split the next stable changelog.
+tag_pattern = "^$"
+conventional_commits = true
+filter_unconventional = true
+filter_commits = true
+sort_commits = "oldest"
+# Describe shipped behavior where intermediate commit titles became obsolete.
+commit_preprocessors = [
+  { pattern = 'sign Windows previews and notarize macOS binaries', replace = 'add Windows signing and optional macOS notarization to the preview workflow' },
+  { pattern = 'add Chinese\(Simplified\) README file\.', replace = 'add a Simplified Chinese README' },
+  { pattern = 'add opt-in error-only Sentry reporting', replace = 'add error-only Sentry reporting' },
+  { pattern = 'sign and notarize macOS binaries on Ubuntu with rcodesign', replace = 'move macOS signing to Ubuntu with rcodesign and support optional notarization' },
+]
+commit_parsers = [
+  { message = '^chore\(release\): (bump|prepare) ', skip = true },
+  { message = '^ci(\(rust\))?: (target main for the default branch cutover|publish tested multi-platform images on master)', skip = true },
+  { message = '^feat', group = '<!-- 01 -->Features' },
+  { message = '^fix', group = '<!-- 02 -->Bug Fixes' },
+  { message = '^perf', group = '<!-- 03 -->Performance' },
+  { message = '^refactor', group = '<!-- 04 -->Refactor' },
+  { message = '^docs', group = '<!-- 05 -->Documentation' },
+  { message = '^ci', group = '<!-- 06 -->CI' },
+  { message = '^(build|chore\(deps\))', group = '<!-- 07 -->Build and dependencies' },
+  { message = '^revert', group = '<!-- 08 -->Reverts' },
+  { breaking = true, group = '<!-- 09 -->Other breaking changes' },
+]
